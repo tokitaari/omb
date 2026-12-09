@@ -306,6 +306,23 @@ Local docker-compose stack, bridge jar started with two extra routes that always
 
 Screenshots: `omb/dead-letters/01` to `04` in the project files.
 
+## Manual live checks (web UI)
+
+Local docker-compose stack, Keycloak 26.4 on port 8180 with realm `omb` (`src/test/resources/keycloak/omb-realm.json`), bridge jar with local users `ada` (admin) and `vera` (viewer, both bcrypt) and OIDC registration `sso`. Routes: `orders-to-mq` (RabbitMQ → missing IBM MQ queue, dead letter RabbitMQ) and `mq-to-rabbit`. Driven with Playwright in Chrome.
+
+| Check | Result |
+|---|---|
+| Login page offers "Log in with Keycloak" and the local login form | OK |
+| `kate` logs in through Keycloak, sees the overview as operator with connections UP and Stop buttons | OK |
+| Three orders parked; dead-letter page shows id, time, 3 attempts, reason `MQRC_UNKNOWN_OBJECT_NAME`, content | OK |
+| After creating the missing queue, *Resend* delivers order 4801 to `DEV.QUEUE.MISSING` (depth 1); *Delete* removes order 4803 | OK |
+| *Stop* on `mq-to-rabbit` (with confirmation) shows status Stopped and a Start button | OK |
+| `ada` (local admin) sees all actions with user and outcome in the audit log | OK |
+| `vera` (local viewer) sees the overview without buttons; `/audit` answers 403 | OK |
+| First version counted dead-lettered messages as *Delivered* (Camel completes the exchange); now subtracted, covered by T-43 | fixed |
+
+Screenshots: `omb/web-ui/05` to `11` in the project files.
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -320,3 +337,5 @@ Screenshots: `omb/dead-letters/01` to `04` in the project files.
 | 2026-12-09 | dead-letter branch | `mvn verify` | 31 unit + 23 integration run, 0 failures, 0 errors, 0 skipped (T-31/T-32 failed before the implementation) |
 | 2026-12-09 | dead-letter branch | mutation: counter increment removed | T-31 fails, so the metric test detects a missing count |
 | 2026-12-09 | dead-letter branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 9 run, all passed (T-34 failed before the template existed) |
+| 2026-12-09 | web UI branch | `mvn verify` | 35 unit + 37 integration run, 0 failures, 0 errors, 0 skipped (new tests failed before their implementation; `WebUiIT` T-43 failed with the old *Delivered* count) |
+| 2026-12-09 | web UI branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 13 run, all passed (the 4 new web UI tests failed before the chart changes) |
