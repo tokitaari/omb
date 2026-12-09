@@ -57,9 +57,9 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `status`, `components.rabbit.status` and `components.jms.status` are `UP`; `components.jms.details.provider` contains `IBM MQ`.
 
 ### T-05 Route configuration validation (unit test)
-- Class: `config.BridgeRouteValidationTest` (15 tests)
+- Class: `config.BridgeRouteValidationTest` (16 tests)
 - Proves: incomplete or dangerous route definitions are rejected at start-up instead of silently losing messages.
-- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected; SMB endpoint without connection or directory; SMB source defaults to `after-read: move`; route referencing an undefined SMB connection (message names route and connection); SMB connection without host, share or username, default port 445; route ids with characters other than letters, digits, `.`, `_`, `-` or longer than 100 characters; `stable-for` only on SMB sources (not on targets, dead letters or other endpoint types) and not negative.
+- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected; SMB endpoint without connection or directory; SMB source defaults to `after-read: move`; route referencing an undefined SMB connection (message names route and connection); SMB connection without host, share or username, default port 445; route ids with characters other than letters, digits, `.`, `_`, `-` or longer than 100 characters; `stable-for` only on SMB sources (not on targets, dead letters or other endpoint types) and not negative; `retention` only on dead-letter endpoints and positive.
 - Expected: `IllegalArgumentException` with a message naming the problem; defaults as listed.
 
 ### T-06 IBM MQ → RabbitMQ: transformed and in order
@@ -307,6 +307,10 @@ No mocks are used: every test talks to a real broker or share.
 - Class: `bridge.SmbStableForIT`, route `slow-files` (SMB `slow` → RabbitMQ `omb.slow.files`) with `stable-for: 5s`
 - Expected: a new file is not delivered within 3 s, but is delivered within 15 s and not before 5 s after it was written. Mutation check: with the minimum age fixed at 1000 ms the test fails.
 
+### T-74 Dead-letter retention
+- Class: `deadletter.DeadLetterRetentionIT`, four routes that fail into dead letters: RabbitMQ, IBM MQ (`DEV.OMB.RT.DLQ`) and SMB (`rt-dlq`) with `retention: 3s`, and `rt-keep` (RabbitMQ) without retention; the job's own schedule is set to 1 h and the test runs it.
+- Expected: one dead letter `old` per route, then after 3.5 s one `new`; the run deletes exactly `old` on the three routes with retention and nothing on `rt-keep`; `omb_dead_letters_expired_total` counts 1; the audit log has `dead-letter.expire` by `system` for the three routes; a second run deletes nothing; the dead-letter page says "deleted 3s after" and shows "Expires". Mutation check: when the age is ignored, the test fails because `new` is deleted too.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -442,6 +446,18 @@ Local docker-compose stack, database mode, route `inbox` (SMB `stable-live` → 
 
 Screenshots: `omb/smb-stable-for/01` and `02` in the project files.
 
+## Manual live checks (dead-letter retention)
+
+Local docker-compose stack, route `orders` (RabbitMQ → missing queue, dead letter `omb.ret.dlq` with `retention: 45s`), job every 15 s.
+
+| Check | Result |
+|---|---|
+| `order 4711` parked at 18:23:32; the dead-letter page says "deleted 45s after they were parked" and "Expires 2026-12-09 18:24 UTC" | OK |
+| The run at 18:24:21 deletes it (log "Deleted 1 expired dead letter(s)"); the page shows "No dead letters" | OK |
+| Audit log: `system`, `dead-letter.expire`, route `orders`, "1 dead letter older than 45s deleted"; `omb_dead_letters_expired_total{route="orders"} 1.0` | OK |
+
+Screenshots: `omb/dead-letter-retention/01` and `02` in the project files.
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -462,3 +478,5 @@ Screenshots: `omb/smb-stable-for/01` and `02` in the project files.
 | 2026-12-09 | config-store branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 16 run, all passed (the 3 new T-61 tests failed before the chart changes) |
 | 2026-12-09 | config-editor branch | `mvn verify` | 64 unit + 54 integration run, 0 failures, 0 errors, 0 skipped (`DraftEditorTest` did not compile and the new integration tests failed before their implementation; the type-filter test of T-63 failed before the fix) |
 | 2026-12-09 | smb-stable-for branch | `mvn verify` | 67 unit + 55 integration run, 0 failures, 0 errors, 0 skipped (the new validation and URI tests failed before the implementation; T-73 fails when the minimum age is fixed at 1000 ms) |
+| 2026-12-09 | dead-letter retention branch, first run | `mvn verify` | 68 unit + 56 integration run, 3 errors: `WebUiIT` (2) hit a `NullPointerException` because the route's retention lookup mapped a missing retention to `null` before `findFirst()`; `SmbToRabbitMqBridgeIT` timed out once (passed alone afterwards) |
+| 2026-12-09 | dead-letter retention branch, after the fix | `mvn verify` | 124 run (68 unit + 56 integration), 0 failures, 0 errors, 0 skipped |

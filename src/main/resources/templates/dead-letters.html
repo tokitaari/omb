@@ -10,12 +10,17 @@
     Parked in <code th:text="${route.deadLetter}">dlq</code>. "Resend" writes the message back to
     <code th:text="${route.source}">source</code>, where it is processed again behind the messages already waiting.
     Showing at most <span th:text="${pageSize}">100</span>, oldest first.
+    <span th:if="${retention}">Dead letters are deleted <strong th:text="${retentionText}">30d</strong> after they
+      were parked.</span>
+    <span th:unless="${retention}">Dead letters are kept until they are resent or deleted.</span>
   </p>
   <p th:if="${deadLetters.isEmpty()}" class="empty">No dead letters.</p>
   <article class="card" th:each="d : ${deadLetters}">
     <header class="dl-head">
       <code th:text="${d.id}">id</code>
       <span th:text="${d.headers['ombDeadLetterFailedAt']}">time</span>
+      <span th:if="${retention != null and d.parkedAt != null}"
+            th:text="'Expires ' + ${#temporals.format(d.parkedAt.plus(retention), 'yyyy-MM-dd HH:mm', 'UTC')} + ' UTC'">Expires</span>
       <span th:if="${d.headers['ombDeadLetterAttempts'] != null}"
             th:text="${d.headers['ombDeadLetterAttempts']} + ' attempts'">3 attempts</span>
       <span class="actions">

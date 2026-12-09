@@ -288,6 +288,9 @@ public class ConfigCodec {
         if (e.stableFor() != null) {
             node.put("stable-for", duration(e.stableFor()));
         }
+        if (e.retention() != null) {
+            node.put("retention", duration(e.retention()));
+        }
         return node;
     }
 
@@ -297,10 +300,13 @@ public class ConfigCodec {
         }
     }
 
-    /** Shortest exact form: 500ms, 30s, 5m, 2h. */
-    static String duration(Duration d) {
+    /** Shortest exact form: 500ms, 30s, 5m, 2h, 30d. */
+    public static String duration(Duration d) {
         Objects.requireNonNull(d);
         long ms = d.toMillis();
+        if (ms % 86_400_000 == 0 && ms != 0) {
+            return ms / 86_400_000 + "d";
+        }
         if (ms % 3_600_000 == 0 && ms != 0) {
             return ms / 3_600_000 + "h";
         }

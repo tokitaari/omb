@@ -87,6 +87,11 @@
           "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
           "description": "SMB source only: how long a file must be unchanged before it is read, e.g. 30s",
           "default": "1s"
+        },
+        "retention": {
+          "type": "string",
+          "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
+          "description": "Dead-letter endpoint only: dead letters older than this are deleted, e.g. 30d; absent keeps them"
         }
       },
       "allOf": [

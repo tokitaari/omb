@@ -44,6 +44,11 @@ public record BridgeRouteDefinition(
                 throw new IllegalArgumentException("route '" + id + "': stable-for applies only to the source");
             }
         }
+        for (EndpointDefinition endpoint : new EndpointDefinition[] {source, target}) {
+            if (endpoint.retention() != null) {
+                throw new IllegalArgumentException("route '" + id + "': retention applies only to the dead-letter endpoint");
+            }
+        }
         redelivery = redelivery == null ? RedeliveryPolicy.DEFAULT : redelivery;
         if (!redelivery.retriesForever() && deadLetter == null) {
             throw new IllegalArgumentException("route '" + id

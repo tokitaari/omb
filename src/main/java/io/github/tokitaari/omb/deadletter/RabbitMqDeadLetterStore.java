@@ -109,6 +109,8 @@ class RabbitMqDeadLetterStore implements DeadLetterStore {
         }
         String contentType = properties.getContentType();
         boolean text = contentType != null && contentType.startsWith("text/");
-        return new DeadLetter(id, response.getBody(), text, headers);
+        java.time.Instant parkedAt = DeadLetter.parkedAt(headers,
+                properties.getTimestamp() == null ? null : properties.getTimestamp().toInstant());
+        return new DeadLetter(id, response.getBody(), text, headers, parkedAt);
     }
 }

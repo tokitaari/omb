@@ -84,7 +84,9 @@ class SmbDeadLetterStore implements DeadLetterStore {
         try (File file = share.openFile(path(name), EnumSet.of(AccessMask.GENERIC_READ), null,
                 SMB2ShareAccess.ALL, SMB2CreateDisposition.FILE_OPEN, null);
                 InputStream in = file.getInputStream()) {
-            return new DeadLetter(name, in.readAllBytes(), true, Map.of());
+            java.time.Instant written = java.time.Instant.ofEpochMilli(
+                    file.getFileInformation().getBasicInformation().getLastWriteTime().toEpochMillis());
+            return new DeadLetter(name, in.readAllBytes(), true, Map.of(), written);
         } catch (IOException e) {
             throw new IllegalStateException("cannot read dead letter " + name, e);
         }

@@ -16,4 +16,11 @@ public class DeadLetterConfiguration {
             @Qualifier("ibmMqConnectionFactory") jakarta.jms.ConnectionFactory ibmMq, ConnectionFactory rabbitMq) {
         return new DeadLetterService(properties, producerTemplate, ibmMq, rabbitMq);
     }
+
+    @Bean
+    DeadLetterRetention deadLetterRetention(ActiveConfiguration properties, DeadLetterService deadLetterService,
+            io.github.tokitaari.omb.ui.AuditLog auditLog, io.micrometer.core.instrument.MeterRegistry meterRegistry) {
+        return new DeadLetterRetention(properties, deadLetterService, auditLog, meterRegistry,
+                java.time.Clock.systemUTC());
+    }
 }

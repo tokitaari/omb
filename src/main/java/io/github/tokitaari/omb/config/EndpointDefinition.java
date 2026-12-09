@@ -24,18 +24,21 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  * @param afterRead     SMB source only: what to do with a delivered file; defaults to {@link AfterRead#MOVE}
  * @param stableFor     SMB source only: how long a file must be unchanged before it is read, so files
  *                      still being written are skipped; absent means {@link #DEFAULT_STABLE_FOR}
+ * @param retention     dead-letter endpoints only: dead letters older than this are deleted; absent
+ *                      means they are kept until someone resends or deletes them
  */
 public record EndpointDefinition(
         EndpointType type, String queue, String exchange, String routingKey, MessageFormat messageFormat,
-        String connection, String directory, String fileName, AfterRead afterRead, Duration stableFor) {
+        String connection, String directory, String fileName, AfterRead afterRead, Duration stableFor,
+        Duration retention) {
 
     /** How long an SMB source file must be unchanged before it is read, unless stable-for says otherwise. */
     public static final Duration DEFAULT_STABLE_FOR = Duration.ofSeconds(1);
 
-    /** An endpoint without stable-for. */
+    /** An endpoint without stable-for and retention. */
     public EndpointDefinition(EndpointType type, String queue, String exchange, String routingKey,
             MessageFormat messageFormat, String connection, String directory, String fileName, AfterRead afterRead) {
-        this(type, queue, exchange, routingKey, messageFormat, connection, directory, fileName, afterRead, null);
+        this(type, queue, exchange, routingKey, messageFormat, connection, directory, fileName, afterRead, null, null);
     }
 
     @ConstructorBinding
@@ -72,6 +75,9 @@ public record EndpointDefinition(
         }
         if (stableFor != null && stableFor.isNegative()) {
             throw new IllegalArgumentException("stable-for must not be negative");
+        }
+        if (retention != null && (retention.isNegative() || retention.isZero())) {
+            throw new IllegalArgumentException("retention must be positive");
         }
         exchange = exchange == null ? "" : exchange;
     }

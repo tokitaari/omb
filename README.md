@@ -95,6 +95,16 @@ it.
 Every dead letter increments the Prometheus counter `omb_dead_letters_total{route="..."}`, which
 exists with value 0 from start-up for every route with a dead-letter endpoint.
 
+Dead letters are kept until someone resends or deletes them, unless the dead-letter endpoint has a
+`retention`, e.g. `dead-letter: {type: rabbitmq, queue: orders.dlq, retention: 30d}`. A job then
+deletes dead letters parked longer ago, by default every hour (`omb.dead-letter-retention.interval`,
+first run `omb.dead-letter-retention.initial-delay` after start, default `5m`). The parking time is
+`ombDeadLetterFailedAt`, otherwise the time the endpoint records (IBM MQ put time, RabbitMQ
+timestamp, SMB file time); dead letters without either are kept. Each run checks up to 1000 dead
+letters per route; more follow in the next run. Deletions are written to the audit log (user
+`system`, action `dead-letter.expire`) and counted in `omb_dead_letters_expired_total{route="..."}`;
+the web UI shows when each dead letter expires.
+
 ### SMB shares
 
 Shares are defined once under `omb.smb.<name>` (`host`, `port` default 445, `share`, `username`,

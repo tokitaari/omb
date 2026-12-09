@@ -86,17 +86,19 @@ class IbmMqDeadLetterStore implements DeadLetterStore {
             }
         }
         String id = headers.getOrDefault(DeadLetterDetails.ID, message.getJMSMessageID());
+        java.time.Instant parkedAt = DeadLetter.parkedAt(headers,
+                message.getJMSTimestamp() > 0 ? java.time.Instant.ofEpochMilli(message.getJMSTimestamp()) : null);
         if (message instanceof TextMessage text) {
             String body = text.getText();
-            return new DeadLetter(id, body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8), true, headers);
+            return new DeadLetter(id, body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8), true, headers, parkedAt);
         }
         if (message instanceof BytesMessage bytes) {
             byte[] body = new byte[(int) bytes.getBodyLength()];
             bytes.readBytes(body);
             bytes.reset();
-            return new DeadLetter(id, body, false, headers);
+            return new DeadLetter(id, body, false, headers, parkedAt);
         }
         byte[] body = message.getBody(byte[].class);
-        return new DeadLetter(id, body == null ? new byte[0] : body, false, headers);
+        return new DeadLetter(id, body == null ? new byte[0] : body, false, headers, parkedAt);
     }
 }
