@@ -30,6 +30,12 @@ made the change.
   (`after-read: delete`). As target, each message becomes one file, written under a hidden
   temporary name and renamed when complete; the name comes from `file-name`, the source file or
   a unique default.
+- SMB file names containing `: * ? " < > | \` or control characters are rejected (#4); the
+  message is retried or parked in the dead-letter endpoint. Otherwise the SMB server stores the
+  content in an alternate data stream of an empty file, and the message would be acknowledged
+  while its content is effectively lost (found during development with a name such as
+  `now:yyyy`). Write Camel expressions in the Spring configuration as `$simple{...}`; Spring
+  resolves `${...}` itself.
 - Duplicate detection (#3): each route remembers the ids of processed source messages in
   PostgreSQL (table `CAMEL_MESSAGEPROCESSED`) and skips a message it has already delivered; ids
   are deleted after `omb.idempotency.retention` (default 7 days). Messages without an id are
@@ -53,10 +59,3 @@ made the change.
 ### Changed
 - IBM MQ connections are cached and shared (#4) instead of opened per message; opening and
   closing many connections made the IBM MQ client fail with a `NullPointerException`.
-
-### Fixed
-- SMB file names containing `: * ? " < > | \` or control characters are now rejected, and the
-  message is retried or parked in the dead-letter endpoint (#4). Before, a name such as
-  `now:yyyy` made the SMB server store the content in an alternate data stream of an empty file,
-  so the message was acknowledged but its content was effectively lost. Write Camel expressions
-  in the Spring configuration as `$simple{...}`; Spring resolves `${...}` itself.
