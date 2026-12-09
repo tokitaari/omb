@@ -197,6 +197,44 @@ public final class BrokerClient implements AutoCloseable {
         return received;
     }
 
+    /** A received message with its body and its application headers or JMS properties. */
+    public record ReceivedMessage(String body, java.util.Map<String, Object> headers) {
+    }
+
+    /** Receives one RabbitMQ message with its headers, or {@code null} after {@code timeoutMillis}. */
+    public ReceivedMessage receiveFromRabbitWithHeaders(String queue, long timeoutMillis) {
+        Message message = rabbit.receive(queue, timeoutMillis);
+        if (message == null) {
+            return null;
+        }
+        return new ReceivedMessage(new String(message.getBody(), java.nio.charset.StandardCharsets.UTF_8),
+                new java.util.HashMap<>(message.getMessageProperties().getHeaders()));
+    }
+
+    /** Receives one IBM MQ message with its JMS properties, or {@code null} after {@code timeoutMillis}. */
+    public ReceivedMessage receiveFromMqWithProperties(String queue, long timeoutMillis) {
+        long previous = jms.getReceiveTimeout();
+        jms.setReceiveTimeout(timeoutMillis);
+        try {
+            jakarta.jms.Message message = jms.receive(queue);
+            if (message == null) {
+                return null;
+            }
+            java.util.Map<String, Object> properties = new java.util.HashMap<>();
+            for (Object name : java.util.Collections.list(message.getPropertyNames())) {
+                properties.put((String) name, message.getObjectProperty((String) name));
+            }
+            String body = message instanceof jakarta.jms.TextMessage text
+                    ? text.getText()
+                    : new String(message.getBody(byte[].class), java.nio.charset.StandardCharsets.UTF_8);
+            return new ReceivedMessage(body, properties);
+        } catch (JMSException e) {
+            throw new IllegalStateException(e);
+        } finally {
+            jms.setReceiveTimeout(previous);
+        }
+    }
+
     @Override
     public void close() {
         rabbitConnections.destroy();

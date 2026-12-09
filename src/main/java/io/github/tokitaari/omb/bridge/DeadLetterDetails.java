@@ -1,0 +1,91 @@
+package io.github.tokitaari.omb.bridge;
+
+import java.time.Clock;
+import java.time.Instant;
+
+import io.github.tokitaari.omb.config.BridgeRouteDefinition;
+import io.github.tokitaari.omb.config.EndpointDefinition;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.apache.camel.Exchange;
+import org.apache.camel.Message;
+
+/**
+ * Adds failure details to a message before it is parked in a dead-letter endpoint, and counts dead
+ * letters per route.
+ *
+ * <p>Header names are valid Java identifiers, so IBM MQ keeps them as JMS message properties.
+ * RabbitMQ carries them as message headers. Files on an SMB share cannot carry them; the details
+ * are then only in the log.
+ */
+public final class DeadLetterDetails {
+
+    /** Common prefix of all failure-detail headers; {@link ReliableRabbitSender} forwards these. */
+    public static final String PREFIX = "ombDeadLetter";
+    public static final String ROUTE = PREFIX + "Route";
+    public static final String SOURCE = PREFIX + "Source";
+    public static final String REASON = PREFIX + "Reason";
+    public static final String FAILED_AT = PREFIX + "FailedAt";
+    public static final String ATTEMPTS = PREFIX + "Attempts";
+
+    /** Prometheus: {@code omb_dead_letters_total{route="..."}}. */
+    public static final String METRIC = "omb.dead.letters";
+
+    static final int MAX_REASON_LENGTH = 1000;
+
+    /** Exchange property; unlike headers it survives {@code useOriginalMessage()}. */
+    static final String ATTEMPTS_PROPERTY = "ombAttempts";
+
+    private final String routeId;
+    private final String source;
+    private final Counter counter;
+    private final Clock clock;
+
+    public DeadLetterDetails(BridgeRouteDefinition route, MeterRegistry meterRegistry, Clock clock) {
+        this.routeId = route.id();
+        this.source = describe(route.source());
+        // Registered at start-up, so the series exists with 0 and alert rules can use increase().
+        this.counter = Counter.builder(METRIC)
+                .description("Messages moved to the dead-letter endpoint after all retries failed")
+                .tag("route", routeId)
+                .register(meterRegistry);
+        this.clock = clock;
+    }
+
+    /** Sets the failure-detail headers on the message that is about to be parked. */
+    public void addHeaders(Exchange exchange) {
+        Message message = exchange.getMessage();
+        Throwable failure = exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Throwable.class);
+        message.setHeader(ROUTE, routeId);
+        message.setHeader(SOURCE, source);
+        message.setHeader(REASON, reason(failure));
+        message.setHeader(FAILED_AT, Instant.now(clock).toString());
+        message.setHeader(ATTEMPTS, String.valueOf(exchange.getProperty(ATTEMPTS_PROPERTY, 1, Integer.class)));
+    }
+
+    /** Called by the error handler before each redelivery; counts the attempt about to be made. */
+    public static void recordRedelivery(Exchange exchange) {
+        int redelivery = exchange.getMessage().getHeader(Exchange.REDELIVERY_COUNTER, 0, Integer.class);
+        exchange.setProperty(ATTEMPTS_PROPERTY, redelivery + 1);
+    }
+
+    /** Counts one message as parked; called only after the dead-letter endpoint accepted it. */
+    public void count() {
+        counter.increment();
+    }
+
+    static String describe(EndpointDefinition endpoint) {
+        return switch (endpoint.type()) {
+            case IBMMQ, RABBITMQ -> endpoint.type().name().toLowerCase() + ":" + endpoint.queue();
+            case SMB -> "smb:" + endpoint.connection() + ":" + endpoint.directory();
+        };
+    }
+
+    static String reason(Throwable failure) {
+        if (failure == null) {
+            return "unknown";
+        }
+        String text = failure.toString();
+        return text.length() <= MAX_REASON_LENGTH ? text : text.substring(0, MAX_REASON_LENGTH - 3) + "...";
+    }
+}

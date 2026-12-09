@@ -64,6 +64,28 @@ Delivery is at-least-once and ordered per route: a source message is only acknow
 target confirmed it (RabbitMQ publisher confirms with `mandatory`, IBM MQ transacted sessions) or
 it was moved to the dead-letter endpoint. RabbitMQ queues and exchanges are not created by the bridge.
 
+### Dead letters
+
+A message is moved to the `dead-letter` endpoint, unchanged as it arrived, once the last retry
+failed; the route then continues with the next message. Nothing processes dead letters
+automatically. Each dead letter carries these headers (RabbitMQ message headers, IBM MQ message
+properties):
+
+| Header | Content |
+|---|---|
+| `ombDeadLetterRoute` | Route id |
+| `ombDeadLetterSource` | Where the message came from, e.g. `ibmmq:DEV.QUEUE.1`, `rabbitmq:orders`, `smb:nas:outbox` |
+| `ombDeadLetterReason` | Exception class and message of the last failure (at most 1000 characters) |
+| `ombDeadLetterFailedAt` | Time of parking, ISO-8601 UTC |
+| `ombDeadLetterAttempts` | Number of delivery attempts made |
+
+IBM MQ dead letters are always written in JMS format (with RFH2 header), whatever `message-format`
+says, because IBM MQ drops message properties from plain MQSTR messages. An SMB dead-letter
+directory cannot carry headers; the details are then only in the log.
+
+Every dead letter increments the Prometheus counter `omb_dead_letters_total{route="..."}`, which
+exists with value 0 from start-up for every route with a dead-letter endpoint.
+
 ### SMB shares
 
 Shares are defined once under `omb.smb.<name>` (`host`, `port` default 445, `share`, `username`,
@@ -119,6 +141,9 @@ helm install omb deploy/helm/omb \
   `/actuator/health/readiness` (RabbitMQ, IBM MQ and database must be reachable).
 - Metrics: `/actuator/prometheus` (per-route counters such as `camel_exchanges_succeeded_total`);
   the Service has Prometheus scrape annotations, `metrics.serviceMonitor.enabled=true` adds a ServiceMonitor.
+- Alerting: `metrics.prometheusRule.enabled=true` adds a PrometheusRule with alert `OmbDeadLetters`
+  (severity `warning`), which fires for a route as soon as a message was dead-lettered within
+  `metrics.prometheusRule.window` (default `15m`).
 - The PostgreSQL database for duplicate detection is provided by the operator.
 
 Chart tests: `python3 -m unittest discover -s deploy/helm/omb/tests`.

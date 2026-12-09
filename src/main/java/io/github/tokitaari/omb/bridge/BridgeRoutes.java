@@ -1,14 +1,18 @@
 package io.github.tokitaari.omb.bridge;
 
+import java.time.Clock;
+
 import javax.sql.DataSource;
 
 import io.github.tokitaari.omb.config.AfterRead;
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
 import io.github.tokitaari.omb.config.EndpointDefinition;
+import io.github.tokitaari.omb.config.EndpointType;
 import io.github.tokitaari.omb.config.MessageFormat;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.config.RedeliveryPolicy;
 import io.github.tokitaari.omb.config.SmbConnection;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.camel.Exchange;
 import org.apache.camel.Expression;
 import org.apache.camel.LoggingLevel;
@@ -37,11 +41,16 @@ public class BridgeRoutes extends RouteBuilder {
     private final OmbProperties properties;
     private final ReliableRabbitSender rabbitSender;
     private final DataSource dataSource;
+    private final MeterRegistry meterRegistry;
+    private final Clock clock;
 
-    public BridgeRoutes(OmbProperties properties, ReliableRabbitSender rabbitSender, DataSource dataSource) {
+    public BridgeRoutes(OmbProperties properties, ReliableRabbitSender rabbitSender, DataSource dataSource,
+            MeterRegistry meterRegistry, Clock clock) {
         this.properties = properties;
         this.rabbitSender = rabbitSender;
         this.dataSource = dataSource;
+        this.meterRegistry = meterRegistry;
+        this.clock = clock;
     }
 
     @Override
@@ -63,7 +72,11 @@ public class BridgeRoutes extends RouteBuilder {
                     .routeId(route.id() + "-dead-letter")
                     .errorHandler(noErrorHandler())
                     .log(LoggingLevel.WARN, "Moving message to dead letter after failure: ${exception.message}");
-            deliver(deadLetter, route.deadLetter());
+            DeadLetterDetails details = new DeadLetterDetails(route, meterRegistry, clock);
+            deadLetter = deadLetter.process(details::addHeaders);
+            deliver(deadLetter, asDeadLetterTarget(route.deadLetter()));
+            // Reached only when the dead-letter endpoint accepted the message.
+            deadLetter.process(exchange -> details.count());
         }
 
         JdbcMessageIdRepository processedIds = new JdbcMessageIdRepository(dataSource, route.id());
@@ -100,9 +113,23 @@ public class BridgeRoutes extends RouteBuilder {
                 .useExponentialBackOff()
                 .backOffMultiplier(2)
                 .maximumRedeliveryDelay(policy.maxDelay().toMillis())
+                .onRedelivery(DeadLetterDetails::recordRedelivery)
                 .retryAttemptedLogLevel(LoggingLevel.WARN)
                 .logExhausted(true);
         return builder;
+    }
+
+    /**
+     * IBM MQ dead letters are always written in JMS format: with plain MQSTR, IBM MQ drops the
+     * message properties that carry the failure details.
+     */
+    static EndpointDefinition asDeadLetterTarget(EndpointDefinition deadLetter) {
+        if (deadLetter.type() != EndpointType.IBMMQ || deadLetter.messageFormat() == MessageFormat.JMS) {
+            return deadLetter;
+        }
+        return new EndpointDefinition(deadLetter.type(), deadLetter.queue(), deadLetter.exchange(),
+                deadLetter.routingKey(), MessageFormat.JMS, deadLetter.connection(), deadLetter.directory(),
+                deadLetter.fileName(), deadLetter.afterRead());
     }
 
     private void deliver(ProcessorDefinition<?> pipeline, EndpointDefinition target) {

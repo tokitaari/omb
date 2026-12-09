@@ -172,7 +172,7 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `camel_exchanges_succeeded_total{...routeId="obs"...} 1.0` and JVM metrics (`jvm_memory_used_bytes`) are present.
 
 ### T-25 Helm chart render tests
-- Script: `deploy/helm/omb/tests/test_chart.py` (8 tests), run with `python3 -m unittest discover -s deploy/helm/omb/tests` (needs `helm`).
+- Script: `deploy/helm/omb/tests/test_chart.py` (9 tests, see also T-34), run with `python3 -m unittest discover -s deploy/helm/omb/tests` (needs `helm`).
 - Expected: `helm lint --strict` passes; one replica with `Recreate` strategy; `replicaCount=2` is refused with "replicaCount must be 1"; liveness, readiness and startup probes on the `management` port use the actuator health groups; routes come from a ConfigMap mounted at `/config` and loaded via `SPRING_CONFIG_ADDITIONAL_LOCATION`; passwords come from the (existing) Secret via `secretKeyRef`, never from the ConfigMap; pod runs as non-root with read-only root filesystem, no privilege escalation and an `emptyDir` for `/tmp`; Service carries Prometheus scrape annotations; `ServiceMonitor` only when enabled.
 
 ### T-26 to T-30 End-to-end test in kind
@@ -182,6 +182,28 @@ No mocks are used: every test talks to a real broker or share.
 - T-28: a RabbitMQ message becomes file `inbox/e2e-k8s-1.txt` on the share; a file uploaded to `outbox` arrives in `DEV.QUEUE.2` and is moved to `outbox/.done`.
 - T-29: the bridge pod is deleted and 20 messages are published while it is gone; the new pod writes all 20 files, `e2e.in` ends empty, and there is never more than one bridge pod.
 - T-30: RabbitMQ is scaled to 0; the bridge pod becomes not ready but is not restarted (restart count 0), and becomes ready again after RabbitMQ is back.
+
+### T-31 RabbitMQ dead letter carries failure details and is counted
+- Class: `bridge.DeadLetterDetailsIT.rabbitMqDeadLetterCarriesFailureDetailsAndIsCounted`
+- Route `dli-rabbit`: RabbitMQ `omb.dli.in` → `omb.dli.out`, transform `$simple{body.substring(6)}`, 2 retries from 50 ms, dead letter RabbitMQ `omb.dli.dlq`.
+- Steps: check `/actuator/prometheus` shows `omb_dead_letters_total{route="dli-rabbit"} 0.0` before any failure; publish `bad`.
+- Expected: `omb.dli.dlq` receives `bad` with headers `ombDeadLetterRoute=dli-rabbit`, `ombDeadLetterSource=rabbitmq:omb.dli.in`, `ombDeadLetterAttempts=3`, `ombDeadLetterReason` containing `StringIndexOutOfBoundsException`, `ombDeadLetterFailedAt` between test start and now; the counter becomes `1.0`.
+- First run before the implementation: failed (no metric, no headers). The first implementation reported `ombDeadLetterAttempts=1`, because `useOriginalMessage()` drops the redelivery header; the count is now kept in an exchange property.
+
+### T-32 IBM MQ dead letter carries failure details as message properties
+- Class: `bridge.DeadLetterDetailsIT.ibmMqDeadLetterCarriesFailureDetailsAsMessageProperties`
+- Route `dli-mq`: RabbitMQ `omb.dli.mq.in` → `omb.dli.out`, same failing transform, 1 retry, dead letter IBM MQ `DEV.OMB.DLQINFO` (default `message-format`, i.e. mqstr).
+- Steps: publish `oops`; receive from `DEV.OMB.DLQINFO` with JMS and read all properties.
+- Expected: body `oops`; properties `ombDeadLetterRoute=dli-mq`, `ombDeadLetterSource=rabbitmq:omb.dli.mq.in`, `ombDeadLetterAttempts=2`, `ombDeadLetterReason` containing `StringIndexOutOfBoundsException`.
+- Background: with plain MQSTR (`targetClient=1`, also tried `messageBody=1`) IBM MQ dropped all properties; the test failed until IBM MQ dead letters were written in JMS format.
+
+### T-33 Dead-letter details (unit test)
+- Class: `bridge.DeadLetterDetailsTest` (3 tests)
+- Expected: sources are described as `ibmmq:<queue>`, `rabbitmq:<queue>`, `smb:<connection>:<directory>`; the reason is `<exception class>: <message>`, `unknown` without exception, and is cut to 1000 characters ending in `...`; an IBM MQ dead-letter endpoint is switched to JMS format, other endpoints stay unchanged.
+
+### T-34 Dead-letter alert rule (chart test)
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_dead_letter_alert_is_optional_and_fires_on_any_new_dead_letter`
+- Expected: no PrometheusRule by default; with `metrics.prometheusRule.enabled=true` alert `OmbDeadLetters` uses `increase(omb_dead_letters_total[...]) > 0`, severity `warning`, and names the route in its summary. Failed before the template existed.
 
 ## Manual live checks (step 1)
 
@@ -234,6 +256,21 @@ Run against `docker compose up -d` with `config/example-routes.yml` (`files-to-r
 | Put `nach caching umbau` to `DEV.QUEUE.1` after switching IBM MQ to a cached connection | `NACH CACHING UMBAU` in `omb.out` | Passed |
 | Application log | no WARN or ERROR | Passed |
 
+## Manual live checks (dead-letter details and alert)
+
+Local docker-compose stack, bridge jar started with two extra routes that always fail: `orders-to-mq` (RabbitMQ `omb.live.in` → IBM MQ `DEV.QUEUE.MISSING`, which does not exist; dead letter RabbitMQ `omb.live.dlq`) and `invoices-to-rabbit` (RabbitMQ `omb.live.in2` → undeclared RabbitMQ queue; dead letter IBM MQ `DEV.DEAD.LETTER.QUEUE`). Prometheus v3.8.0 in Docker scraped the bridge every 5 s with the rule rendered from the chart (`window=5m`).
+
+| Check | Result |
+|---|---|
+| Before any failure `/actuator/prometheus` lists `omb_dead_letters_total` 0.0 for both routes | OK |
+| RabbitMQ dead letter (management UI, "Get messages"): body unchanged, `ombDeadLetterAttempts=3`, reason `MQRC_UNKNOWN_OBJECT_NAME` for `DEV.QUEUE.MISSING`, route, source, time | OK |
+| IBM MQ dead letter (`dmpmqmsg`): format `MQHRF2`, properties route, source, attempts 2, reason `NO_ROUTE`, time | OK |
+| Counters increase by one per dead letter, alert `OmbDeadLetters` fires per route with severity `warning` | OK |
+| First run showed counters staying at 0.0: the jar had been repackaged by the mutation check of T-31; after rebuilding the jar the counters counted correctly | not a product bug, noted for completeness |
+| Alert text first said "1.035 message(s)" (Prometheus extrapolates `increase()`); changed to "About N message(s)" with rounding | fixed |
+
+Screenshots: `omb/dead-letters/01` to `04` in the project files.
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -245,3 +282,6 @@ Run against `docker compose up -d` with `config/example-routes.yml` (`files-to-r
 | 2026-12-09 | SMB branch, with cached IBM MQ connection | `mvn verify` twice | 28 unit + 19 integration run, 0 failures, 0 errors, 0 skipped (both runs) |
 | 2026-12-09 | Kubernetes branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 8 run, all passed (all 8 failed before the chart existed) |
 | 2026-12-09 | Kubernetes branch | `e2e/kind-e2e.sh` | first runs failed on test set-up (image loading, RabbitMQ cookie permissions, two timing checks in the script); after fixing the script: 5 of 5 passed, twice, the second from a clean state |
+| 2026-12-09 | dead-letter branch | `mvn verify` | 31 unit + 23 integration run, 0 failures, 0 errors, 0 skipped (T-31/T-32 failed before the implementation) |
+| 2026-12-09 | dead-letter branch | mutation: counter increment removed | T-31 fails, so the metric test detects a missing count |
+| 2026-12-09 | dead-letter branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 9 run, all passed (T-34 failed before the template existed) |

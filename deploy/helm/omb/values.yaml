@@ -76,6 +76,14 @@ metrics:
     # Requires the Prometheus Operator CRDs.
     enabled: false
     interval: 30s
+  # Alert when a route moves a message to its dead-letter endpoint. Requires the Prometheus Operator CRDs.
+  prometheusRule:
+    enabled: false
+    # Time window of increase(); the alert resolves once no new dead letter arrived for this long.
+    window: 15m
+    severity: warning
+    # Extra labels, e.g. the label your Prometheus uses to select rules.
+    labels: {}
 
 podAnnotations: {}
 nodeSelector: {}
