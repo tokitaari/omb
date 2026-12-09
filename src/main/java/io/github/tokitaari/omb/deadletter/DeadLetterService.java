@@ -1,0 +1,117 @@
+package io.github.tokitaari.omb.deadletter;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import io.github.tokitaari.omb.bridge.BridgeRoutes;
+import io.github.tokitaari.omb.bridge.DeadLetterDetails;
+import io.github.tokitaari.omb.config.BridgeRouteDefinition;
+import io.github.tokitaari.omb.config.EndpointDefinition;
+import io.github.tokitaari.omb.config.OmbProperties;
+import org.apache.camel.Exchange;
+import org.apache.camel.ProducerTemplate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Lists, resends and deletes dead letters per route.
+ *
+ * <p>Resending writes the message back to the route's source, where it is processed again like a
+ * new message (at the end of the queue, so after messages that arrived meanwhile). The message
+ * is only removed from the dead-letter endpoint once the source accepted it; if the process dies
+ * in between, it is in both places and may be delivered twice.
+ */
+public class DeadLetterService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(DeadLetterService.class);
+
+    private final Map<String, DeadLetterStore> stores;
+    private final ProducerTemplate producer;
+
+    public DeadLetterService(OmbProperties properties, ProducerTemplate producer,
+            jakarta.jms.ConnectionFactory ibmMq, org.springframework.amqp.rabbit.connection.ConnectionFactory rabbitMq) {
+        this.producer = producer;
+        Map<String, DeadLetterStore> byRoute = new HashMap<>();
+        for (BridgeRouteDefinition route : properties.routes()) {
+            EndpointDefinition deadLetter = route.deadLetter();
+            if (deadLetter == null) {
+                continue;
+            }
+            byRoute.put(route.id(), switch (deadLetter.type()) {
+                case IBMMQ -> new IbmMqDeadLetterStore(ibmMq, deadLetter.queue());
+                case RABBITMQ -> new RabbitMqDeadLetterStore(rabbitMq, deadLetter.queue());
+                case SMB -> new SmbDeadLetterStore(properties.smb().get(deadLetter.connection()), deadLetter.directory());
+            });
+        }
+        this.stores = Map.copyOf(byRoute);
+    }
+
+    /** Whether the route exists and has a dead-letter endpoint. */
+    public boolean hasDeadLetters(String routeId) {
+        return stores.containsKey(routeId);
+    }
+
+    /** Up to {@code limit} dead letters of the route, oldest first; nothing is removed. */
+    public List<DeadLetter> list(String routeId, int limit) {
+        return store(routeId).list(limit);
+    }
+
+    /** Sends the dead letter back to the route's source and then removes it. */
+    public void resend(String routeId, String id) {
+        DeadLetterStore store = store(routeId);
+        boolean found;
+        try {
+            found = store.take(id, deadLetter -> {
+                Exchange exchange = producer.send(BridgeRoutes.resendEndpoint(routeId), e -> {
+                    e.getMessage().setBody(deadLetter.text() ? deadLetter.bodyText() : deadLetter.body());
+                    deadLetter.headers().forEach((name, value) -> {
+                        if (name.startsWith(DeadLetterDetails.PREFIX)) {
+                            e.getMessage().setHeader(name, value);
+                        }
+                    });
+                    // An SMB dead letter is identified by its file name; keep it when writing back.
+                    if (!deadLetter.headers().containsKey(DeadLetterDetails.FILE_NAME)
+                            && store instanceof SmbDeadLetterStore) {
+                        e.getMessage().setHeader(DeadLetterDetails.FILE_NAME, deadLetter.id());
+                    }
+                });
+                if (exchange.getException() != null) {
+                    throw exchange.getException();
+                }
+            });
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("resending dead letter " + id + " of route " + routeId + " failed", e);
+        }
+        if (!found) {
+            throw new DeadLetterNotFoundException("no dead letter " + id + " for route " + routeId);
+        }
+        LOG.info("Resent dead letter {} of route {} to its source", id, routeId);
+    }
+
+    /** Removes the dead letter for good. */
+    public void delete(String routeId, String id) {
+        boolean found;
+        try {
+            found = store(routeId).take(id, deadLetter -> { });
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("deleting dead letter " + id + " of route " + routeId + " failed", e);
+        }
+        if (!found) {
+            throw new DeadLetterNotFoundException("no dead letter " + id + " for route " + routeId);
+        }
+        LOG.info("Deleted dead letter {} of route {}", id, routeId);
+    }
+
+    private DeadLetterStore store(String routeId) {
+        DeadLetterStore store = stores.get(routeId);
+        if (store == null) {
+            throw new DeadLetterNotFoundException("route " + routeId + " does not exist or has no dead-letter endpoint");
+        }
+        return store;
+    }
+}

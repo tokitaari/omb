@@ -77,6 +77,19 @@ public class BridgeRoutes extends RouteBuilder {
             deliver(deadLetter, asDeadLetterTarget(route.deadLetter()));
             // Reached only when the dead-letter endpoint accepted the message.
             deadLetter.process(exchange -> details.count());
+
+            // Resending writes a dead letter back to the source; failures go back to the caller.
+            ProcessorDefinition<?> resend = from(resendEndpoint(route.id()))
+                    .routeId(route.id() + "-resend")
+                    .errorHandler(noErrorHandler())
+                    .process(exchange -> {
+                        String fileName = exchange.getMessage().getHeader(DeadLetterDetails.FILE_NAME, String.class);
+                        if (fileName != null) {
+                            exchange.getMessage().setHeader(Exchange.FILE_NAME, fileName);
+                        }
+                    })
+                    .removeHeaders(DeadLetterDetails.PREFIX + "*");
+            deliver(resend, route.source());
         }
 
         JdbcMessageIdRepository processedIds = new JdbcMessageIdRepository(dataSource, route.id());
@@ -117,6 +130,11 @@ public class BridgeRoutes extends RouteBuilder {
                 .retryAttemptedLogLevel(LoggingLevel.WARN)
                 .logExhausted(true);
         return builder;
+    }
+
+    /** Camel endpoint that writes a dead letter of the route back to the route's source. */
+    public static String resendEndpoint(String routeId) {
+        return "direct:omb-resend-" + routeId;
     }
 
     /**
