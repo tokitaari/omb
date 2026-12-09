@@ -151,7 +151,7 @@ public class BridgeRoutes extends RouteBuilder {
         }
         return new EndpointDefinition(deadLetter.type(), deadLetter.queue(), deadLetter.exchange(),
                 deadLetter.routingKey(), MessageFormat.JMS, deadLetter.connection(), deadLetter.directory(),
-                deadLetter.fileName(), deadLetter.afterRead());
+                deadLetter.fileName(), deadLetter.afterRead(), deadLetter.stableFor(), deadLetter.retention());
     }
 
     private void deliver(ProcessorDefinition<?> pipeline, EndpointDefinition target) {

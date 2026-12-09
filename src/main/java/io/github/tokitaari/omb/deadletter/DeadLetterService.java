@@ -112,6 +112,46 @@ public class DeadLetterService {
         LOG.info("Resent dead letter {} of route {} to its source", id, routeId);
     }
 
+    /** Dead letters checked per route and run of the retention job; the rest follow in the next run. */
+    static final int EXPIRE_BATCH = 1000;
+
+    /** The retention of the route's dead letters, or null if they are kept. */
+    public java.time.Duration retention(String routeId) {
+        return configuration.get().routes().stream().filter(r -> r.id().equals(routeId) && r.deadLetter() != null)
+                .findFirst().map(r -> r.deadLetter().retention()).orElse(null);
+    }
+
+    /**
+     * Deletes the route's dead letters parked before {@code cutoff}. Dead letters without a known
+     * parking time, or that can only be addressed by their position in the queue, are kept.
+     *
+     * @return how many were deleted
+     */
+    public int expire(String routeId, java.time.Instant cutoff) {
+        DeadLetterStore store = store(routeId);
+        int expired = 0;
+        for (DeadLetter deadLetter : store.list(EXPIRE_BATCH)) {
+            if (deadLetter.parkedAt() == null || !deadLetter.parkedAt().isBefore(cutoff)
+                    || deadLetter.id().startsWith("position-")) {
+                continue;
+            }
+            try {
+                if (store.take(deadLetter.id(), message -> { })) {
+                    expired++;
+                }
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException("deleting expired dead letter " + deadLetter.id() + " of route "
+                        + routeId + " failed", e);
+            }
+        }
+        if (expired > 0) {
+            LOG.info("Deleted {} expired dead letter(s) of route {}", expired, routeId);
+        }
+        return expired;
+    }
+
     /** Removes the dead letter for good. */
     public void delete(String routeId, String id) {
         boolean found;

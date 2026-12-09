@@ -85,6 +85,10 @@ public class UiController {
                 .orElseThrow());
         model.addAttribute("deadLetters", deadLetters.list(routeId, DEAD_LETTER_PAGE_SIZE));
         model.addAttribute("pageSize", DEAD_LETTER_PAGE_SIZE);
+        java.time.Duration retention = deadLetters.retention(routeId);
+        model.addAttribute("retention", retention);
+        model.addAttribute("retentionText", retention == null ? null
+                : io.github.tokitaari.omb.config.ConfigCodec.duration(retention));
         return "dead-letters";
     }
 

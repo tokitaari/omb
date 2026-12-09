@@ -12,6 +12,10 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Dead-letter endpoints take `retention` (#12), e.g. `retention: 30d`: an hourly job deletes dead
+  letters parked longer ago, writes each deletion to the audit log (`dead-letter.expire`) and counts
+  it in `omb_dead_letters_expired_total`. Without it dead letters are kept, as before. The dead-letter
+  page shows when each message expires, and the configuration editor has a field for it.
 - SMB sources take `stable-for` (#11): a file is read only after it has been unchanged for this
   time (default `1s`, as before), so applications that write slowly or pause while writing to a
   shared directory are not read early. The configuration editor has a field for it.

@@ -22,7 +22,7 @@ class SmbSourceUriTest {
             new SmbConnection("nas", null, "Shared", "omb", "secret", null))), null, null, null, null, null);
 
     private static EndpointDefinition source(Duration stableFor) {
-        return new EndpointDefinition(EndpointType.SMB, null, null, null, null, "nas", "in", null, null, stableFor);
+        return new EndpointDefinition(EndpointType.SMB, null, null, null, null, "nas", "in", null, null, stableFor, null);
     }
 
     @Test

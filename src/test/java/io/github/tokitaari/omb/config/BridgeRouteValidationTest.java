@@ -133,7 +133,7 @@ class BridgeRouteValidationTest {
     }
 
     private static EndpointDefinition smbSource(Duration stableFor) {
-        return new EndpointDefinition(EndpointType.SMB, null, null, null, null, "nas", "in", null, null, stableFor);
+        return new EndpointDefinition(EndpointType.SMB, null, null, null, null, "nas", "in", null, null, stableFor, null);
     }
 
     @Test
@@ -148,9 +148,28 @@ class BridgeRouteValidationTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("stable-for")
                 .hasMessageContaining("source");
         assertThatThrownBy(() -> new EndpointDefinition(EndpointType.RABBITMQ, "q", null, null, null, null, null,
-                null, null, Duration.ofSeconds(5)))
+                null, null, Duration.ofSeconds(5), null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("stable-for applies only to smb");
         assertThatThrownBy(() -> smbSource(Duration.ofSeconds(-1)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("stable-for");
+    }
+
+    private static EndpointDefinition rabbitWithRetention(Duration retention) {
+        return new EndpointDefinition(EndpointType.RABBITMQ, "dlq", null, null, null, null, null, null, null, null,
+                retention);
+    }
+
+    @Test
+    void retentionAppliesOnlyToDeadLetterEndpoints() {
+        BridgeRouteDefinition route = new BridgeRouteDefinition("r1", MQ, RABBIT, null, null,
+                new RedeliveryPolicy(1, null, null), rabbitWithRetention(Duration.ofDays(30)));
+        assertThat(route.deadLetter().retention()).isEqualTo(Duration.ofDays(30));
+
+        assertThatThrownBy(() -> new BridgeRouteDefinition("r1", MQ, rabbitWithRetention(Duration.ofDays(1)),
+                null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("retention")
+                .hasMessageContaining("dead-letter");
+        assertThatThrownBy(() -> rabbitWithRetention(Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("retention must be positive");
     }
 }

@@ -118,6 +118,8 @@
           </label>
           <label data-types="smb">Directory <input th:name="'route.' + ${role} + '.directory'" th:value="${fields[role + '.directory']}"></label>
           <label data-types="smb" th:if="${role != 'source'}">File name (Camel Simple) <input th:name="'route.' + ${role} + '.file-name'" th:value="${fields[role + '.file-name']}"></label>
+          <label data-types="rabbitmq ibmmq smb" th:if="${role == 'dead-letter'}">Delete after (empty = keep)
+            <input th:name="'route.' + ${role} + '.retention'" th:value="${fields[role + '.retention']}" placeholder="30d"></label>
           <label data-types="smb" th:if="${role == 'source'}">Unchanged for (before reading)
             <input th:name="'route.' + ${role} + '.stable-for'" th:value="${fields[role + '.stable-for']}" placeholder="1s"></label>
           <label data-types="smb" th:if="${role == 'source'}">After reading

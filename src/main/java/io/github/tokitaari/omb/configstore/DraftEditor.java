@@ -136,9 +136,9 @@ public class DraftEditor {
 
     /** The settings each endpoint type has; the form sends all of them. */
     private static final Map<String, List<String>> ENDPOINT_SETTINGS = Map.of(
-            "rabbitmq", List.of("type", "queue", "exchange", "routing-key"),
-            "ibmmq", List.of("type", "queue", "message-format"),
-            "smb", List.of("type", "connection", "directory", "file-name", "after-read", "stable-for"));
+            "rabbitmq", List.of("type", "queue", "exchange", "routing-key", "retention"),
+            "ibmmq", List.of("type", "queue", "message-format", "retention"),
+            "smb", List.of("type", "connection", "directory", "file-name", "after-read", "stable-for", "retention"));
 
     private static final List<String> ENDPOINTS = List.of("source", "target", "dead-letter");
 
