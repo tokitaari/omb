@@ -1,0 +1,21 @@
+# Local users for the web UI of the local docker-compose stack. Local development only: never use
+# these users or passwords anywhere else.
+#
+#   ada  / ada-pass   admin
+#   otto / otto-pass  operator
+#   vera / vera-pass  viewer
+#
+# Run with: java -jar target/omb-*.jar \
+#   --spring.config.additional-location=file:config/example-routes.yml,file:config/dev-local.yml
+omb:
+  ui:
+    users:
+      - username: ada
+        password: "{bcrypt}$2a$10$UyD50JuzKjFHDOewex2QnOmRMbLQP40iVGISwlMPBRAe8KRsfzVrC"
+        roles: [admin]
+      - username: otto
+        password: "{bcrypt}$2a$10$1.PaDkf.kEEtKHsTRzU0u..pxve9mGpDqSvVBPSG5.6.WoInlfI5W"
+        roles: [operator]
+      - username: vera
+        password: "{bcrypt}$2a$10$NgOEvaLwhEI7L2GWbV/KC.wYVDnxrb2T93l35cfiATCND6cAecnlq"
+        roles: [viewer]

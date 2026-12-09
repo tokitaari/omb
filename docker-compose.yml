@@ -26,6 +26,10 @@ services:
     ports:
       - "5672:5672"     # AMQP
       - "15672:15672"   # Management UI: http://localhost:15672
+    volumes:
+      # Creates the omb user and the queues of config/example-routes.yml at boot.
+      - ./dev/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - ./dev/rabbitmq/20-omb-definitions.conf:/etc/rabbitmq/conf.d/20-omb-definitions.conf:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -86,3 +90,19 @@ services:
       - ./dev/servicebus-emulator.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
     ports:
       - "5673:5672"     # AMQP, mapped to 5673 because RabbitMQ uses 5672
+
+  # Keycloak as OIDC provider for the web UI login, only with: docker compose --profile keycloak up -d
+  # Realm omb from dev/keycloak/omb-realm.json; users kim (admin), kate (operator), vic (viewer)
+  # and nora (no bridge role), each with password <name>-pass. Admin console: http://localhost:8180
+  # (admin / admin). The bridge uses it with config/dev-oidc.yml.
+  keycloak:
+    image: mirror.gcr.io/keycloak/keycloak:26.4
+    profiles: ["keycloak"]
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    volumes:
+      - ./dev/keycloak/omb-realm.json:/opt/keycloak/data/import/omb-realm.json:ro
+    ports:
+      - "8180:8080"     # mapped to 8180 because the bridge uses 8080
