@@ -1,6 +1,6 @@
 package io.github.tokitaari.omb.deadletter;
 
-import io.github.tokitaari.omb.config.OmbProperties;
+import io.github.tokitaari.omb.config.ActiveConfiguration;
 import org.apache.camel.ProducerTemplate;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
 public class DeadLetterConfiguration {
 
     @Bean
-    DeadLetterService deadLetterService(OmbProperties properties, ProducerTemplate producerTemplate,
+    DeadLetterService deadLetterService(ActiveConfiguration properties, ProducerTemplate producerTemplate,
             @Qualifier("ibmMqConnectionFactory") jakarta.jms.ConnectionFactory ibmMq, ConnectionFactory rabbitMq) {
         return new DeadLetterService(properties, producerTemplate, ibmMq, rabbitMq);
     }

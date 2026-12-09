@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import io.github.tokitaari.omb.bridge.DeadLetterDetails;
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
@@ -32,12 +33,12 @@ public class RouteOverview {
     /** Health components that describe connections to other systems. */
     private static final Set<String> CONNECTIONS = Set.of("rabbit", "jms", "db", "smb");
 
-    private final OmbProperties properties;
+    private final Supplier<OmbProperties> properties;
     private final CamelContext camel;
     private final MeterRegistry meters;
     private final HealthEndpoint health;
 
-    public RouteOverview(OmbProperties properties, CamelContext camel, MeterRegistry meters, HealthEndpoint health) {
+    public RouteOverview(Supplier<OmbProperties> properties, CamelContext camel, MeterRegistry meters, HealthEndpoint health) {
         this.properties = properties;
         this.camel = camel;
         this.meters = meters;
@@ -46,7 +47,7 @@ public class RouteOverview {
 
     public List<RouteView> routes() {
         List<RouteView> views = new ArrayList<>();
-        for (BridgeRouteDefinition route : properties.routes()) {
+        for (BridgeRouteDefinition route : properties.get().routes()) {
             ServiceStatus status = camel.getRouteController().getRouteStatus(route.id());
             long deadLettered = count(DeadLetterDetails.METRIC, "route", route.id());
             // Camel counts a message moved to the dead-letter endpoint as a completed exchange.
@@ -66,7 +67,7 @@ public class RouteOverview {
         Map<String, String> result = new LinkedHashMap<>();
         if (health.health() instanceof CompositeHealthDescriptor all) {
             all.getComponents().forEach((name, component) -> {
-                if (CONNECTIONS.contains(name) && !("smb".equals(name) && properties.smb().isEmpty())) {
+                if (CONNECTIONS.contains(name) && !("smb".equals(name) && properties.get().smb().isEmpty())) {
                     result.put(name, component.getStatus().getCode());
                 }
             });

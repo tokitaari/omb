@@ -57,9 +57,9 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `status`, `components.rabbit.status` and `components.jms.status` are `UP`; `components.jms.details.provider` contains `IBM MQ`.
 
 ### T-05 Route configuration validation (unit test)
-- Class: `config.BridgeRouteValidationTest` (13 tests)
+- Class: `config.BridgeRouteValidationTest` (14 tests)
 - Proves: incomplete or dangerous route definitions are rejected at start-up instead of silently losing messages.
-- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected; SMB endpoint without connection or directory; SMB source defaults to `after-read: move`; route referencing an undefined SMB connection (message names route and connection); SMB connection without host, share or username, default port 445.
+- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected; SMB endpoint without connection or directory; SMB source defaults to `after-read: move`; route referencing an undefined SMB connection (message names route and connection); SMB connection without host, share or username, default port 445; route ids with characters other than letters, digits, `.`, `_`, `-` or longer than 100 characters.
 - Expected: `IllegalArgumentException` with a message naming the problem; defaults as listed.
 
 ### T-06 IBM MQ → RabbitMQ: transformed and in order
@@ -240,6 +240,44 @@ No mocks are used: every test talks to a real broker or share.
 - Script: `deploy/helm/omb/tests/test_chart.py`, tests `test_web_ui_*` and `test_created_secret_holds_the_oidc_client_secret`
 - Expected: local users are read from the Secret named in `ui.usersSecret` (mounted at `/config-users`, added to `SPRING_CONFIG_ADDITIONAL_LOCATION`); OIDC settings become `SPRING_SECURITY_OAUTH2_CLIENT_*_SSO_*` and `OMB_UI_OIDC_*` variables, the client secret comes from the Secret; OIDC without issuer or client id is refused; the chart-created Secret holds `OIDC_CLIENT_SECRET`.
 
+### T-49 Configuration as YAML or JSON (unit test)
+- Class: `config.ConfigCodecTest` (9 tests)
+- Expected: the same configuration read from YAML and JSON is equal; writing and reading again gives the same text (canonical form without defaults); unknown keys are reported with their path and the allowed keys (`omb.routes[0].taget: unknown setting (allowed: ...)`); model errors name the property; syntax errors and documents without the root key `omb` are reported; `omb: {}` is an empty configuration; `config/example-routes.yml` and `e2e/values-e2e.yaml` can be read; YAML tags that would create objects are refused; a seed file (Spring `application.yml`) contributes only `omb.routes` and `omb.smb`, and its unknown keys under routes are still reported.
+
+### T-50 Rules for stored configuration (unit test)
+- Class: `config.ConfigRulesTest` (5 tests)
+- Expected: SMB passwords must be empty or a reference such as `${OMB_SMB_NAS_PASSWORD}` (a plain password gives an error that names the reference to write); the referenced variable must exist; references are resolved for the running bridge; plain passwords are masked as `******` on export; `${...}` in host, queue and other names is refused, while Camel expressions in `filter` and `file-name` may use it.
+
+### T-51 JSON schema (unit test)
+- Class: `config.ConfigSchemaTest` (3 tests)
+- Expected: the example configurations and the canonical output are valid against `config-schema/omb-config.schema.json`; documents with unknown keys, wrong types or missing required endpoint fields are invalid; the schema's properties match the record components of the configuration model, so schema and code cannot drift apart.
+
+### T-52 Which routes a change touches (unit test)
+- Class: `configstore.RouteChangesTest` (3 tests)
+- Expected: identical configurations have no changes; a changed SMB connection changes only the routes that use it, an unused connection none; added, changed and removed routes are listed separately (`added: new`, `changed: plain`, `removed: to-nas`).
+
+### T-53 to T-59 Database mode: seed, validate, apply without restart, roll back, restore
+- Class: `configstore.ConfigReloadIT` (7 ordered tests), `omb.config.source=database`, seed `src/test/resources/config/reload-seed.yml` with routes `keep`, `change` and `remove` (with dead letter), table `OMB_CONFIG_VERSION` dropped before the start.
+- T-53: the seed becomes version 1 (`system`, active); export starts with `omb:`; mode is `database`; route `change` delivers to `omb.cr.change.out1`.
+- T-54: a typo (`taget`) gives 400 with `omb.routes[2].taget`; a plain SMB password makes validation fail with `omb.smb.nas.password`; still one version, route `remove` still exists.
+- T-55: validating a JSON body gives `valid`, a unified diff (`-        queue: omb.cr.change.out1`, `+    - id: added`, ...) and the changes `added: added`, `changed: change`, `removed: remove`; nothing is stored.
+- T-56: applying with a comment gives version 2; route `keep` is the same Camel route object (not restarted); `remove` and its dead-letter and resend routes are gone; messages flow on `change` (now to `out2`), `added` and `keep`, and nothing on the old targets; comment stored; audit entry `config.apply`.
+- T-57: a change whose route cannot start (invalid Simple filter) gives 409 naming route `change`; no new version; audit entry with outcome `failed`; the previous route `change` delivers again.
+- T-58: restoring version 1 gives version 3 with the same content and comment `restore of version 1`; route `remove` is back, `added` gone, `change` delivers to `out1`.
+- T-59: operators get 403, anonymous requests 401 (no login redirect); a session request without CSRF token gets 403; HTTP Basic with a local admin works without CSRF token; `?format=json` and `/api/config/schema` answer 200; a wrong Basic password gives 401; the audit log holds the failed Basic login but no entry for each successful Basic request.
+
+### T-60 File mode: read-only, passwords masked
+- Class: `configstore.ConfigFileModeIT` (default `omb.config.source=file`, route `file-route` to the SMB test share)
+- Expected: the export contains the route and `password: '******'` but not the password; mode is `file`; `PUT` gives 409 naming `omb.config.source=file`; validation still works.
+
+### T-61 Configuration source in the Helm chart (chart tests)
+- Script: `deploy/helm/omb/tests/test_chart.py`, tests `test_configuration_source_*`, `test_database_source_*`, `test_unknown_configuration_source_is_refused`
+- Expected: default `OMB_CONFIG_SOURCE=file` without seed file; `configSource=database` sets `OMB_CONFIG_SOURCE=database` and `OMB_CONFIG_SEEDFILE=file:/config/application.yml`; other values are refused.
+
+### T-62 Unsafe seed file stops the start
+- Class: `configstore.ConfigSeedIT`, `omb.config.source=database`, seed `src/test/resources/config/unsafe-seed.yml` (plain-text SMB password), table `OMB_CONFIG_VERSION` dropped before the start.
+- Expected: the start fails with a message naming the seed file and `omb.smb.nas.password`; no version is stored, so the next start is not blocked by a stored version it cannot run.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -323,6 +361,26 @@ Local docker-compose stack, Keycloak 26.4 on port 8180 with realm `omb` (`src/te
 
 Screenshots: `omb/web-ui/05` to `11` in the project files.
 
+## Manual live checks (configuration in the database)
+
+Local docker-compose stack, bridge jar with `omb.config.source=database`, seed `OMB_CONFIG_SEEDFILE=file:/tmp/live/cfg-app.yml` (the same file as the application configuration, like the Helm chart), `OMB_SMB_NAS_PASSWORD` set, local users `ada` (admin) and `olga` (operator). Routes `orders` (RabbitMQ → RabbitMQ) and `files` (RabbitMQ → SMB). Driven with curl and the RabbitMQ management API; screenshots with Playwright in Chrome.
+
+| Check | Result |
+|---|---|
+| Seed `config/example-routes.yml` (password default `${OMB_SMB_PASSWORD:omb-secret}`): start refused with "Cannot start with the seed file ...: omb.smb.local.password: write a reference ..."; nothing stored | OK |
+| First version of this check stored the unsafe seed as version 1 before checking it, which would block every later start; fixed and covered by T-62 | fixed |
+| Start seeds version 1 (`system`); export shows `password: ${OMB_SMB_NAS_PASSWORD}`; `order 1` and `file 1` delivered | OK |
+| `PUT` with `transfrom` gives 400 `omb.routes[2].transfrom: unknown setting (allowed: ...)`; a plain password fails validation, the diff shows it as `'******'` | OK |
+| Validate shows the diff and `added: invoices`, `changed: orders`; `PUT` with comment gives version 2; `order 2` reaches `orders.out2` (nothing on `orders.out`), `invoice 7` arrives as `INVOICE 7`, `file 2` written to the share; log lists only `added: invoices, changed: orders` | OK |
+| Broken filter on `invoices`: 409 "route 'invoices' could not be started: ... The previous configuration is active again."; `invoice 8` still delivered by the previous route; audit entry `failed` | OK |
+| `olga` (operator) gets 403; no credentials gives 401 without `WWW-Authenticate` or redirect | OK |
+| Restore of version 1 gives version 3 (`changed: orders`, `removed: invoices`); `order 3` reaches `orders.out` again | OK |
+| Restart: runs version 3, logs that the 2 routes in the files are ignored; does not seed again | OK |
+| Audit log shows `config.apply` (version 2, comment and changes), the failed apply and `config.restore` | OK |
+| First version logged a `login` for every curl request with HTTP Basic; now only failed Basic logins are logged, covered by T-59 | fixed |
+
+Screenshots: `omb/config-store/01` to `04` in the project files.
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -339,3 +397,5 @@ Screenshots: `omb/web-ui/05` to `11` in the project files.
 | 2026-12-09 | dead-letter branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 9 run, all passed (T-34 failed before the template existed) |
 | 2026-12-09 | web UI branch | `mvn verify` | 35 unit + 37 integration run, 0 failures, 0 errors, 0 skipped (new tests failed before their implementation; `WebUiIT` T-43 failed with the old *Delivered* count) |
 | 2026-12-09 | web UI branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 13 run, all passed (the 4 new web UI tests failed before the chart changes) |
+| 2026-12-09 | config-store branch | `mvn verify` | 56 unit + 46 integration run, 0 failures, 0 errors, 0 skipped (`ConfigReloadIT`, `ConfigFileModeIT`, `ConfigSeedIT` and the audit assertion of T-59 failed before their implementation) |
+| 2026-12-09 | config-store branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 16 run, all passed (the 3 new T-61 tests failed before the chart changes) |

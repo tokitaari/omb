@@ -76,6 +76,12 @@ config: |
     smb: {}
     routes: []
 
+# Where the route configuration comes from:
+# - file: the config above; changes are rolled out with Helm (GitOps), the web UI shows it read-only.
+# - database: versions stored in PostgreSQL, edited by admins in the web UI or API and applied
+#   without a restart. The config above only becomes version 1 when the database holds none yet.
+configSource: file
+
 javaOpts: "-XX:MaxRAMPercentage=75"
 
 resources:

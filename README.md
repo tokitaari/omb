@@ -125,6 +125,55 @@ ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-u
 | `omb.idempotency.retention` | `7d` |
 | `omb.idempotency.cleanup-interval` | `1h` |
 
+### Configuration source: files or database
+
+`omb.config.source` decides where the routes and SMB connections come from:
+
+- `file` (default): from the configuration files as above, for example the Helm value `config`
+  kept in Git. Changes are rolled out like any other configuration change; at runtime the
+  configuration can be exported and validated, but not changed.
+- `database`: stored as versions in PostgreSQL (table `OMB_CONFIG_VERSION`). Admins change it at
+  runtime through the API (and, later, the web UI). On the first start, when the table holds no
+  version yet, the `omb.routes` and `omb.smb` of `omb.config.seed-file` (for example
+  `file:/config/application.yml`) become version 1; afterwards the files are ignored.
+
+A change in database mode is validated first (unknown keys, wrong values, plain-text passwords)
+and then applied without a restart: only added, changed and removed routes are stopped (messages in
+progress are finished), rebuilt and started; a route also counts as changed when an SMB connection
+it uses changed. All other routes keep running. If a route cannot start, the previous routes are put
+back and the change is refused with HTTP 409. Every applied change becomes a new version with user,
+time, comment and diff, and is written to the audit log; any earlier version can be restored as a
+new version.
+
+Stored configurations are not resolved by Spring. `${...}` is only allowed for SMB passwords and
+must name a variable from the Kubernetes Secret, e.g. `password: ${OMB_SMB_NAS_PASSWORD}`; plain
+passwords and defaults such as `${OMB_SMB_PASSWORD:omb-secret}` are refused. Camel expressions in
+`filter`, `transform` and `file-name` can be written as `${...}` or `$simple{...}`.
+
+The API is for admins. Browser sessions send the CSRF token; scripts log in with HTTP Basic and a
+local user (`omb.ui.users`):
+
+| Request | Purpose |
+|---|---|
+| `GET /api/config?format=yaml\|json` | Active configuration (passwords that are not references are masked) |
+| `GET /api/config/schema` | JSON schema (draft 2020-12) for editors and CI checks |
+| `GET /api/config/mode` | `source`, `editable` and the active version |
+| `POST /api/config/validate` | Body YAML or JSON (by `Content-Type`): `valid`, `errors`, `diff` and `changes` against the active version |
+| `PUT /api/config?comment=...` | Validate, apply and store as a new version (400 with `errors`, 409 in file mode or when a route cannot start) |
+| `GET /api/config/versions`, `GET /api/config/versions/{n}` | Version list; one version with content and diff |
+| `POST /api/config/versions/{n}/restore` | Apply version `n` again as a new version |
+
+```sh
+curl -u ada:$PASSWORD http://localhost:8080/api/config > omb.yaml
+# edit omb.yaml
+curl -u ada:$PASSWORD -H 'Content-Type: application/yaml' --data-binary @omb.yaml \
+     http://localhost:8080/api/config/validate
+curl -u ada:$PASSWORD -X PUT -H 'Content-Type: application/yaml' --data-binary @omb.yaml \
+     'http://localhost:8080/api/config?comment=new+route+for+invoices'
+```
+
+In the Helm chart, `configSource: database` sets both settings and seeds from the `config` value.
+
 ## Web UI
 
 The bridge serves a web UI on its HTTP port (8080):

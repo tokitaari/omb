@@ -121,4 +121,14 @@ class BridgeRouteValidationTest {
         assertThatThrownBy(() -> new OmbProperties(List.of(route, route), null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("r1");
     }
+
+    @Test
+    void routeIdsAreLimitedToSafeCharacters() {
+        // Ids appear in URLs, metric labels and Camel endpoint names.
+        new BridgeRouteDefinition("orders-to-mq_2.v1", MQ, RABBIT, null, null, null, null);
+        for (String id : new String[] {"a b", "x/y", "<script>", "a".repeat(101)}) {
+            assertThatThrownBy(() -> new BridgeRouteDefinition(id, MQ, RABBIT, null, null, null, null))
+                    .as(id).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("route id");
+        }
+    }
 }

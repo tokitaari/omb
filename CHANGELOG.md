@@ -12,6 +12,23 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Route configuration from the database (#9): with `omb.config.source=database` the routes and
+  SMB connections are stored as versions in PostgreSQL (table `OMB_CONFIG_VERSION`, with user,
+  time, comment and diff). On the first start the routes from `omb.config.seed-file` become
+  version 1. The default `omb.config.source=file` keeps the configuration in files (GitOps) and
+  makes it read-only at runtime.
+- Changing the configuration without a restart (#9): only added, changed and removed routes are
+  stopped, rebuilt and started (messages in progress are finished first); all other routes keep
+  running. If a route cannot start, the previous routes are put back and the change is refused.
+  Any earlier version can be restored as a new version.
+- REST API `/api/config` for admins (#9): export as YAML or JSON, validate with precise error
+  paths and a diff to the active version, apply, list versions and restore. Scripts can log in
+  with HTTP Basic and a local user; browser sessions need the CSRF token. Applied changes,
+  restores and failed attempts are written to the audit log; successful HTTP Basic requests are
+  not logged as logins, failed ones are.
+- Published JSON schema of the configuration at `/api/config/schema` (#9) for editors and CI
+  checks.
+- Helm chart value `configSource` (`file` or `database`) (#9).
 - Web UI on the bridge's HTTP port (#8). *Overview* (role `viewer`): routes with source,
   target, status and counters, and the state of the RabbitMQ, IBM MQ, database and SMB
   connections, refreshed every 5 seconds. *Stop* and *Start* per route (role `operator`); a
@@ -82,6 +99,11 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
+- Route ids may only contain letters, digits, `.`, `_` and `-` and are at most 100 characters
+  long (#9), so they can be used in Camel endpoint names and database columns.
+- Configuration stored in the database may use `${...}` only for SMB passwords (#9), which must
+  reference a variable from the Kubernetes Secret; plain-text passwords are refused. Camel
+  expressions in `filter`, `transform` and `file-name` may use `${...}` as before.
 - IBM MQ dead letters are always written in JMS format (#6), whatever `message-format` says,
   because IBM MQ drops message properties, and with them the failure details, from plain MQSTR
   messages.

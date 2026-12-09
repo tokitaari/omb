@@ -65,6 +65,12 @@ spec:
               value: {{ .Values.ibmmq.connName | quote }}
             - name: IBMMQ_USER
               value: {{ .Values.ibmmq.username | quote }}
+            - name: OMB_CONFIG_SOURCE
+              value: {{ include "omb.configSource" . | quote }}
+            {{- if eq (include "omb.configSource" .) "database" }}
+            - name: OMB_CONFIG_SEEDFILE
+              value: file:/config/application.yml
+            {{- end }}
             - name: OMB_DB_URL
               value: {{ .Values.database.url | quote }}
             - name: OMB_DB_USER

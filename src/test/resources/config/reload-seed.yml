@@ -1,0 +1,14 @@
+# Initial configuration for ConfigReloadIT (database mode seeds the first version from this file).
+omb:
+  routes:
+    - id: keep
+      source: {type: rabbitmq, queue: omb.cr.keep.in}
+      target: {type: rabbitmq, queue: omb.cr.keep.out}
+    - id: change
+      source: {type: rabbitmq, queue: omb.cr.change.in}
+      target: {type: rabbitmq, queue: omb.cr.change.out1}
+    - id: remove
+      source: {type: rabbitmq, queue: omb.cr.remove.in}
+      target: {type: rabbitmq, queue: omb.cr.remove.out}
+      redelivery: {max-redeliveries: 1, initial-delay: 50ms}
+      dead-letter: {type: rabbitmq, queue: omb.cr.remove.dlq}

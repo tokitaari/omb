@@ -1,0 +1,147 @@
+package io.github.tokitaari.omb.configstore;
+
+import java.util.List;
+
+import com.github.difflib.DiffUtils;
+import com.github.difflib.UnifiedDiffUtils;
+import io.github.tokitaari.omb.config.ActiveConfiguration;
+import io.github.tokitaari.omb.config.ConfigCodec;
+import io.github.tokitaari.omb.config.ConfigFormat;
+import io.github.tokitaari.omb.config.ConfigRules;
+import io.github.tokitaari.omb.config.OmbProperties;
+import io.github.tokitaari.omb.ui.AuditLog;
+
+/**
+ * Validates, applies, versions and restores the route configuration.
+ *
+ * <p>In file mode the configuration can be exported and validated, but changes are refused: it
+ * belongs to the files it was read from (Git, Helm values).
+ */
+public class ConfigService {
+
+    /** The result of a validation; {@code diff} and {@code changes} compare with the active configuration. */
+    public record Validation(boolean valid, List<String> errors, String diff, List<String> changes) {
+    }
+
+    /** A version that is now active. */
+    public record Applied(long version, List<String> changes) {
+    }
+
+    private final ConfigSource source;
+    private final ActiveConfiguration active;
+    private final ConfigStore store;
+    private final RouteManager routes;
+    private final ConfigCodec codec;
+    private final ConfigRules rules;
+    private final AuditLog audit;
+
+    public ConfigService(ConfigSource source, ActiveConfiguration active, ConfigStore store, RouteManager routes,
+            ConfigCodec codec, ConfigRules rules, AuditLog audit) {
+        this.source = source;
+        this.active = active;
+        this.store = store;
+        this.routes = routes;
+        this.codec = codec;
+        this.rules = rules;
+        this.audit = audit;
+    }
+
+    public ConfigSource source() {
+        return source;
+    }
+
+    public boolean editable() {
+        return source == ConfigSource.DATABASE;
+    }
+
+    /** The active configuration; passwords that are not references are masked. */
+    public String export(ConfigFormat format) {
+        return codec.write(ConfigRules.maskPasswords(active.snapshot().raw()), format);
+    }
+
+    public long activeVersion() {
+        return active.snapshot().version();
+    }
+
+    public Validation validate(String text, ConfigFormat format) {
+        ConfigCodec.Result read = codec.read(text, format);
+        if (!read.valid()) {
+            return new Validation(false, read.errors(), null, List.of());
+        }
+        List<String> errors = rules.check(read.config());
+        OmbProperties current = active.snapshot().raw();
+        return new Validation(errors.isEmpty(), errors, diff(current, read.config()),
+                RouteChanges.between(current, read.config()).describe());
+    }
+
+    /**
+     * Applies the configuration and stores it as a new version.
+     *
+     * @throws ConfigReadOnlyException in file mode
+     * @throws ConfigInvalidException  if the configuration has errors
+     * @throws ConfigApplyException    if a route could not be started (nothing changed)
+     */
+    public synchronized Applied apply(String text, ConfigFormat format, String user, String comment) {
+        return apply(text, format, user, comment, "config.apply");
+    }
+
+    /** Applies an earlier version again, as a new version. */
+    public synchronized Applied restore(long version, String user) {
+        ConfigStore.Version stored = store.find(version)
+                .orElseThrow(() -> new ConfigVersionNotFoundException("version " + version + " does not exist"));
+        return apply(stored.content(), ConfigFormat.YAML, user, "restore of version " + version, "config.restore");
+    }
+
+    private Applied apply(String text, ConfigFormat format, String user, String comment, String action) {
+        if (!editable()) {
+            throw new ConfigReadOnlyException("The configuration comes from files (omb.config.source=file);"
+                    + " change the files and roll out, or switch to omb.config.source=database.");
+        }
+        Validation validation = validate(text, format);
+        if (!validation.valid()) {
+            throw new ConfigInvalidException(validation.errors());
+        }
+        OmbProperties raw = codec.read(text, format).config();
+        OmbProperties resolved = rules.resolve(raw);
+        ActiveConfiguration.Snapshot before = active.snapshot();
+        if (validation.diff().isEmpty()) {
+            return new Applied(before.version(), List.of());
+        }
+        RouteChanges changes;
+        try {
+            changes = routes.apply(before.resolved(), resolved);
+        } catch (ConfigApplyException e) {
+            audit.record(user, action, null, null, false, e.getMessage());
+            throw e;
+        }
+        long version;
+        try {
+            version = store.save(codec.write(raw, ConfigFormat.YAML), user, comment, validation.diff());
+        } catch (RuntimeException e) {
+            routes.apply(resolved, before.resolved());
+            audit.record(user, action, null, null, false, "storing the version failed: " + e.getMessage());
+            throw e;
+        }
+        active.set(new ActiveConfiguration.Snapshot(raw, resolved, version));
+        audit.record(user, action, null, "version " + version, true,
+                (comment == null || comment.isBlank() ? "" : comment + "; ") + String.join(", ", changes.describe()));
+        return new Applied(version, changes.describe());
+    }
+
+    public List<ConfigStore.VersionInfo> versions() {
+        return store.list();
+    }
+
+    public ConfigStore.Version version(long version) {
+        return store.find(version)
+                .orElseThrow(() -> new ConfigVersionNotFoundException("version " + version + " does not exist"));
+    }
+
+    /** Unified diff of the canonical YAML of both configurations; empty if they are the same. */
+    String diff(OmbProperties before, OmbProperties after) {
+        List<String> old = codec.write(ConfigRules.maskPasswords(before), ConfigFormat.YAML).lines().toList();
+        List<String> now = codec.write(ConfigRules.maskPasswords(after), ConfigFormat.YAML).lines().toList();
+        return String.join("\n", UnifiedDiffUtils.generateUnifiedDiff("active", "new", old,
+                DiffUtils.diff(old, now), 3));
+    }
+}

@@ -5,6 +5,7 @@ import java.time.Duration;
 
 import javax.sql.DataSource;
 
+import io.github.tokitaari.omb.config.ActiveConfiguration;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
@@ -29,10 +30,16 @@ public class BridgeConfiguration {
     }
 
     @Bean
-    BridgeRoutes bridgeRoutes(OmbProperties properties, ReliableRabbitSender reliableRabbitSender,
-            DataSource dataSource, MeterRegistry meterRegistry, RouteStateRepository routeStateRepository) {
-        return new BridgeRoutes(properties, reliableRabbitSender, dataSource, meterRegistry, Clock.systemUTC(),
+    BridgeRoutesFactory bridgeRoutesFactory(ReliableRabbitSender reliableRabbitSender, DataSource dataSource,
+            MeterRegistry meterRegistry, RouteStateRepository routeStateRepository) {
+        return new BridgeRoutesFactory(reliableRabbitSender, dataSource, meterRegistry, Clock.systemUTC(),
                 routeStateRepository);
+    }
+
+    /** The routes of the configuration that is active at start-up; later changes go through the RouteManager. */
+    @Bean
+    BridgeRoutes bridgeRoutes(BridgeRoutesFactory factory, ActiveConfiguration activeConfiguration) {
+        return factory.create(activeConfiguration.get());
     }
 
     @Bean

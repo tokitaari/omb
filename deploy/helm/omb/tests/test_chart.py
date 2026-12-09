@@ -130,6 +130,21 @@ class ChartTest(unittest.TestCase):
         self.assertNotEqual(0, result.returncode)
         self.assertIn("ui.oidc.issuerUri and ui.oidc.clientId are required", result.stderr)
 
+    def test_configuration_source_defaults_to_files(self):
+        env = {e["name"]: e.get("value") for e in container(render())["env"]}
+        self.assertEqual("file", env["OMB_CONFIG_SOURCE"])
+        self.assertNotIn("OMB_CONFIG_SEEDFILE", env)
+
+    def test_database_source_seeds_version_1_from_the_mounted_configuration(self):
+        env = {e["name"]: e.get("value") for e in container(render("configSource=database"))["env"]}
+        self.assertEqual("database", env["OMB_CONFIG_SOURCE"])
+        self.assertEqual("file:/config/application.yml", env["OMB_CONFIG_SEEDFILE"])
+
+    def test_unknown_configuration_source_is_refused(self):
+        result = render("configSource=git", expect_failure=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("configSource", result.stderr)
+
     def test_created_secret_holds_the_oidc_client_secret(self):
         docs = render("ui.oidc.enabled=true", "ui.oidc.issuerUri=https://idp", "ui.oidc.clientId=omb",
                       "secrets.oidcClientSecret=s3cret")
