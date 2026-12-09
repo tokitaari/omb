@@ -6,3 +6,5 @@ target/
 mqjms.log*
 mqjms*.trc
 FFDC/
+__pycache__/
+*.pyc

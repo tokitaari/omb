@@ -1,0 +1,30 @@
+image:
+  repository: omb
+  tag: 0.1.0-SNAPSHOT
+  pullPolicy: Never
+secrets:
+  existingSecret: omb-credentials
+  extraEnv: [OMB_SMB_NAS_PASSWORD]
+config: |
+  omb:
+    smb:
+      nas:
+        host: samba
+        share: Shared
+        username: omb
+        password: ${OMB_SMB_NAS_PASSWORD}
+    routes:
+      - id: mq-to-rabbit
+        source: {type: ibmmq, queue: DEV.QUEUE.1}
+        target: {type: rabbitmq, queue: e2e.out}
+        transform: "$simple{body.toUpperCase()}"
+      - id: rabbit-to-files
+        source: {type: rabbitmq, queue: e2e.in}
+        target:
+          type: smb
+          connection: nas
+          directory: inbox
+          file-name: "e2e-$simple{header.CamelSpringRabbitmqMessageId}.txt"
+      - id: files-to-mq
+        source: {type: smb, connection: nas, directory: outbox}
+        target: {type: ibmmq, queue: DEV.QUEUE.2}

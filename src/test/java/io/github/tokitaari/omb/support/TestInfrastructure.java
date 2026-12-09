@@ -48,7 +48,7 @@ public final class TestInfrastructure {
     /** IBM MQ queues used by the bridge tests; the developer image authorises the app user for DEV.**. */
     public static final List<String> MQ_TEST_QUEUES = List.of(
             "DEV.OMB.IN", "DEV.OMB.OUT", "DEV.OMB.LATE", "DEV.OMB.POISON", "DEV.OMB.DLQ",
-            "DEV.OMB.MQSTR", "DEV.OMB.JMS", "DEV.OMB.DEDUP");
+            "DEV.OMB.MQSTR", "DEV.OMB.JMS", "DEV.OMB.DEDUP", "DEV.OMB.OBS");
 
     public static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(DockerImageName.parse("postgres:18.7"))

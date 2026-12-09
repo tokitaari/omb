@@ -161,6 +161,28 @@ No mocks are used: every test talks to a real broker or share.
 - Class: `bridge.SmbFileNameValidationTest` (15 cases)
 - Expected: names like `order-1.xml`, `Lieferschein 5001.txt`, `sub/dir/file.txt` are accepted; names containing `: * ? " < > | \`, a tab, or blank names are rejected.
 
+### T-23 Health groups for Kubernetes probes
+- Class: `ObservabilityIT.livenessIgnoresBrokersAndReadinessChecksThem`
+- Expected: `/actuator/health/liveness` is `UP` and contains none of `rabbit`, `jms`, `db` (a broker outage must not restart the pod); `/actuator/health/readiness` is `UP` and contains `rabbit`, `jms` and `db`.
+
+### T-24 Prometheus metrics per route
+- Class: `ObservabilityIT.prometheusCountsDeliveredMessagesPerRoute`
+- Route: RabbitMQ `omb.obs` → `DEV.OMB.OBS`.
+- Steps: publish one message, receive it from IBM MQ, read `/actuator/prometheus`.
+- Expected: `camel_exchanges_succeeded_total{...routeId="obs"...} 1.0` and JVM metrics (`jvm_memory_used_bytes`) are present.
+
+### T-25 Helm chart render tests
+- Script: `deploy/helm/omb/tests/test_chart.py` (8 tests), run with `python3 -m unittest discover -s deploy/helm/omb/tests` (needs `helm`).
+- Expected: `helm lint --strict` passes; one replica with `Recreate` strategy; `replicaCount=2` is refused with "replicaCount must be 1"; liveness, readiness and startup probes on the `management` port use the actuator health groups; routes come from a ConfigMap mounted at `/config` and loaded via `SPRING_CONFIG_ADDITIONAL_LOCATION`; passwords come from the (existing) Secret via `secretKeyRef`, never from the ConfigMap; pod runs as non-root with read-only root filesystem, no privilege escalation and an `emptyDir` for `/tmp`; Service carries Prometheus scrape annotations; `ServiceMonitor` only when enabled.
+
+### T-26 to T-30 End-to-end test in kind
+- Script: `e2e/kind-e2e.sh` (creates or reuses kind cluster `omb-e2e`, loads the images, deploys `e2e/infra.yaml` with RabbitMQ, IBM MQ, Samba and PostgreSQL, installs the chart with `e2e/values-e2e.yaml`).
+- T-26: the chart installs and the bridge pod becomes ready.
+- T-27: a message put to IBM MQ `DEV.QUEUE.1` with `amqsput` arrives upper-cased in RabbitMQ `e2e.out`.
+- T-28: a RabbitMQ message becomes file `inbox/e2e-k8s-1.txt` on the share; a file uploaded to `outbox` arrives in `DEV.QUEUE.2` and is moved to `outbox/.done`.
+- T-29: the bridge pod is deleted and 20 messages are published while it is gone; the new pod writes all 20 files, `e2e.in` ends empty, and there is never more than one bridge pod.
+- T-30: RabbitMQ is scaled to 0; the bridge pod becomes not ready but is not restarted (restart count 0), and becomes ready again after RabbitMQ is back.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -221,3 +243,5 @@ Run against `docker compose up -d` with `config/example-routes.yml` (`files-to-r
 | 2026-12-09 | MQSTR/dedup branch | `mvn verify` | 9 unit + 14 integration run, 0 failures, 0 errors, 0 skipped |
 | 2026-12-09 | SMB branch, before caching fix | `mvn verify` | 28 unit + 19 integration run, 1 failure, 1 error: `IbmMqToRabbitMqBridgeIT` hit a `NullPointerException` in the IBM MQ client (`JmsConnectionKeepAliveThread`) while connections were opened and closed per operation; the second failure was a consequence (leftover messages) |
 | 2026-12-09 | SMB branch, with cached IBM MQ connection | `mvn verify` twice | 28 unit + 19 integration run, 0 failures, 0 errors, 0 skipped (both runs) |
+| 2026-12-09 | Kubernetes branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 8 run, all passed (all 8 failed before the chart existed) |
+| 2026-12-09 | Kubernetes branch | `e2e/kind-e2e.sh` | first runs failed on test set-up (image loading, RabbitMQ cookie permissions, two timing checks in the script); after fixing the script: 5 of 5 passed, twice, the second from a clean state |

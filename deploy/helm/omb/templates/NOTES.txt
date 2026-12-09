@@ -1,0 +1,4 @@
+Open Message Bridge {{ .Chart.AppVersion }} deployed as {{ include "omb.fullname" . }}.
+
+Health:  kubectl port-forward svc/{{ include "omb.fullname" . }} 8080 && curl localhost:8080/actuator/health
+Metrics: /actuator/prometheus
