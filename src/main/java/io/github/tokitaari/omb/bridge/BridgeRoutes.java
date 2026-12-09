@@ -269,10 +269,14 @@ public class BridgeRoutes extends RouteBuilder {
             case RABBITMQ -> "spring-rabbitmq:default?queues=" + source.queue()
                     + "&autoDeclare=false&concurrentConsumers=1&prefetchCount=1"
                     + "&acknowledgeMode=AUTO&rejectAndDontRequeue=false";
-            // Only files unchanged for 1 s are read (others may still be uploading); hidden files are skipped.
+            // Only files unchanged for stable-for (default 1 s) are read (others may still be uploading);
+            // hidden files are skipped.
             // Oldest first, then by name, keeps order. Delivered files are moved to .done or deleted.
             case SMB -> smbUri(source)
-                    + "&readLock=changed&readLockMinAge=1000&readLockCheckInterval=500"
+                    + "&readLock=changed&readLockMinAge=" + source.effectiveStableFor().toMillis()
+                    // The lock timeout must exceed the minimum age, or the file would never be read.
+                    + "&readLockTimeout=" + (source.effectiveStableFor().toMillis() + 10_000)
+                    + "&readLockCheckInterval=500"
                     + "&sortBy=file:modified;file:name&delay=1000"
                     + (source.afterRead() == AfterRead.DELETE ? "&delete=true" : "&move=.done");
         };

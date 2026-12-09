@@ -118,6 +118,8 @@
           </label>
           <label data-types="smb">Directory <input th:name="'route.' + ${role} + '.directory'" th:value="${fields[role + '.directory']}"></label>
           <label data-types="smb" th:if="${role != 'source'}">File name (Camel Simple) <input th:name="'route.' + ${role} + '.file-name'" th:value="${fields[role + '.file-name']}"></label>
+          <label data-types="smb" th:if="${role == 'source'}">Unchanged for (before reading)
+            <input th:name="'route.' + ${role} + '.stable-for'" th:value="${fields[role + '.stable-for']}" placeholder="1s"></label>
           <label data-types="smb" th:if="${role == 'source'}">After reading
             <select th:name="'route.' + ${role} + '.after-read'">
               <option th:each="a : ${ {'move', 'delete'} }" th:value="${a}" th:text="${a}"

@@ -12,6 +12,9 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- SMB sources take `stable-for` (#11): a file is read only after it has been unchanged for this
+  time (default `1s`, as before), so applications that write slowly or pause while writing to a
+  shared directory are not read early. The configuration editor has a field for it.
 - Configuration editor in the web UI (#10), page *Configuration* for admins. Routes and SMB
   connections are edited in forms or directly as YAML or JSON text. *Validate* shows errors or
   the changes and a coloured diff to the active version. *Test connections* checks that the

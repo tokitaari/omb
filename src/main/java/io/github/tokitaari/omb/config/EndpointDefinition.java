@@ -1,5 +1,9 @@
 package io.github.tokitaari.omb.config;
 
+import java.time.Duration;
+
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
+
 /**
  * A source, target or dead-letter endpoint of a bridge route.
  *
@@ -18,11 +22,23 @@ package io.github.tokitaari.omb.config;
  * @param fileName      SMB target only: Camel Simple expression for the file name; defaults to the
  *                      source file name, otherwise a unique name
  * @param afterRead     SMB source only: what to do with a delivered file; defaults to {@link AfterRead#MOVE}
+ * @param stableFor     SMB source only: how long a file must be unchanged before it is read, so files
+ *                      still being written are skipped; absent means {@link #DEFAULT_STABLE_FOR}
  */
 public record EndpointDefinition(
         EndpointType type, String queue, String exchange, String routingKey, MessageFormat messageFormat,
-        String connection, String directory, String fileName, AfterRead afterRead) {
+        String connection, String directory, String fileName, AfterRead afterRead, Duration stableFor) {
 
+    /** How long an SMB source file must be unchanged before it is read, unless stable-for says otherwise. */
+    public static final Duration DEFAULT_STABLE_FOR = Duration.ofSeconds(1);
+
+    /** An endpoint without stable-for. */
+    public EndpointDefinition(EndpointType type, String queue, String exchange, String routingKey,
+            MessageFormat messageFormat, String connection, String directory, String fileName, AfterRead afterRead) {
+        this(type, queue, exchange, routingKey, messageFormat, connection, directory, fileName, afterRead, null);
+    }
+
+    @ConstructorBinding
     public EndpointDefinition {
         if (type == null) {
             throw new IllegalArgumentException("endpoint type is required (ibmmq, rabbitmq or smb)");
@@ -51,7 +67,18 @@ public record EndpointDefinition(
                 afterRead = afterRead == null ? AfterRead.MOVE : afterRead;
             }
         }
+        if (stableFor != null && type != EndpointType.SMB) {
+            throw new IllegalArgumentException("stable-for applies only to smb endpoints");
+        }
+        if (stableFor != null && stableFor.isNegative()) {
+            throw new IllegalArgumentException("stable-for must not be negative");
+        }
         exchange = exchange == null ? "" : exchange;
+    }
+
+    /** The time a source file must be unchanged before it is read. */
+    public Duration effectiveStableFor() {
+        return stableFor == null ? DEFAULT_STABLE_FOR : stableFor;
     }
 
     /** Routing key used when publishing to RabbitMQ: the explicit key, otherwise the queue name. */

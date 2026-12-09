@@ -81,6 +81,12 @@
             "delete"
           ],
           "description": "SMB source only: move delivered files to .done (default) or delete them"
+        },
+        "stable-for": {
+          "type": "string",
+          "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
+          "description": "SMB source only: how long a file must be unchanged before it is read, e.g. 30s",
+          "default": "1s"
         }
       },
       "allOf": [

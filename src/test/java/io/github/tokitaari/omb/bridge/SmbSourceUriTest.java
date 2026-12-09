@@ -1,0 +1,40 @@
+package io.github.tokitaari.omb.bridge;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+
+import io.github.tokitaari.omb.config.EndpointDefinition;
+import io.github.tokitaari.omb.config.EndpointType;
+import io.github.tokitaari.omb.config.OmbProperties;
+import io.github.tokitaari.omb.config.SmbConnection;
+import org.junit.jupiter.api.Test;
+
+/**
+ * An SMB source reads a file only once it has been unchanged for {@code stable-for} (default 1 s),
+ * and waits long enough for that. See docs/testing/test-catalog.md (T-72).
+ */
+class SmbSourceUriTest {
+
+    private final BridgeRoutes routes = new BridgeRoutes(new OmbProperties(List.of(), Map.of("nas",
+            new SmbConnection("nas", null, "Shared", "omb", "secret", null))), null, null, null, null, null);
+
+    private static EndpointDefinition source(Duration stableFor) {
+        return new EndpointDefinition(EndpointType.SMB, null, null, null, null, "nas", "in", null, null, stableFor);
+    }
+
+    @Test
+    void defaultsToOneSecond() {
+        assertThat(routes.sourceUri(source(null)))
+                .contains("readLock=changed", "readLockMinAge=1000", "readLockTimeout=11000");
+    }
+
+    @Test
+    void usesTheConfiguredTimeAndALongerLockTimeout() {
+        // With a lock timeout shorter than the minimum age, Camel would never read the file.
+        assertThat(routes.sourceUri(source(Duration.ofSeconds(30))))
+                .contains("readLockMinAge=30000", "readLockTimeout=40000");
+    }
+}

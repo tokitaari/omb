@@ -131,4 +131,26 @@ class BridgeRouteValidationTest {
                     .as(id).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("route id");
         }
     }
+
+    private static EndpointDefinition smbSource(Duration stableFor) {
+        return new EndpointDefinition(EndpointType.SMB, null, null, null, null, "nas", "in", null, null, stableFor);
+    }
+
+    @Test
+    void stableForAppliesOnlyToSmbSources() {
+        BridgeRouteDefinition route = new BridgeRouteDefinition("r1", smbSource(Duration.ofSeconds(30)), RABBIT,
+                null, null, null, null);
+        assertThat(route.source().stableFor()).isEqualTo(Duration.ofSeconds(30));
+        assertThat(smbSource(null).stableFor()).isNull();
+
+        assertThatThrownBy(() -> new BridgeRouteDefinition("r1", MQ, smbSource(Duration.ofSeconds(5)),
+                null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("stable-for")
+                .hasMessageContaining("source");
+        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.RABBITMQ, "q", null, null, null, null, null,
+                null, null, Duration.ofSeconds(5)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("stable-for applies only to smb");
+        assertThatThrownBy(() -> smbSource(Duration.ofSeconds(-1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("stable-for");
+    }
 }

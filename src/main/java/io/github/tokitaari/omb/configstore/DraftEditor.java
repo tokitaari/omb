@@ -138,7 +138,7 @@ public class DraftEditor {
     private static final Map<String, List<String>> ENDPOINT_SETTINGS = Map.of(
             "rabbitmq", List.of("type", "queue", "exchange", "routing-key"),
             "ibmmq", List.of("type", "queue", "message-format"),
-            "smb", List.of("type", "connection", "directory", "file-name", "after-read"));
+            "smb", List.of("type", "connection", "directory", "file-name", "after-read", "stable-for"));
 
     private static final List<String> ENDPOINTS = List.of("source", "target", "dead-letter");
 
