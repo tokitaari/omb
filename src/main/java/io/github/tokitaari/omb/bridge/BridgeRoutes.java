@@ -1,10 +1,16 @@
 package io.github.tokitaari.omb.bridge;
 
+import javax.sql.DataSource;
+
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
 import io.github.tokitaari.omb.config.EndpointDefinition;
+import io.github.tokitaari.omb.config.MessageFormat;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.config.RedeliveryPolicy;
+import org.apache.camel.Expression;
 import org.apache.camel.LoggingLevel;
+import org.apache.camel.component.jms.JmsConstants;
+import org.apache.camel.processor.idempotent.jdbc.JdbcMessageIdRepository;
 import org.apache.camel.builder.RouteBuilder;
 import org.apache.camel.model.ProcessorDefinition;
 import org.apache.camel.model.RouteDefinition;
@@ -18,15 +24,21 @@ import org.apache.camel.model.errorhandler.DefaultErrorHandlerDefinition;
  * <p>Delivery is at-least-once: the source message is only acknowledged (RabbitMQ) or committed
  * (IBM MQ, transacted session) after the target accepted it or it was moved to the dead-letter
  * endpoint. Each route uses a single consumer and retries in place, so message order is kept.
+ *
+ * <p>Duplicates are filtered by source message id, stored in the database once the message is done
+ * and before the source is acknowledged. A duplicate can only occur if the process dies after the
+ * target accepted the message but before the id was stored.
  */
 public class BridgeRoutes extends RouteBuilder {
 
     private final OmbProperties properties;
     private final ReliableRabbitSender rabbitSender;
+    private final DataSource dataSource;
 
-    public BridgeRoutes(OmbProperties properties, ReliableRabbitSender rabbitSender) {
+    public BridgeRoutes(OmbProperties properties, ReliableRabbitSender rabbitSender, DataSource dataSource) {
         this.properties = properties;
         this.rabbitSender = rabbitSender;
+        this.dataSource = dataSource;
     }
 
     @Override
@@ -51,9 +63,15 @@ public class BridgeRoutes extends RouteBuilder {
             deliver(deadLetter, route.deadLetter());
         }
 
-        ProcessorDefinition<?> pipeline = definition;
+        JdbcMessageIdRepository processedIds = new JdbcMessageIdRepository(dataSource, route.id());
+        processedIds.setCreateTableIfNotExists(false);
+        ProcessorDefinition<?> pipeline = definition
+                .idempotentConsumer(sourceMessageId(), processedIds)
+                // Store the id only after the message is done, so a crash never marks an undelivered message.
+                .eager(false)
+                .skipDuplicate(true);
         if (route.filter() != null && !route.filter().isBlank()) {
-            pipeline = definition.filter().simple(route.filter());
+            pipeline = pipeline.filter().simple(route.filter());
         }
         if (route.transform() != null && !route.transform().isBlank()) {
             pipeline = pipeline.transform().simple(route.transform());
@@ -86,10 +104,36 @@ public class BridgeRoutes extends RouteBuilder {
 
     private void deliver(ProcessorDefinition<?> pipeline, EndpointDefinition target) {
         switch (target.type()) {
-            case IBMMQ -> pipeline.to("ibmmq:queue:" + target.queue());
+            case IBMMQ -> {
+                if (target.messageFormat() == MessageFormat.MQSTR) {
+                    // targetClient=1 (MQ) omits the RFH2 header; a text message is written as MQSTR.
+                    pipeline.setHeader(JmsConstants.JMS_DESTINATION_NAME,
+                                    constant("queue:///" + target.queue() + "?targetClient=1"))
+                            .to("ibmmq:queue:" + target.queue() + "?jmsMessageType=Text");
+                } else {
+                    pipeline.to("ibmmq:queue:" + target.queue());
+                }
+            }
             case RABBITMQ -> pipeline.process(exchange ->
                     rabbitSender.send(exchange, target.exchange(), target.publishRoutingKey()));
         }
+    }
+
+    /**
+     * The id the source system gave the message; messages without one get a unique key and are
+     * therefore never treated as duplicates.
+     */
+    private static Expression sourceMessageId() {
+        return new org.apache.camel.support.ExpressionAdapter() {
+            @Override
+            public Object evaluate(org.apache.camel.Exchange exchange) {
+                String id = exchange.getMessage().getHeader("JMSMessageID", String.class);
+                if (id == null) {
+                    id = exchange.getMessage().getHeader("CamelSpringRabbitmqMessageId", String.class);
+                }
+                return id != null ? id : "no-id:" + exchange.getExchangeId();
+            }
+        };
     }
 
     static String sourceUri(EndpointDefinition source) {

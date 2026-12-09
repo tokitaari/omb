@@ -1,6 +1,14 @@
 spring:
   application:
     name: omb
+  datasource:
+    url: ${OMB_DB_URL:jdbc:postgresql://localhost:5432/omb}
+    username: ${OMB_DB_USER:omb}
+    password: ${OMB_DB_PASSWORD:omb-secret}
+  sql:
+    init:
+      # Creates the duplicate-detection table if it does not exist.
+      mode: always
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}

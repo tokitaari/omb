@@ -4,6 +4,20 @@
 name: omb-dev
 
 services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: omb
+      POSTGRES_USER: omb
+      POSTGRES_PASSWORD: omb-secret
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U omb -d omb"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
   rabbitmq:
     image: rabbitmq:4.4.1-management
     environment:

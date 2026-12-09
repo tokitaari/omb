@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -46,9 +47,17 @@ public final class TestInfrastructure {
 
     /** IBM MQ queues used by the bridge tests; the developer image authorises the app user for DEV.**. */
     public static final List<String> MQ_TEST_QUEUES = List.of(
-            "DEV.OMB.IN", "DEV.OMB.OUT", "DEV.OMB.LATE", "DEV.OMB.POISON", "DEV.OMB.DLQ");
+            "DEV.OMB.IN", "DEV.OMB.OUT", "DEV.OMB.LATE", "DEV.OMB.POISON", "DEV.OMB.DLQ",
+            "DEV.OMB.MQSTR", "DEV.OMB.JMS", "DEV.OMB.DEDUP");
+
+    public static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(DockerImageName.parse("postgres:18.7"))
+                    .withDatabaseName("omb")
+                    .withUsername("omb")
+                    .withPassword("omb-secret");
 
     static {
+        POSTGRES.start();
         RABBITMQ.start();
         IBM_MQ.start();
         SAMBA.start();
@@ -75,6 +84,10 @@ public final class TestInfrastructure {
     }
 
     public static void register(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+
         registry.add("spring.rabbitmq.host", RABBITMQ::getHost);
         registry.add("spring.rabbitmq.port", RABBITMQ::getAmqpPort);
         registry.add("spring.rabbitmq.username", RABBITMQ::getAdminUsername);
