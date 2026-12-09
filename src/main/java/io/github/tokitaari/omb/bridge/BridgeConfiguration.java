@@ -1,0 +1,30 @@
+package io.github.tokitaari.omb.bridge;
+
+import java.time.Duration;
+
+import io.github.tokitaari.omb.config.OmbProperties;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/** Wires the configured bridge routes into Camel. */
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(OmbProperties.class)
+public class BridgeConfiguration {
+
+    @Bean
+    ReliableRabbitSender reliableRabbitSender(ConnectionFactory connectionFactory,
+            @Value("${omb.rabbitmq.confirm-timeout:10s}") Duration confirmTimeout) {
+        RabbitTemplate template = new RabbitTemplate(connectionFactory);
+        template.setMandatory(true);
+        return new ReliableRabbitSender(template, confirmTimeout);
+    }
+
+    @Bean
+    BridgeRoutes bridgeRoutes(OmbProperties properties, ReliableRabbitSender reliableRabbitSender) {
+        return new BridgeRoutes(properties, reliableRabbitSender);
+    }
+}

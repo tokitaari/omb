@@ -1,6 +1,7 @@
 package io.github.tokitaari.omb.support;
 
 import java.time.Duration;
+import java.util.List;
 
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.testcontainers.containers.GenericContainer;
@@ -43,10 +44,31 @@ public final class TestInfrastructure {
                     .withExposedPorts(445)
                     .waitingFor(Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(1)));
 
+    /** IBM MQ queues used by the bridge tests; the developer image authorises the app user for DEV.**. */
+    public static final List<String> MQ_TEST_QUEUES = List.of(
+            "DEV.OMB.IN", "DEV.OMB.OUT", "DEV.OMB.LATE", "DEV.OMB.POISON", "DEV.OMB.DLQ");
+
     static {
         RABBITMQ.start();
         IBM_MQ.start();
         SAMBA.start();
+        defineMqQueues();
+    }
+
+    private static void defineMqQueues() {
+        StringBuilder mqsc = new StringBuilder();
+        MQ_TEST_QUEUES.forEach(q -> mqsc.append("DEFINE QLOCAL(").append(q).append(") REPLACE\n"));
+        try {
+            var result = IBM_MQ.execInContainer("bash", "-c", "printf '" + mqsc + "' | runmqsc QM1");
+            if (result.getExitCode() != 0) {
+                throw new IllegalStateException("runmqsc failed: " + result.getStdout() + result.getStderr());
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     private TestInfrastructure() {

@@ -53,6 +53,11 @@
       <artifactId>camel-smb-starter</artifactId>
     </dependency>
     <dependency>
+      <!-- Method calls in Simple expressions, e.g. ${body.toUpperCase()} -->
+      <groupId>org.apache.camel.springboot</groupId>
+      <artifactId>camel-bean-starter</artifactId>
+    </dependency>
+    <dependency>
       <groupId>com.ibm.mq</groupId>
       <artifactId>com.ibm.mq.jakarta.client</artifactId>
       <version>${ibm-mq.version}</version>
