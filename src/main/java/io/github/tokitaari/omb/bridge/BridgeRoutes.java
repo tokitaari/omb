@@ -43,9 +43,11 @@ public class BridgeRoutes extends RouteBuilder {
     private final DataSource dataSource;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
+    private final RouteStateRepository routeStates;
 
     public BridgeRoutes(OmbProperties properties, ReliableRabbitSender rabbitSender, DataSource dataSource,
-            MeterRegistry meterRegistry, Clock clock) {
+            MeterRegistry meterRegistry, Clock clock, RouteStateRepository routeStates) {
+        this.routeStates = routeStates;
         this.properties = properties;
         this.rabbitSender = rabbitSender;
         this.dataSource = dataSource;
@@ -63,6 +65,8 @@ public class BridgeRoutes extends RouteBuilder {
     private void configureRoute(BridgeRouteDefinition route) {
         RouteDefinition definition = from(sourceUri(route.source()))
                 .routeId(route.id())
+                // A route an operator stopped stays stopped after a restart.
+                .autoStartup(!routeStates.isStopped(route.id()))
                 .errorHandler(errorHandler(route));
 
         if (route.deadLetter() != null) {

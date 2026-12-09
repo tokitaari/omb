@@ -1,0 +1,104 @@
+package io.github.tokitaari.omb.ui;
+
+import java.util.List;
+import java.util.Set;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
+
+/**
+ * Web UI security: login with local users and, if a provider is configured under
+ * {@code spring.security.oauth2.client}, with OIDC. Probes and metrics stay open, because
+ * Kubernetes and Prometheus call them without a login.
+ */
+@Configuration(proxyBeanMethods = false)
+public class SecurityConfiguration {
+
+    private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectProvider<ClientRegistrationRepository> oidc,
+            OidcRoleMapper roleMapper, UiProperties properties) throws Exception {
+        http.authorizeHttpRequests(requests -> requests
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
+                                "/actuator/prometheus").permitAll()
+                        .requestMatchers("/login", "/error", "/css/**", "/webjars/**").permitAll()
+                        .requestMatchers("/actuator/**", "/audit").hasRole(Role.ADMIN.name())
+                        .requestMatchers("/routes/*/dead-letters", "/routes/*/dead-letters/**")
+                        .hasRole(Role.OPERATOR.name())
+                        .requestMatchers(HttpMethod.POST, "/routes/**").hasRole(Role.OPERATOR.name())
+                        .anyRequest().hasRole(Role.VIEWER.name()))
+                .formLogin(form -> form.loginPage("/login").permitAll())
+                .logout(logout -> logout.logoutSuccessUrl("/login?logout"))
+                .exceptionHandling(errors -> errors
+                        // Background refreshes (htmx) get 401 instead of the login page as content.
+                        .defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
+                                new RequestHeaderRequestMatcher("HX-Request"))
+                        .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint("/login"),
+                                request -> true));
+        boolean oidcEnabled = oidc.getIfAvailable() != null;
+        if (oidcEnabled) {
+            http.oauth2Login(login -> login.loginPage("/login")
+                    .userInfoEndpoint(userInfo -> userInfo.oidcUserService(oidcUserService(roleMapper))));
+        }
+        if (!oidcEnabled && properties.users().isEmpty()) {
+            LOG.warn("Web UI: no local users (omb.ui.users) and no OIDC provider configured; nobody can log in.");
+        }
+        return http.build();
+    }
+
+    @Bean
+    static RoleHierarchy roleHierarchy() {
+        return RoleHierarchyImpl.fromHierarchy(Role.ADMIN.authority() + " > " + Role.OPERATOR.authority() + "\n"
+                + Role.OPERATOR.authority() + " > " + Role.VIEWER.authority());
+    }
+
+    @Bean
+    UserDetailsService localUsers(UiProperties properties) {
+        List<UserDetails> users = properties.users().stream()
+                .map(user -> User.withUsername(user.username())
+                        .password(user.password())
+                        .roles(user.roles().stream().map(Role::name).toArray(String[]::new))
+                        .build())
+                .toList();
+        return new InMemoryUserDetailsManager(users);
+    }
+
+    @Bean
+    OidcRoleMapper oidcRoleMapper(UiProperties properties) {
+        return new OidcRoleMapper(properties.oidc());
+    }
+
+    private static OAuth2UserService<OidcUserRequest, OidcUser> oidcUserService(OidcRoleMapper roleMapper) {
+        OidcUserService delegate = new OidcUserService();
+        return request -> {
+            OidcUser user = delegate.loadUser(request);
+            Set<GrantedAuthority> roles = roleMapper.map(user.getClaims());
+            String nameClaim = user.getClaims().containsKey("preferred_username") ? "preferred_username" : "sub";
+            return new DefaultOidcUser(roles, user.getIdToken(), user.getUserInfo(), nameClaim);
+        };
+    }
+}

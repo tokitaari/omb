@@ -172,7 +172,7 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `camel_exchanges_succeeded_total{...routeId="obs"...} 1.0` and JVM metrics (`jvm_memory_used_bytes`) are present.
 
 ### T-25 Helm chart render tests
-- Script: `deploy/helm/omb/tests/test_chart.py` (9 tests, see also T-34), run with `python3 -m unittest discover -s deploy/helm/omb/tests` (needs `helm`).
+- Script: `deploy/helm/omb/tests/test_chart.py` (13 tests, see also T-34 and T-48), run with `python3 -m unittest discover -s deploy/helm/omb/tests` (needs `helm`).
 - Expected: `helm lint --strict` passes; one replica with `Recreate` strategy; `replicaCount=2` is refused with "replicaCount must be 1"; liveness, readiness and startup probes on the `management` port use the actuator health groups; routes come from a ConfigMap mounted at `/config` and loaded via `SPRING_CONFIG_ADDITIONAL_LOCATION`; passwords come from the (existing) Secret via `secretKeyRef`, never from the ConfigMap; pod runs as non-root with read-only root filesystem, no privilege escalation and an `emptyDir` for `/tmp`; Service carries Prometheus scrape annotations; `ServiceMonitor` only when enabled.
 
 ### T-26 to T-30 End-to-end test in kind
@@ -204,6 +204,41 @@ No mocks are used: every test talks to a real broker or share.
 ### T-34 Dead-letter alert rule (chart test)
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_dead_letter_alert_is_optional_and_fires_on_any_new_dead_letter`
 - Expected: no PrometheusRule by default; with `metrics.prometheusRule.enabled=true` alert `OmbDeadLetters` uses `increase(omb_dead_letters_total[...]) > 0`, severity `warning`, and names the route in its summary. Failed before the template existed.
+
+### T-35 to T-38 Dead letters: list, resend, delete
+- Class: `deadletter.DeadLetterResendIT` (4 tests)
+- Routes: `rs-rabbit` (RabbitMQ → missing RabbitMQ queue, dead letter RabbitMQ), `rs-mq` (IBM MQ → missing RabbitMQ queue, dead letter IBM MQ), `rs-smb` (SMB `rs-in` → missing RabbitMQ queue, dead letter SMB `rs-dlq`); 1 retry each.
+- T-35 `rabbitMqDeadLettersAreListedResentAndDeleted`: two messages are parked; listing twice returns the same ids in the same order (listing removes nothing); after declaring the target queue, resending the first delivers exactly `first`, deleting the second removes it without delivery; the dead-letter queue is then empty, and resending a deleted id fails with `DeadLetterNotFoundException`.
+- T-36 `ibmMqDeadLetterIsResentToTheSourceQueue`: the parked message shows `ombDeadLetterSource=ibmmq:DEV.OMB.RS.IN`; after resend it is delivered and the dead-letter queue is empty.
+- T-37 `smbDeadLetterFileIsResentToTheSourceDirectoryUnderItsName`: the dead letter is listed as `order-1.txt`; after resend the file is delivered, is gone from `rs-dlq` and appears in `rs-in/.done` under its original name.
+- T-38 `unknownRoutesAndRoutesWithoutDeadLetterAreRejected`: unknown route → `DeadLetterNotFoundException`; id `../etc/passwd` → `IllegalArgumentException` (no path traversal or JMS selector injection).
+- Found while writing: listing RabbitMQ dead letters left them unacknowledged, because Spring caches channels and closing a cached channel does not return the messages; they are now rejected with requeue explicitly (T-35 failed before).
+
+### T-39 to T-44 Web UI
+- Class: `ui.WebUiIT` (6 tests, MockMvc against the full application); route `ui-rabbit` (RabbitMQ → initially missing queue, dead letter RabbitMQ `omb.ui.dlq`); local users `vera` (viewer, bcrypt hash) and `olga` (operator, `{noop}`).
+- T-39 `anonymousUsersMustLogInButProbesAndMetricsStayOpen`: `/` redirects to `/login`; liveness, readiness and Prometheus answer 200 without login; the login page has the form.
+- T-40 `localUsersLogInWithHashedOrPlainPasswordsAndWrongPasswordsFail`: both users log in with their roles; wrong password and unknown user are refused.
+- T-41 `viewerSeesRoutesAndConnectionsButCannotOperate`: overview shows route, source, target, `Started` and the connections; stop (403), dead letters (403) and audit log (403) are refused; the route keeps running.
+- T-42 `operatorStopsAndStartsARouteThatStaysStoppedAcrossRestartsAndIsAudited`: POST without CSRF token is refused; stop → Camel status `Stopped` and `OMB_ROUTE_STATE.stopped = true`; start → `Started` and `false`; audit log has `route.stop`, `route.start` by `olga`.
+- T-43 `operatorReviewsResendsAndDeletesDeadLettersAndAdminSeesTheAuditLog`: dead-letter page shows both messages with reason; the overview counts them as dead letters, not as delivered (found in the live check: Camel counts a dead-lettered message as a completed exchange, so the first version showed it as delivered); resend delivers `keep me`, delete removes `drop me`; the admin's audit page lists both actions with user and ids.
+- T-44 `htmlIsEscaped`: a message body `<script>alert(1)</script>` is shown escaped on the dead-letter page.
+
+### T-45 OIDC role mapping (unit test)
+- Class: `ui.OidcRoleMapperTest` (4 tests)
+- Expected: default role names in claim `roles`; nested claim `realm_access.roles`; configured group names and single-string claims; missing or malformed claims give no role.
+
+### T-46 Stopped route stays stopped after restart
+- Class: `ui.RouteStatePersistenceIT`
+- Steps: before the application starts, `OMB_ROUTE_STATE` says route `rsp` is stopped and a message waits in its source queue.
+- Expected: after start-up the route is `Stopped` and nothing is delivered within 3 s; after `RouteControl.start` the route runs and delivers the waiting message.
+
+### T-47 Login with a real OIDC provider
+- Class: `ui.OidcLoginIT` (3 tests), Keycloak 26.4 container with realm `omb` from `src/test/resources/keycloak/omb-realm.json`.
+- Expected: the login page offers "Log in with Keycloak"; `kate` (realm role `omb-operator`) logs in through the Keycloak login form and sees the overview as operator with a Stop button; `nora` (no bridge role) is authenticated by Keycloak but gets 403 from the bridge.
+
+### T-48 Web UI settings in the Helm chart (chart tests)
+- Script: `deploy/helm/omb/tests/test_chart.py`, tests `test_web_ui_*` and `test_created_secret_holds_the_oidc_client_secret`
+- Expected: local users are read from the Secret named in `ui.usersSecret` (mounted at `/config-users`, added to `SPRING_CONFIG_ADDITIONAL_LOCATION`); OIDC settings become `SPRING_SECURITY_OAUTH2_CLIENT_*_SSO_*` and `OMB_UI_OIDC_*` variables, the client secret comes from the Secret; OIDC without issuer or client id is refused; the chart-created Secret holds `OIDC_CLIENT_SECRET`.
 
 ## Manual live checks (step 1)
 

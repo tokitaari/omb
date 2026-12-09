@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{layout :: head('Overview')}"></head>
+<body>
+<header th:replace="~{layout :: nav}"></header>
+<main>
+  <div th:replace="~{layout :: flash}"></div>
+  <section th:fragment="overview" id="overview" th:attr="hx-get=@{/fragments/overview}" hx-trigger="every 5s"
+           hx-swap="outerHTML">
+    <h2>Connections</h2>
+    <ul class="connections">
+      <li th:each="c : ${connections}" th:classappend="${c.value == 'UP'} ? 'up' : 'down'">
+        <span th:text="${c.key}">rabbit</span> <strong th:text="${c.value}">UP</strong>
+      </li>
+    </ul>
+    <h2>Routes</h2>
+    <p class="hint">Counters since the last start of the bridge. Refreshes every 5 seconds.</p>
+    <table>
+      <thead>
+      <tr><th>Route</th><th>Source</th><th>Target</th><th>Status</th><th class="num">Delivered</th>
+        <th class="num">Failed</th><th class="num">Dead letters</th><th></th></tr>
+      </thead>
+      <tbody>
+      <tr th:each="r : ${routes}">
+        <td th:text="${r.id}">route</td>
+        <td><code th:text="${r.source}">source</code></td>
+        <td><code th:text="${r.target}">target</code></td>
+        <td><span class="status" th:classappend="${r.running} ? 'up' : 'down'" th:text="${r.status}">Started</span></td>
+        <td class="num" th:text="${r.succeeded}">0</td>
+        <td class="num" th:text="${r.failed}">0</td>
+        <td class="num">
+          <span th:text="${r.deadLetter == null} ? '–' : ${r.deadLettered}">0</span>
+          <a sec:authorize="hasRole('OPERATOR')" th:if="${r.deadLetter != null}"
+             th:href="@{/routes/{id}/dead-letters(id=${r.id})}">show</a>
+        </td>
+        <td class="actions" sec:authorize="hasRole('OPERATOR')">
+          <form th:if="${r.running}" th:action="@{/routes/{id}/stop(id=${r.id})}" method="post"
+                th:data-confirm="'Stop route ' + ${r.id} + '? It stays stopped until started again, also after a restart.'"
+                onsubmit="return confirm(this.dataset.confirm)">
+            <button class="button danger">Stop</button>
+          </form>
+          <form th:unless="${r.running}" th:action="@{/routes/{id}/start(id=${r.id})}" method="post">
+            <button class="button">Start</button>
+          </form>
+        </td>
+      </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>
