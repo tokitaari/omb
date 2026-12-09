@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Audit log')}"></head>
+<body>
+<header th:replace="~{layout :: nav}"></header>
+<main>
+  <h2>Audit log</h2>
+  <p class="hint">Newest <span th:text="${pageSize}">200</span> entries. Full history in table <code>OMB_AUDIT_LOG</code>.</p>
+  <table>
+    <thead><tr><th>Time (UTC)</th><th>User</th><th>Action</th><th>Route</th><th>Message</th><th>Outcome</th><th>Detail</th></tr></thead>
+    <tbody>
+    <tr th:each="e : ${entries}" th:classappend="${e.outcome == 'ok'} ? '' : 'failed'">
+      <td th:text="${#temporals.format(e.at, 'yyyy-MM-dd HH:mm:ss', 'UTC')}">time</td>
+      <td th:text="${e.username}">user</td>
+      <td th:text="${e.action}">action</td>
+      <td th:text="${e.routeId}">route</td>
+      <td><code th:text="${e.target}">target</code></td>
+      <td th:text="${e.outcome}">ok</td>
+      <td th:text="${e.detail}">detail</td>
+    </tr>
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

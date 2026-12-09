@@ -33,9 +33,40 @@ secrets:
   rabbitmqPassword: ""
   ibmmqPassword: ""
   databasePassword: ""
+  # Client secret of the web UI at the identity provider (only with ui.oidc.enabled).
+  oidcClientSecret: ""
   # Additional Secret keys exposed as environment variables of the same name, e.g. OMB_SMB_NAS_PASSWORD
   # for "password: ${OMB_SMB_NAS_PASSWORD}" in the bridge configuration.
   extraEnv: []
+
+# Web UI on the service port: overview for viewers, route control and dead letters for operators,
+# audit log for admins. Users log in with OIDC, with local users, or both.
+ui:
+  # Name of an existing Secret with a key users.yml that lists local users, for example:
+  #   omb:
+  #     ui:
+  #       users:
+  #         - username: ops
+  #           password: "{bcrypt}$2a$10$..."   # htpasswd -bnBC 10 "" 'password' | tr -d ':\n'
+  #           roles: [operator]                # viewer, operator or admin
+  usersSecret: ""
+  oidc:
+    enabled: false
+    # Text of the login button: "Log in with <name>".
+    name: SSO
+    # Issuer of the identity provider, e.g. https://keycloak.example.com/realms/acme.
+    # Register the redirect URI https://<bridge host>/login/oauth2/code/sso there.
+    issuerUri: ""
+    clientId: ""
+    # Key in the Secret (secrets.existingSecret or the created one) with the client secret.
+    clientSecretKey: OIDC_CLIENT_SECRET
+    scope: openid,profile
+    # Claim in the ID token or user info with the user's roles or groups; dots descend into
+    # nested claims (Keycloak realm roles: realm_access.roles).
+    rolesClaim: roles
+    viewerRole: omb-viewer
+    operatorRole: omb-operator
+    adminRole: omb-admin
 
 # Bridge configuration (omb.smb and omb.routes), mounted as /config/application.yml.
 # Do not put passwords here; reference environment variables from the Secret instead.

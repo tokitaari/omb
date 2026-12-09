@@ -27,6 +27,10 @@ public final class DeadLetterDetails {
     public static final String REASON = PREFIX + "Reason";
     public static final String FAILED_AT = PREFIX + "FailedAt";
     public static final String ATTEMPTS = PREFIX + "Attempts";
+    /** Unique id of the dead letter, used to resend or delete exactly this message. */
+    public static final String ID = PREFIX + "Id";
+    /** Name of the source file, when the message came from an SMB share. */
+    public static final String FILE_NAME = PREFIX + "FileName";
 
     /** Prometheus: {@code omb_dead_letters_total{route="..."}}. */
     public static final String METRIC = "omb.dead.letters";
@@ -56,6 +60,11 @@ public final class DeadLetterDetails {
     public void addHeaders(Exchange exchange) {
         Message message = exchange.getMessage();
         Throwable failure = exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Throwable.class);
+        message.setHeader(ID, java.util.UUID.randomUUID().toString());
+        String fileName = message.getHeader(Exchange.FILE_NAME, String.class);
+        if (fileName != null) {
+            message.setHeader(FILE_NAME, fileName);
+        }
         message.setHeader(ROUTE, routeId);
         message.setHeader(SOURCE, source);
         message.setHeader(REASON, reason(failure));

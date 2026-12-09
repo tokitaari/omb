@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Wires the configured bridge routes into Camel. */
 @Configuration(proxyBeanMethods = false)
@@ -29,7 +30,13 @@ public class BridgeConfiguration {
 
     @Bean
     BridgeRoutes bridgeRoutes(OmbProperties properties, ReliableRabbitSender reliableRabbitSender,
-            DataSource dataSource, MeterRegistry meterRegistry) {
-        return new BridgeRoutes(properties, reliableRabbitSender, dataSource, meterRegistry, Clock.systemUTC());
+            DataSource dataSource, MeterRegistry meterRegistry, RouteStateRepository routeStateRepository) {
+        return new BridgeRoutes(properties, reliableRabbitSender, dataSource, meterRegistry, Clock.systemUTC(),
+                routeStateRepository);
+    }
+
+    @Bean
+    RouteStateRepository routeStateRepository(JdbcTemplate jdbcTemplate) {
+        return new RouteStateRepository(jdbcTemplate);
     }
 }

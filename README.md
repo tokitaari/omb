@@ -83,6 +83,15 @@ IBM MQ dead letters are always written in JMS format (with RFH2 header), whateve
 says, because IBM MQ drops message properties from plain MQSTR messages. An SMB dead-letter
 directory cannot carry headers; the details are then only in the log.
 
+Each dead letter also carries `ombDeadLetterId` (unique id) and, for messages that came from an SMB
+share, `ombDeadLetterFileName`.
+
+Dead letters can be listed, sent back to the route's source ("resend") or deleted in the web UI.
+A resent message is written to the end of the source queue or into the source directory under its
+original file name and is then processed like a new message, so it comes after messages that
+arrived in the meantime. It is removed from the dead-letter endpoint only after the source accepted
+it.
+
 Every dead letter increments the Prometheus counter `omb_dead_letters_total{route="..."}`, which
 exists with value 0 from start-up for every route with a dead-letter endpoint.
 
@@ -116,6 +125,49 @@ ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-u
 | `omb.idempotency.retention` | `7d` |
 | `omb.idempotency.cleanup-interval` | `1h` |
 
+## Web UI
+
+The bridge serves a web UI on its HTTP port (8080):
+
+- **Overview** (role `viewer`): routes with source, target, status and counters (delivered,
+  failed, dead letters since the last start), and the state of the RabbitMQ, IBM MQ, database
+  and SMB connections. Refreshes every 5 seconds.
+- **Stop and start routes** (role `operator`). A stopped route consumes nothing; it stays stopped
+  after a restart until it is started again (table `OMB_ROUTE_STATE`).
+- **Dead letters** (role `operator`): up to 100 per route with failure details and content;
+  resend or delete each message.
+- **Audit log** (role `admin`): logins, failed logins and every change, with user and outcome
+  (table `OMB_AUDIT_LOG`).
+
+Roles include the lower ones (`admin` > `operator` > `viewer`). `/actuator/health/**`,
+`/actuator/info` and `/actuator/prometheus` stay open for probes and Prometheus; everything else
+needs a login.
+
+**Local users** are configured under `omb.ui.users` with a password hash:
+
+```yaml
+omb:
+  ui:
+    users:
+      - username: ops
+        password: "{bcrypt}$2a$10$..."   # e.g. htpasswd -bnBC 10 "" 'secret' | tr -d ':\n'
+        roles: [operator]
+```
+
+**OIDC** (Keycloak, Microsoft Entra ID, ...) is switched on with the standard Spring Boot
+properties `spring.security.oauth2.client.registration.<id>.*` and
+`spring.security.oauth2.client.provider.<id>.issuer-uri`; the login page then offers
+"Log in with <client-name>". Roles come from a claim of the ID token or user info:
+
+| Setting | Default |
+|---|---|
+| `omb.ui.oidc.roles-claim` (dots descend, e.g. `realm_access.roles`) | `roles` |
+| `omb.ui.oidc.viewer-role` / `operator-role` / `admin-role` | `omb-viewer` / `omb-operator` / `omb-admin` |
+
+Users without one of these roles can log in at the provider but are refused by the bridge.
+Make sure the provider puts the roles into the ID token or the user info (Keycloak: a "User Realm
+Role" mapper with "Add to ID token").
+
 ## Kubernetes
 
 Build the image and install the Helm chart:
@@ -144,7 +196,11 @@ helm install omb deploy/helm/omb \
 - Alerting: `metrics.prometheusRule.enabled=true` adds a PrometheusRule with alert `OmbDeadLetters`
   (severity `warning`), which fires for a route as soon as a message was dead-lettered within
   `metrics.prometheusRule.window` (default `15m`).
-- The PostgreSQL database for duplicate detection is provided by the operator.
+- The PostgreSQL database for duplicate detection, route state and audit log is provided by the operator.
+- Web UI login: `ui.usersSecret` names a Secret with key `users.yml` (local users, see above);
+  `ui.oidc.enabled=true` with `ui.oidc.issuerUri`, `ui.oidc.clientId` and the client secret under
+  key `OIDC_CLIENT_SECRET` in the Secret enables OIDC (redirect URI
+  `https://<bridge host>/login/oauth2/code/sso`). Expose the UI through your ingress with TLS.
 
 Chart tests: `python3 -m unittest discover -s deploy/helm/omb/tests`.
 End-to-end test in a local [kind](https://kind.sigs.k8s.io/) cluster: `e2e/kind-e2e.sh`.

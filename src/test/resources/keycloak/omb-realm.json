@@ -1,0 +1,62 @@
+{
+  "realm": "omb",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      {"name": "omb-viewer"},
+      {"name": "omb-operator"},
+      {"name": "omb-admin"}
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "omb-ui",
+      "name": "Open Message Bridge",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "omb-ui-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:*", "http://localhost:*/*"],
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "realm roles in id token",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "kate",
+      "enabled": true,
+      "email": "kate@example.org",
+      "emailVerified": true,
+      "firstName": "Kate",
+      "lastName": "Operator",
+      "credentials": [{"type": "password", "value": "kate-pass", "temporary": false}],
+      "realmRoles": ["omb-operator"]
+    },
+    {
+      "username": "nora",
+      "enabled": true,
+      "email": "nora@example.org",
+      "emailVerified": true,
+      "firstName": "Nora",
+      "lastName": "Norole",
+      "credentials": [{"type": "password", "value": "nora-pass", "temporary": false}],
+      "realmRoles": []
+    }
+  ]
+}

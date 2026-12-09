@@ -1,3 +1,6 @@
+{{- if and .Values.ui.oidc.enabled (or (not .Values.ui.oidc.issuerUri) (not .Values.ui.oidc.clientId)) }}
+{{- fail "ui.oidc.issuerUri and ui.oidc.clientId are required when ui.oidc.enabled is true" }}
+{{- end }}
 {{- if ne (int .Values.replicaCount) 1 }}
 {{- fail "replicaCount must be 1: each route has a single consumer to keep message order" }}
 {{- end }}
@@ -45,7 +48,7 @@ spec:
               protocol: TCP
           env:
             - name: SPRING_CONFIG_ADDITIONAL_LOCATION
-              value: optional:file:/config/application.yml
+              value: optional:file:/config/application.yml{{ if .Values.ui.usersSecret }},optional:file:/config-users/users.yml{{ end }}
             - name: JAVA_TOOL_OPTIONS
               value: {{ .Values.javaOpts | quote }}
             - name: RABBITMQ_HOST
@@ -72,6 +75,31 @@ spec:
                 secretKeyRef:
                   name: {{ include "omb.secretName" $ }}
                   key: {{ . }}
+            {{- end }}
+            {{- with .Values.ui.oidc }}
+            {{- if .enabled }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_CLIENT_ID
+              value: {{ .clientId | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omb.secretName" $ }}
+                  key: {{ .clientSecretKey }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_CLIENT_NAME
+              value: {{ .name | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_SCOPE
+              value: {{ .scope | quote }}
+            - name: SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_SSO_ISSUER_URI
+              value: {{ .issuerUri | quote }}
+            - name: OMB_UI_OIDC_ROLES_CLAIM
+              value: {{ .rolesClaim | quote }}
+            - name: OMB_UI_OIDC_VIEWER_ROLE
+              value: {{ .viewerRole | quote }}
+            - name: OMB_UI_OIDC_OPERATOR_ROLE
+              value: {{ .operatorRole | quote }}
+            - name: OMB_UI_OIDC_ADMIN_ROLE
+              value: {{ .adminRole | quote }}
+            {{- end }}
             {{- end }}
             {{- range .Values.secrets.extraEnv }}
             - name: {{ . }}
@@ -106,10 +134,20 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.ui.usersSecret }}
+            - name: ui-users
+              mountPath: /config-users
+              readOnly: true
+            {{- end }}
       volumes:
         - name: config
           configMap:
             name: {{ include "omb.fullname" . }}
+        {{- if .Values.ui.usersSecret }}
+        - name: ui-users
+          secret:
+            secretName: {{ .Values.ui.usersSecret }}
+        {{- end }}
         - name: tmp
           emptyDir: {}
       {{- with .Values.nodeSelector }}

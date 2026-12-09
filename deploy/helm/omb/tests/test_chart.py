@@ -96,6 +96,45 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("warning", alert["labels"]["severity"])
         self.assertIn("{{ $labels.route }}", alert["annotations"]["summary"])
 
+    def test_web_ui_local_users_come_from_a_secret_file(self):
+        c = container(render())
+        env = {e["name"]: e for e in c["env"]}
+        self.assertEqual("optional:file:/config/application.yml", env["SPRING_CONFIG_ADDITIONAL_LOCATION"]["value"])
+
+        docs = render("ui.usersSecret=omb-ui-users")
+        c = container(docs)
+        env = {e["name"]: e for e in c["env"]}
+        self.assertEqual("optional:file:/config/application.yml,optional:file:/config-users/users.yml",
+                         env["SPRING_CONFIG_ADDITIONAL_LOCATION"]["value"])
+        self.assertIn({"name": "ui-users", "mountPath": "/config-users", "readOnly": True}, c["volumeMounts"])
+        volumes = {v["name"]: v for v in deployment(docs)["spec"]["template"]["spec"]["volumes"]}
+        self.assertEqual("omb-ui-users", volumes["ui-users"]["secret"]["secretName"])
+
+    def test_web_ui_oidc_settings_with_client_secret_from_secret(self):
+        self.assertNotIn("SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_CLIENT_ID",
+                         {e["name"] for e in container(render())["env"]})
+        docs = render("ui.oidc.enabled=true", "ui.oidc.issuerUri=https://idp.example/realms/x",
+                      "ui.oidc.clientId=omb", "ui.oidc.rolesClaim=realm_access.roles",
+                      "secrets.existingSecret=omb-credentials")
+        env = {e["name"]: e for e in container(docs)["env"]}
+        self.assertEqual("omb", env["SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_CLIENT_ID"]["value"])
+        self.assertEqual("https://idp.example/realms/x",
+                         env["SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_SSO_ISSUER_URI"]["value"])
+        self.assertEqual({"name": "omb-credentials", "key": "OIDC_CLIENT_SECRET"},
+                         env["SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_CLIENT_SECRET"]["valueFrom"]["secretKeyRef"])
+        self.assertEqual("realm_access.roles", env["OMB_UI_OIDC_ROLES_CLAIM"]["value"])
+        self.assertEqual("openid,profile", env["SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_SCOPE"]["value"])
+
+    def test_web_ui_oidc_requires_issuer_and_client(self):
+        result = render("ui.oidc.enabled=true", expect_failure=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("ui.oidc.issuerUri and ui.oidc.clientId are required", result.stderr)
+
+    def test_created_secret_holds_the_oidc_client_secret(self):
+        docs = render("ui.oidc.enabled=true", "ui.oidc.issuerUri=https://idp", "ui.oidc.clientId=omb",
+                      "secrets.oidcClientSecret=s3cret")
+        self.assertEqual("s3cret", docs[("Secret", "omb")]["stringData"]["OIDC_CLIENT_SECRET"])
+
 
 if __name__ == "__main__":
     unittest.main()

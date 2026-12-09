@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Dead letters')}"></head>
+<body>
+<header th:replace="~{layout :: nav}"></header>
+<main>
+  <div th:replace="~{layout :: flash}"></div>
+  <h2>Dead letters of route <span th:text="${routeId}">route</span></h2>
+  <p class="hint">
+    Parked in <code th:text="${route.deadLetter}">dlq</code>. "Resend" writes the message back to
+    <code th:text="${route.source}">source</code>, where it is processed again behind the messages already waiting.
+    Showing at most <span th:text="${pageSize}">100</span>, oldest first.
+  </p>
+  <p th:if="${deadLetters.isEmpty()}" class="empty">No dead letters.</p>
+  <article class="card" th:each="d : ${deadLetters}">
+    <header class="dl-head">
+      <code th:text="${d.id}">id</code>
+      <span th:text="${d.headers['ombDeadLetterFailedAt']}">time</span>
+      <span th:if="${d.headers['ombDeadLetterAttempts'] != null}"
+            th:text="${d.headers['ombDeadLetterAttempts']} + ' attempts'">3 attempts</span>
+      <span class="actions">
+        <form th:action="@{/routes/{r}/dead-letters/{id}/resend(r=${routeId},id=${d.id})}" method="post">
+          <button class="button">Resend</button>
+        </form>
+        <form th:action="@{/routes/{r}/dead-letters/{id}/delete(r=${routeId},id=${d.id})}" method="post"
+              onsubmit="return confirm('Delete this message for good?')">
+          <button class="button danger">Delete</button>
+        </form>
+      </span>
+    </header>
+    <p class="reason" th:text="${d.headers['ombDeadLetterReason'] ?: 'No failure details on this message.'}">reason</p>
+    <details>
+      <summary th:text="'Content (' + ${d.body.length} + ' bytes)'">Content</summary>
+      <pre th:text="${d.bodyText}">body</pre>
+      <table class="headers">
+        <tr th:each="h : ${d.headers}"><td th:text="${h.key}">k</td><td th:text="${h.value}">v</td></tr>
+      </table>
+    </details>
+    <pre class="preview" th:text="${#strings.abbreviate(d.bodyText, 300)}">preview</pre>
+  </article>
+</main>
+</body>
+</html>

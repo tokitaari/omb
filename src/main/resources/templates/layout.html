@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:fragment="head(title)">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${title} + ' · Open Message Bridge'">Open Message Bridge</title>
+  <link rel="stylesheet" th:href="@{/css/omb.css}">
+  <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
+</head>
+<body>
+<header th:fragment="nav" class="nav">
+  <a class="brand" th:href="@{/}">Open Message Bridge</a>
+  <nav>
+    <a th:href="@{/}">Overview</a>
+    <a sec:authorize="hasRole('ADMIN')" th:href="@{/audit}">Audit log</a>
+  </nav>
+  <div class="user">
+    <span sec:authentication="name">user</span>
+    <span class="roles" sec:authorize="hasRole('ADMIN')">admin</span>
+    <span class="roles" sec:authorize="hasRole('OPERATOR') and !hasRole('ADMIN')">operator</span>
+    <span class="roles" sec:authorize="hasRole('VIEWER') and !hasRole('OPERATOR')">viewer</span>
+    <form th:action="@{/logout}" method="post"><button class="link">Log out</button></form>
+  </div>
+</header>
+<div th:fragment="flash">
+  <p class="flash ok" th:if="${message}" th:text="${message}"></p>
+  <p class="flash error" th:if="${error}" th:text="${error}"></p>
+</div>
+</body>
+</html>
