@@ -12,6 +12,13 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Failure details on dead letters (#6): every message moved to a dead-letter endpoint carries
+  `ombDeadLetterRoute`, `ombDeadLetterSource`, `ombDeadLetterReason`, `ombDeadLetterFailedAt` and
+  `ombDeadLetterAttempts`, as RabbitMQ headers or IBM MQ message properties. On an SMB
+  dead-letter directory the details are only in the log.
+- Prometheus counter `omb_dead_letters_total{route}` (#6), present with 0 from start-up, and an
+  optional `PrometheusRule` in the Helm chart (`metrics.prometheusRule.enabled`) whose alert
+  `OmbDeadLetters` fires when a route dead-letters a message.
 - Kubernetes deployment (#5): container image (`Dockerfile`, non-root, layered Spring Boot jar)
   and Helm chart `deploy/helm/omb` with exactly one replica and the `Recreate` strategy (each
   route has a single consumer to keep order, so the chart refuses `replicaCount` other than 1),
@@ -57,5 +64,8 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
+- IBM MQ dead letters are always written in JMS format (#6), whatever `message-format` says,
+  because IBM MQ drops message properties, and with them the failure details, from plain MQSTR
+  messages.
 - IBM MQ connections are cached and shared (#4) instead of opened per message; opening and
   closing many connections made the IBM MQ client fail with a `NullPointerException`.
