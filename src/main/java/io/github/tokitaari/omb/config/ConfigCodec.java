@@ -285,6 +285,9 @@ public class ConfigCodec {
         if (e.afterRead() != null) {
             node.put("after-read", e.afterRead().name().toLowerCase());
         }
+        if (e.stableFor() != null) {
+            node.put("stable-for", duration(e.stableFor()));
+        }
         return node;
     }
 

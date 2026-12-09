@@ -57,9 +57,9 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `status`, `components.rabbit.status` and `components.jms.status` are `UP`; `components.jms.details.provider` contains `IBM MQ`.
 
 ### T-05 Route configuration validation (unit test)
-- Class: `config.BridgeRouteValidationTest` (14 tests)
+- Class: `config.BridgeRouteValidationTest` (15 tests)
 - Proves: incomplete or dangerous route definitions are rejected at start-up instead of silently losing messages.
-- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected; SMB endpoint without connection or directory; SMB source defaults to `after-read: move`; route referencing an undefined SMB connection (message names route and connection); SMB connection without host, share or username, default port 445; route ids with characters other than letters, digits, `.`, `_`, `-` or longer than 100 characters.
+- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected; SMB endpoint without connection or directory; SMB source defaults to `after-read: move`; route referencing an undefined SMB connection (message names route and connection); SMB connection without host, share or username, default port 445; route ids with characters other than letters, digits, `.`, `_`, `-` or longer than 100 characters; `stable-for` only on SMB sources (not on targets, dead letters or other endpoint types) and not negative.
 - Expected: `IllegalArgumentException` with a message naming the problem; defaults as listed.
 
 ### T-06 IBM MQ → RabbitMQ: transformed and in order
@@ -299,6 +299,14 @@ No mocks are used: every test talks to a real broker or share.
 - Class: `configstore.ConfigFileModeIT`, test `theEditorValidatesButCannotApply`
 - Expected: the page says *Files · read-only*, shows the draft with masked password and *Validate*, but no *Apply*; posting to `/config/apply` shows the error naming `omb.config.source=file`.
 
+### T-72 SMB source waits for stable files (unit test)
+- Class: `bridge.SmbSourceUriTest` (2 tests)
+- Expected: without `stable-for` the SMB source reads files unchanged for 1000 ms; with `stable-for: 30s` it uses 30000 ms; the read-lock timeout is always 10 s longer than that, because Camel would otherwise never read the file.
+
+### T-73 SMB source honours stable-for
+- Class: `bridge.SmbStableForIT`, route `slow-files` (SMB `slow` → RabbitMQ `omb.slow.files`) with `stable-for: 5s`
+- Expected: a new file is not delivered within 3 s, but is delivered within 15 s and not before 5 s after it was written. Mutation check: with the minimum age fixed at 1000 ms the test fails.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -421,6 +429,19 @@ Same set-up as the previous section, driven with Playwright in Chrome as `ada`.
 
 Screenshots: `omb/config-editor/01` to `08` in the project files.
 
+## Manual live checks (SMB stable-for)
+
+Local docker-compose stack, database mode, route `inbox` (SMB `stable-live` → RabbitMQ `omb.stable.out`), driven with Playwright in Chrome and `smbclient`.
+
+| Check | Result |
+|---|---|
+| Editor: the field *Unchanged for (before reading)* appears for an SMB source; `15s` entered, *Validate* shows `+        stable-for: 15s` and `changed: inbox`; *Apply* gives version 2 | OK |
+| Bridge started with `stable-for: 15s`: the Camel endpoint uses `readLockMinAge=15000&readLockTimeout=25000` | OK |
+| Changed to `20s` without restart; `invoice-4.xml` uploaded with `smbclient` is delivered after 20 s and moved to `.done` | OK |
+| Files created directly in the Samba container's file system (not through SMB) were not listed by Samba until the next SMB write; a side effect of the test set-up, not of the bridge. Writers use SMB, which the check above covers | note |
+
+Screenshots: `omb/smb-stable-for/01` and `02` in the project files.
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -440,3 +461,4 @@ Screenshots: `omb/config-editor/01` to `08` in the project files.
 | 2026-12-09 | config-store branch | `mvn verify` | 56 unit + 46 integration run, 0 failures, 0 errors, 0 skipped (`ConfigReloadIT`, `ConfigFileModeIT`, `ConfigSeedIT` and the audit assertion of T-59 failed before their implementation) |
 | 2026-12-09 | config-store branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 16 run, all passed (the 3 new T-61 tests failed before the chart changes) |
 | 2026-12-09 | config-editor branch | `mvn verify` | 64 unit + 54 integration run, 0 failures, 0 errors, 0 skipped (`DraftEditorTest` did not compile and the new integration tests failed before their implementation; the type-filter test of T-63 failed before the fix) |
+| 2026-12-09 | smb-stable-for branch | `mvn verify` | 67 unit + 55 integration run, 0 failures, 0 errors, 0 skipped (the new validation and URI tests failed before the implementation; T-73 fails when the minimum age is fixed at 1000 ms) |

@@ -39,6 +39,11 @@ public record BridgeRouteDefinition(
         if (source.type() == EndpointType.RABBITMQ && EndpointDefinition.isBlank(source.queue())) {
             throw new IllegalArgumentException("route '" + id + "': rabbitmq source requires a queue");
         }
+        for (EndpointDefinition writer : new EndpointDefinition[] {target, deadLetter}) {
+            if (writer != null && writer.stableFor() != null) {
+                throw new IllegalArgumentException("route '" + id + "': stable-for applies only to the source");
+            }
+        }
         redelivery = redelivery == null ? RedeliveryPolicy.DEFAULT : redelivery;
         if (!redelivery.retriesForever() && deadLetter == null) {
             throw new IllegalArgumentException("route '" + id

@@ -102,9 +102,11 @@ Shares are defined once under `omb.smb.<name>` (`host`, `port` default 445, `sha
 password via an environment variable, e.g. `password: ${OMB_SMB_PASSWORD}`.
 
 - **As source**, every file in `directory` becomes one message (body = file content), oldest first.
-  A file is only read once it has not changed for 1 second. Hidden files (name starting with `.`)
-  are ignored, so uploaders should write to a hidden or temporary name and rename when done; a
-  sender that pauses longer than 1 second mid-upload could otherwise be read early. Delivered files
+  A file is only read once it has not changed for `stable-for` (default `1s`, e.g. `stable-for: 30s`
+  for slow or pausing writers). Hidden files (name starting with `.`) are ignored, so uploaders
+  should write to a hidden or temporary name and rename when done; a sender that pauses longer
+  than `stable-for` mid-upload could otherwise be read early. A longer `stable-for` delays every
+  file by that time. Delivered files
   are moved to `directory/.done` (`after-read: move`, default) or deleted (`after-read: delete`).
 - **As target**, every message becomes one file in `directory`. The name comes from `file-name`
   (Camel Simple expression), otherwise the source file name, otherwise `<timestamp>-<id>.msg`.
