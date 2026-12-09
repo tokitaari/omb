@@ -150,6 +150,17 @@ class ChartTest(unittest.TestCase):
                       "secrets.oidcClientSecret=s3cret")
         self.assertEqual("s3cret", docs[("Secret", "omb")]["stringData"]["OIDC_CLIENT_SECRET"])
 
+    def test_azure_workload_identity_uses_the_given_service_account_and_pod_label(self):
+        spec = deployment(render())["spec"]["template"]
+        self.assertNotIn("serviceAccountName", spec["spec"])
+
+        docs = render("serviceAccountName=omb-bridge", "podLabels.azure\\.workload\\.identity/use=true")
+        template = deployment(docs)["spec"]["template"]
+        self.assertEqual("omb-bridge", template["spec"]["serviceAccountName"])
+        self.assertEqual("true", str(template["metadata"]["labels"]["azure.workload.identity/use"]).lower())
+        # Selector labels stay unchanged, so existing Deployments can be upgraded.
+        self.assertNotIn("azure.workload.identity/use", deployment(docs)["spec"]["selector"]["matchLabels"])
+
 
 if __name__ == "__main__":
     unittest.main()

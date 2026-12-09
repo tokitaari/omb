@@ -49,6 +49,35 @@ class ConfigRulesTest {
         assertThat(ConfigRules.maskPasswords(withPassword("${X}")).smb().get("nas").password()).isEqualTo("${X}");
     }
 
+    private OmbProperties withConnectionString(String connectionString) {
+        return new OmbProperties(List.of(), Map.of(), Map.of("azure", new ServiceBusConnection(connectionString, null)));
+    }
+
+    @Test
+    void serviceBusConnectionStringsMustBeReferencesToExistingVariables() {
+        environment.setProperty("OMB_SERVICEBUS_AZURE_CONNECTION_STRING", "Endpoint=sb://x/;SharedAccessKey=k");
+        assertThat(rules.check(withConnectionString("${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}"))).isEmpty();
+        assertThat(rules.check(withConnectionString("Endpoint=sb://x/;SharedAccessKey=k")))
+                .containsExactly("omb.servicebus.azure.connection-string: write a reference such as "
+                        + "${OMB_SERVICEBUS_AZURE_CONNECTION_STRING} and put the connection string into the "
+                        + "Kubernetes Secret, not the connection string itself");
+        assertThat(rules.check(withConnectionString("${OMB_SB_OTHER}")))
+                .containsExactly("omb.servicebus.azure.connection-string: variable OMB_SB_OTHER is not set");
+    }
+
+    @Test
+    void resolvesAndMasksServiceBusConnectionStrings() {
+        environment.setProperty("OMB_SB", "Endpoint=sb://x/;SharedAccessKey=k");
+        assertThat(rules.resolve(withConnectionString("${OMB_SB}")).servicebus().get("azure").connectionString())
+                .isEqualTo("Endpoint=sb://x/;SharedAccessKey=k");
+        assertThat(ConfigRules.maskPasswords(withConnectionString("Endpoint=sb://x/;SharedAccessKey=k"))
+                .servicebus().get("azure").connectionString()).isEqualTo("******");
+        OmbProperties entraId = new OmbProperties(List.of(), Map.of(),
+                Map.of("azure", new ServiceBusConnection(null, "contoso.servicebus.windows.net")));
+        assertThat(rules.check(entraId)).isEmpty();
+        assertThat(rules.resolve(entraId).servicebus().get("azure").namespace()).isEqualTo("contoso.servicebus.windows.net");
+    }
+
     @Test
     void placeholdersOutsidePasswordsAndExpressionsAreRefused() {
         // Stored configurations are not resolved by Spring, so ${HOST} would stay literal text.
@@ -63,7 +92,7 @@ class ConfigRulesTest {
                       filter: "${header.type} == 'order'"
                 """, ConfigFormat.YAML).config();
         assertThat(rules.check(config)).containsExactlyInAnyOrder(
-                "omb.smb.nas.host: placeholders such as ${...} are only resolved in password",
-                "omb.routes[0].source.queue: placeholders such as ${...} are only resolved in password");
+                "omb.smb.nas.host: placeholders such as ${...} are only resolved in password and connection-string",
+                "omb.routes[0].source.queue: placeholders such as ${...} are only resolved in password and connection-string");
     }
 }

@@ -19,6 +19,13 @@
             "$ref": "#/$defs/smbConnection"
           }
         },
+        "servicebus": {
+          "type": "object",
+          "description": "Named Azure Service Bus namespaces, referenced by Service Bus endpoints as 'connection'",
+          "additionalProperties": {
+            "$ref": "#/$defs/serviceBusConnection"
+          }
+        },
         "routes": {
           "type": "array",
           "items": {
@@ -40,13 +47,22 @@
           "enum": [
             "ibmmq",
             "rabbitmq",
-            "smb"
+            "smb",
+            "servicebus"
           ],
           "description": "Kind of endpoint"
         },
         "queue": {
           "type": "string",
-          "description": "IBM MQ or RabbitMQ queue"
+          "description": "IBM MQ, RabbitMQ or Service Bus queue"
+        },
+        "topic": {
+          "type": "string",
+          "description": "Service Bus only: topic, instead of a queue"
+        },
+        "subscription": {
+          "type": "string",
+          "description": "Service Bus topic source only: subscription to read from"
         },
         "exchange": {
           "type": "string",
@@ -65,7 +81,7 @@
         },
         "connection": {
           "type": "string",
-          "description": "SMB only: name of a connection under omb.smb"
+          "description": "SMB: name of a connection under omb.smb; Service Bus: name of a connection under omb.servicebus"
         },
         "directory": {
           "type": "string",
@@ -92,6 +108,11 @@
           "type": "string",
           "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
           "description": "Dead-letter endpoint only: dead letters older than this are deleted, e.g. 30d; absent keeps them"
+        },
+        "sessions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Service Bus only: the queue or subscription requires sessions; a source reads several sessions in parallel, each in order; a target keeps the incoming session id or uses the route id"
         }
       },
       "allOf": [
@@ -146,6 +167,32 @@
               "directory"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "servicebus"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "connection"
+            ],
+            "oneOf": [
+              {
+                "required": [
+                  "queue"
+                ]
+              },
+              {
+                "required": [
+                  "topic"
+                ]
+              }
+            ]
+          }
         }
       ]
     },
@@ -179,6 +226,33 @@
         },
         "domain": {
           "type": "string"
+        }
+      }
+    },
+    "serviceBusConnection": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Exactly one of connection-string (SAS) or namespace (Microsoft Entra ID)",
+      "oneOf": [
+        {
+          "required": [
+            "connection-string"
+          ]
+        },
+        {
+          "required": [
+            "namespace"
+          ]
+        }
+      ],
+      "properties": {
+        "connection-string": {
+          "type": "string",
+          "description": "Reference to a variable from the Secret, e.g. ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}; plain connection strings are refused when the configuration is edited at runtime"
+        },
+        "namespace": {
+          "type": "string",
+          "description": "Fully qualified namespace, e.g. contoso.servicebus.windows.net; signs in with Microsoft Entra ID (workload or managed identity)"
         }
       }
     },

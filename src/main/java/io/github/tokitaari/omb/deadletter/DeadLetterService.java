@@ -61,6 +61,8 @@ public class DeadLetterService {
                 case IBMMQ -> new IbmMqDeadLetterStore(ibmMq, deadLetter.queue());
                 case RABBITMQ -> new RabbitMqDeadLetterStore(rabbitMq, deadLetter.queue());
                 case SMB -> new SmbDeadLetterStore(properties.smb().get(deadLetter.connection()), deadLetter.directory());
+                // Refused by BridgeRouteDefinition until Service Bus dead letters are supported.
+                case SERVICEBUS -> throw new IllegalStateException("servicebus dead-letter endpoints are not supported");
             });
         }
         current = new Stores(properties, Map.copyOf(byRoute));

@@ -12,8 +12,8 @@ import io.github.tokitaari.omb.config.ConfigFormat;
 import org.junit.jupiter.api.Test;
 
 /**
- * Form editing in the web UI changes the draft text: add, change and remove routes and SMB
- * connections. See docs/testing/test-catalog.md (T-63).
+ * Form editing in the web UI changes the draft text: add, change and remove routes, SMB and
+ * Service Bus connections. See docs/testing/test-catalog.md (T-63).
  */
 class DraftEditorTest {
 
@@ -119,6 +119,33 @@ class DraftEditorTest {
         DraftEditor.Edit inUse = editor.removeSmb(DRAFT, ConfigFormat.YAML, "nas");
         assertThat(inUse.errors()).anySatisfy(e -> assertThat(e).contains("unknown smb connection 'nas'"));
         assertThat(inUse.text()).isEqualTo(DRAFT);
+    }
+
+    @Test
+    void editsServiceBusConnectionsAndRoutes() {
+        DraftEditor.Edit connection = editor.putServiceBus(DRAFT, ConfigFormat.YAML, "", fields(
+                "name", "azure", "connection-string", "", "namespace", "contoso.servicebus.windows.net"));
+        assertThat(connection.errors()).isEmpty();
+        assertThat(editor.serviceBusFields(connection.text(), ConfigFormat.YAML, "azure"))
+                .containsEntry("name", "azure").containsEntry("namespace", "contoso.servicebus.windows.net");
+
+        // The form sends the fields of every type; only the Service Bus ones are kept.
+        DraftEditor.Edit route = editor.putRoute(connection.text(), ConfigFormat.YAML, "", fields(
+                "id", "events", "source.type", "servicebus", "source.connection", "azure", "source.topic", "events",
+                "source.subscription", "omb", "source.sessions", "true", "source.directory", "ignored",
+                "target.type", "servicebus", "target.connection", "azure", "target.queue", "orders",
+                "target.topic", "", "target.exchange", "ignored"));
+        assertThat(route.errors()).isEmpty();
+        assertThat(route.text()).doesNotContain("ignored");
+        assertThat(editor.routeFields(route.text(), ConfigFormat.YAML, "events"))
+                .containsEntry("source.subscription", "omb").containsEntry("source.sessions", "true")
+                .containsEntry("target.queue", "orders");
+
+        DraftEditor.Edit inUse = editor.removeServiceBus(route.text(), ConfigFormat.YAML, "azure");
+        assertThat(inUse.errors()).anySatisfy(e -> assertThat(e).contains("unknown servicebus connection 'azure'"));
+        DraftEditor.Edit removed = editor.removeServiceBus(connection.text(), ConfigFormat.YAML, "azure");
+        assertThat(removed.errors()).isEmpty();
+        assertThat(removed.text()).doesNotContain("servicebus");
     }
 
     @Test

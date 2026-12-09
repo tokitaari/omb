@@ -11,6 +11,7 @@ import io.github.tokitaari.omb.config.EndpointType;
 import io.github.tokitaari.omb.config.MessageFormat;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.config.RedeliveryPolicy;
+import io.github.tokitaari.omb.config.ServiceBusConnection;
 import io.github.tokitaari.omb.config.SmbConnection;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.camel.Exchange;
@@ -29,7 +30,7 @@ import org.apache.camel.model.errorhandler.DefaultErrorHandlerDefinition;
  * source → filter → transform → target.
  *
  * <p>Delivery is at-least-once: the source message is only acknowledged (RabbitMQ) or committed
- * (IBM MQ, transacted session) after the target accepted it or it was moved to the dead-letter
+ * (IBM MQ, transacted session) or completed (Service Bus, peek-lock) after the target accepted it or it was moved to the dead-letter
  * endpoint. Each route uses a single consumer and retries in place, so message order is kept.
  *
  * <p>Duplicates are filtered by source message id, stored in the database once the message is done
@@ -40,14 +41,16 @@ public class BridgeRoutes extends RouteBuilder {
 
     private final OmbProperties properties;
     private final ReliableRabbitSender rabbitSender;
+    private final ServiceBusSender serviceBusSender;
     private final DataSource dataSource;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
     private final RouteStateRepository routeStates;
 
-    public BridgeRoutes(OmbProperties properties, ReliableRabbitSender rabbitSender, DataSource dataSource,
-            MeterRegistry meterRegistry, Clock clock, RouteStateRepository routeStates) {
+    public BridgeRoutes(OmbProperties properties, ReliableRabbitSender rabbitSender, ServiceBusSender serviceBusSender,
+            DataSource dataSource, MeterRegistry meterRegistry, Clock clock, RouteStateRepository routeStates) {
         this.routeStates = routeStates;
+        this.serviceBusSender = serviceBusSender;
         this.properties = properties;
         this.rabbitSender = rabbitSender;
         this.dataSource = dataSource;
@@ -78,7 +81,7 @@ public class BridgeRoutes extends RouteBuilder {
                     .log(LoggingLevel.WARN, "Moving message to dead letter after failure: ${exception.message}");
             DeadLetterDetails details = new DeadLetterDetails(route, meterRegistry, clock);
             deadLetter = deadLetter.process(details::addHeaders);
-            deliver(deadLetter, asDeadLetterTarget(route.deadLetter()));
+            deliver(deadLetter, asDeadLetterTarget(route.deadLetter()), route.id());
             // Reached only when the dead-letter endpoint accepted the message.
             deadLetter.process(exchange -> details.count());
 
@@ -93,7 +96,7 @@ public class BridgeRoutes extends RouteBuilder {
                         }
                     })
                     .removeHeaders(DeadLetterDetails.PREFIX + "*");
-            deliver(resend, route.source());
+            deliver(resend, route.source(), route.id());
         }
 
         JdbcMessageIdRepository processedIds = new JdbcMessageIdRepository(dataSource, route.id());
@@ -109,7 +112,7 @@ public class BridgeRoutes extends RouteBuilder {
         if (route.transform() != null && !route.transform().isBlank()) {
             pipeline = pipeline.transform().simple(route.transform());
         }
-        deliver(pipeline, route.target());
+        deliver(pipeline, route.target(), route.id());
     }
 
     private DefaultErrorHandlerDefinition errorHandler(BridgeRouteDefinition route) {
@@ -151,10 +154,11 @@ public class BridgeRoutes extends RouteBuilder {
         }
         return new EndpointDefinition(deadLetter.type(), deadLetter.queue(), deadLetter.exchange(),
                 deadLetter.routingKey(), MessageFormat.JMS, deadLetter.connection(), deadLetter.directory(),
-                deadLetter.fileName(), deadLetter.afterRead(), deadLetter.stableFor(), deadLetter.retention());
+                deadLetter.fileName(), deadLetter.afterRead(), deadLetter.stableFor(), deadLetter.retention(),
+                deadLetter.topic(), deadLetter.subscription(), deadLetter.sessions());
     }
 
-    private void deliver(ProcessorDefinition<?> pipeline, EndpointDefinition target) {
+    private void deliver(ProcessorDefinition<?> pipeline, EndpointDefinition target, String routeId) {
         switch (target.type()) {
             case IBMMQ -> {
                 if (target.messageFormat() == MessageFormat.MQSTR) {
@@ -185,6 +189,12 @@ public class BridgeRoutes extends RouteBuilder {
                         validateSmbFileName(exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class)));
                 // Written under a hidden temporary name and renamed when complete, so readers never see partial files.
                 pipeline.to(smbUri(target) + "&tempPrefix=.omb-tmp-&fileExist=Override");
+            }
+            case SERVICEBUS -> {
+                ServiceBusConnection connection = properties.servicebus().get(target.connection());
+                Expression messageId = sourceMessageId();
+                pipeline.process(exchange -> serviceBusSender.send(exchange, connection, target,
+                        messageId.evaluate(exchange, String.class), routeId));
             }
         }
     }
@@ -234,6 +244,9 @@ public class BridgeRoutes extends RouteBuilder {
                 if (id == null) {
                     id = message.getHeader("CamelSpringRabbitmqMessageId", String.class);
                 }
+                if (id == null) {
+                    id = message.getHeader("CamelAzureServiceBusMessageId", String.class);
+                }
                 if (id == null && message.getHeader(Exchange.FILE_NAME_CONSUMED) != null) {
                     // A file is identified by name, modification time and size; a changed file is a new message.
                     id = "file:" + message.getHeader(Exchange.FILE_NAME_CONSUMED) + ":"
@@ -279,6 +292,42 @@ public class BridgeRoutes extends RouteBuilder {
                     + "&readLockCheckInterval=500"
                     + "&sortBy=file:modified;file:name&delay=1000"
                     + (source.afterRead() == AfterRead.DELETE ? "&delete=true" : "&move=.done");
+            case SERVICEBUS -> serviceBusSourceUri(source);
         };
+    }
+
+    /** Sessions a Service Bus source processes in parallel. */
+    static final int SERVICE_BUS_SESSIONS = 8;
+
+    /** How long the lock of a message in processing is renewed; long enough for any retry policy. */
+    static final java.time.Duration SERVICE_BUS_LOCK_RENEWAL = java.time.Duration.ofDays(7);
+
+    /**
+     * Peek-lock: a message is completed after it was delivered (or parked as dead letter) and
+     * abandoned when that failed, so Service Bus delivers it again. The lock is renewed while the
+     * route retries. One message at a time without prefetch keeps order. With sessions, up to
+     * {@value #SERVICE_BUS_SESSIONS} sessions are processed in parallel, each one message at a time and
+     * in order: Service Bus releases a session only after it was idle for a minute, so a single session
+     * at a time would stall all others.
+     */
+    private String serviceBusSourceUri(EndpointDefinition source) {
+        ServiceBusConnection connection = properties.servicebus().get(source.connection());
+        StringBuilder uri = new StringBuilder("azure-servicebus:");
+        if (source.queue() != null) {
+            uri.append(source.queue()).append("?serviceBusType=queue");
+        } else {
+            uri.append(source.topic()).append("?serviceBusType=topic&subscriptionName=").append(source.subscription());
+        }
+        uri.append("&serviceBusReceiveMode=PEEK_LOCK&maxConcurrentCalls=1&prefetchCount=0")
+                .append("&maxAutoLockRenewDuration=").append(SERVICE_BUS_LOCK_RENEWAL.toMillis());
+        if (Boolean.TRUE.equals(source.sessions())) {
+            uri.append("&sessionEnabled=true&maxConcurrentSessions=").append(SERVICE_BUS_SESSIONS);
+        }
+        if (connection.usesEntraId()) {
+            uri.append("&credentialType=AZURE_IDENTITY&fullyQualifiedNamespace=").append(connection.namespace());
+        } else {
+            uri.append("&connectionString=RAW(").append(connection.connectionString()).append(')');
+        }
+        return uri.toString();
     }
 }

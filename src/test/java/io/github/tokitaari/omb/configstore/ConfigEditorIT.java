@@ -129,6 +129,36 @@ class ConfigEditorIT {
 
     @Test
     @Order(2)
+    void serviceBusConnectionsAndEndpointsCanBeEditedWithTheForms() throws Exception {
+        String page = html(get("/config"));
+        assertThat(page).contains("Service Bus connections", "No Service Bus connections.", "Add Service Bus connection");
+
+        String connection = html(draft("/config/draft/servicebus", SEED).param("originalId", "")
+                .param("servicebus.name", "azure").param("servicebus.namespace", "contoso.servicebus.windows.net")
+                .param("servicebus.connection-string", ""));
+        assertThat(connection).contains("namespace: contoso.servicebus.windows.net", "Entra ID, contoso.servicebus.windows.net");
+        String draft = connection.substring(connection.indexOf("spellcheck=\"false\">") + 19, connection.indexOf("</textarea>"))
+                .replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+
+        String form = html(draft("/config/draft/route-form", draft));
+        assertThat(form).contains("<option value=\"servicebus\">servicebus</option>", "name=\"route.source.topic\"",
+                "name=\"route.source.subscription\"", "name=\"route.source.sessions\"", "<option value=\"azure\">azure</option>");
+
+        String added = html(draft("/config/draft/route", draft).param("originalId", "")
+                .param("route.id", "ed-sb")
+                .param("route.source.type", "servicebus").param("route.source.connection", "azure")
+                .param("route.source.topic", "events").param("route.source.subscription", "omb")
+                .param("route.source.sessions", "true")
+                .param("route.target.type", "rabbitmq").param("route.target.queue", "omb.ed.sb")
+                .param("route.dead-letter.type", ""));
+        assertThat(added).contains("id: ed-sb", "type: servicebus", "topic: events", "subscription: omb", "sessions: true");
+
+        String connectionForm = html(draft("/config/draft/servicebus-form", draft).param("name", "azure"));
+        assertThat(connectionForm).contains("name=\"servicebus.namespace\"", "value=\"contoso.servicebus.windows.net\"");
+    }
+
+    @Test
+    @Order(2)
     void theRouteFormChangesTheDraftOnly() throws Exception {
         String form = html(draft("/config/draft/route-form", SEED).param("id", "ed-one"));
         assertThat(form).contains("name=\"route.source.queue\"", "value=\"omb.ed.in\"");

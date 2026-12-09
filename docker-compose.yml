@@ -62,3 +62,27 @@ services:
       interval: 10s
       timeout: 10s
       retries: 6
+
+  # Azure Service Bus emulator, only with: docker compose --profile servicebus up -d
+  # Entities come from dev/servicebus-emulator.json (the emulator cannot create them at runtime;
+  # it allows at most 1 hour time-to-live and 5 minutes duplicate detection).
+  servicebus-sql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    profiles: ["servicebus"]
+    environment:
+      ACCEPT_EULA: "Y"            # SQL Server Developer licence, not for production
+      MSSQL_SA_PASSWORD: Omb-emulator-1
+
+  servicebus:
+    image: mcr.microsoft.com/azure-messaging/servicebus-emulator:latest
+    profiles: ["servicebus"]
+    depends_on: [servicebus-sql]
+    restart: on-failure           # SQL Server may not accept connections yet on the first attempt
+    environment:
+      ACCEPT_EULA: "Y"            # Service Bus emulator licence, not for production
+      SQL_SERVER: servicebus-sql
+      MSSQL_SA_PASSWORD: Omb-emulator-1
+    volumes:
+      - ./dev/servicebus-emulator.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
+    ports:
+      - "5673:5672"     # AMQP, mapped to 5673 because RabbitMQ uses 5672

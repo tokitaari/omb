@@ -1,5 +1,6 @@
 package io.github.tokitaari.omb.configstore;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -11,7 +12,16 @@ import com.hierynomus.smbj.connection.Connection;
 import com.hierynomus.smbj.share.DiskShare;
 import com.hierynomus.smbj.share.Share;
 import com.rabbitmq.client.Channel;
+import com.azure.core.amqp.AmqpRetryOptions;
+import com.azure.core.amqp.exception.AmqpErrorCondition;
+import com.azure.core.amqp.exception.AmqpException;
+import com.azure.messaging.servicebus.ServiceBusClientBuilder;
+import com.azure.messaging.servicebus.ServiceBusReceiverClient;
+import com.azure.messaging.servicebus.ServiceBusSenderClient;
+import com.azure.messaging.servicebus.ServiceBusSessionReceiverClient;
+import io.github.tokitaari.omb.bridge.ServiceBusSender;
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
+import io.github.tokitaari.omb.config.ServiceBusConnection;
 import io.github.tokitaari.omb.config.EndpointDefinition;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.config.SmbConnection;
@@ -21,10 +31,11 @@ import jakarta.jms.QueueBrowser;
 import jakarta.jms.Session;
 
 /**
- * Checks, before a configuration is applied, that the queues, exchanges and SMB shares of every
- * route exist and can be reached with the configured credentials. Nothing is sent or received:
- * RabbitMQ queues and exchanges are declared passively, IBM MQ source queues are opened for
- * browsing and other IBM MQ queues for putting, SMB shares are connected.
+ * Checks, before a configuration is applied, that the queues, exchanges, SMB shares and Service Bus
+ * entities of every route exist and can be reached with the configured credentials. Nothing is
+ * sent or received: RabbitMQ queues and exchanges are declared passively, IBM MQ source queues are
+ * opened for browsing and other IBM MQ queues for putting, SMB shares are connected, Service Bus
+ * sources are peeked and Service Bus targets opened for sending.
  */
 public class ConnectionTester {
 
@@ -62,6 +73,7 @@ public class ConnectionTester {
                 case RABBITMQ -> rabbit(endpoint, source);
                 case IBMMQ -> ibmMq(endpoint.queue(), source);
                 case SMB -> smb(config.smb().get(endpoint.connection()), endpoint.directory());
+                case SERVICEBUS -> serviceBus(config.servicebus().get(endpoint.connection()), endpoint, source);
             };
             return new Check(route, role, description, true, detail);
         } catch (Exception e) {
@@ -119,6 +131,87 @@ public class ConnectionTester {
                 return "share " + connection.share() + " reachable, directory " + directory + " exists";
             }
         }
+    }
+
+    /**
+     * Opens a receive link (source) or send link (target) to the queue, topic or subscription, which
+     * fails when it does not exist or the credentials lack Listen or Send rights. A source is peeked,
+     * so no message is locked or removed; a session source accepts the next session, if any, and
+     * releases it unchanged.
+     */
+    private String serviceBus(ServiceBusConnection connection, EndpointDefinition endpoint, boolean source) {
+        try {
+            return serviceBusCheck(connection, endpoint, source);
+        } catch (RuntimeException e) {
+            if (!answered(e) && has(e, java.util.concurrent.TimeoutException.class)) {
+                throw new IllegalStateException("no answer from Service Bus within 10 s; check the namespace, "
+                        + "network access and credentials", e);
+            }
+            throw e;
+        }
+    }
+
+    private String serviceBusCheck(ServiceBusConnection connection, EndpointDefinition endpoint, boolean source) {
+        ServiceBusClientBuilder builder = ServiceBusSender.newBuilder(connection)
+                .retryOptions(new AmqpRetryOptions().setMaxRetries(0).setTryTimeout(Duration.ofSeconds(10)));
+        String entity = endpoint.queue() != null ? "queue " + endpoint.queue()
+                : "topic " + endpoint.topic() + (endpoint.subscription() == null ? "" : ", subscription " + endpoint.subscription());
+        if (!source) {
+            ServiceBusClientBuilder.ServiceBusSenderClientBuilder sender = builder.sender();
+            try (ServiceBusSenderClient client = (endpoint.queue() != null ? sender.queueName(endpoint.queue())
+                    : sender.topicName(endpoint.topic())).buildClient()) {
+                client.createMessageBatch();
+                return entity + " can be written";
+            }
+        }
+        if (Boolean.TRUE.equals(endpoint.sessions())) {
+            ServiceBusClientBuilder.ServiceBusSessionReceiverClientBuilder receiver = builder.sessionReceiver();
+            receiver = endpoint.queue() != null ? receiver.queueName(endpoint.queue())
+                    : receiver.topicName(endpoint.topic()).subscriptionName(endpoint.subscription());
+            try (ServiceBusSessionReceiverClient client = receiver.buildClient()) {
+                try (ServiceBusReceiverClient session = client.acceptNextSession()) {
+                    session.peekMessage();
+                    return entity + " can be read (sessions)";
+                } catch (RuntimeException e) {
+                    // Service Bus itself answers with a timeout when no session has messages.
+                    if (answeredWithTimeout(e)) {
+                        return entity + " can be read (sessions; no session waiting)";
+                    }
+                    throw e;
+                }
+            }
+        }
+        ServiceBusClientBuilder.ServiceBusReceiverClientBuilder receiver = builder.receiver();
+        receiver = endpoint.queue() != null ? receiver.queueName(endpoint.queue())
+                : receiver.topicName(endpoint.topic()).subscriptionName(endpoint.subscription());
+        try (ServiceBusReceiverClient client = receiver.buildClient()) {
+            client.peekMessage();
+            return entity + " can be read";
+        }
+    }
+
+    /** Whether Service Bus answered with its own timeout, as opposed to not answering at all. */
+    private static boolean answeredWithTimeout(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof AmqpException amqp && amqp.getErrorCondition() == AmqpErrorCondition.TIMEOUT_ERROR) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether Service Bus answered at all (any error it sent back). */
+    private static boolean answered(Throwable e) {
+        return has(e, AmqpException.class) || has(e, UnsupportedOperationException.class);
+    }
+
+    private static boolean has(Throwable e, Class<? extends Throwable> type) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (type.isInstance(t)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String message(Throwable e) {

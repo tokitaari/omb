@@ -26,8 +26,13 @@ docker compose ps   # wait until all services are "healthy"
 | IBM MQ listener | `localhost(1414)`, QM `QM1`, channel `DEV.APP.SVRCONN` | `app` / `omb-secret` |
 | IBM MQ web console | https://localhost:9443/ibmmq/console | `admin` / `omb-admin` |
 | SMB share | `//localhost:1445/Shared` | `omb` / `omb-secret` |
+| Azure Service Bus emulator (profile `servicebus`) | `localhost:5673`, queues `omb.in`, `omb.out`, `omb.sessions` (sessions), topic `omb.events` with subscription `omb` | connection string below |
 
 These credentials are for local development only.
+
+The Azure Service Bus emulator needs about 2 GB of memory and starts only on request:
+`docker compose --profile servicebus up -d`. Its connection string is
+`Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;`.
 
 Run the application against it:
 
@@ -51,6 +56,7 @@ java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file
 | `id` | Unique route id |
 | `source`, `target` | `type: ibmmq` with `queue`, or `type: rabbitmq` with `queue` (or, as target, `exchange` + `routing-key`) |
 | `type: smb` | `connection` (name under `omb.smb`) and `directory`; see below |
+| `type: servicebus` | `connection` (name under `omb.servicebus`) and `queue`, or `topic` (as source with `subscription`); optional `sessions: true`; see below |
 | `target.message-format` | IBM MQ only: `mqstr` (default, plain string without RFH2 header, readable by any MQ application) or `jms` (JMS message with RFH2 header) |
 | `filter` | Optional [Camel Simple](https://camel.apache.org/components/latest/languages/simple-language.html) predicate; non-matching messages are consumed and dropped |
 | `transform` | Optional Camel Simple expression for the new body |
@@ -61,8 +67,8 @@ Write Camel expressions as `$simple{...}` (for example `$simple{body}`, `$simple
 Spring resolves `${...}` in configuration itself and would change expressions such as `${date:now:yyyy}`.
 
 Delivery is at-least-once and ordered per route: a source message is only acknowledged after the
-target confirmed it (RabbitMQ publisher confirms with `mandatory`, IBM MQ transacted sessions) or
-it was moved to the dead-letter endpoint. RabbitMQ queues and exchanges are not created by the bridge.
+target confirmed it (RabbitMQ publisher confirms with `mandatory`, IBM MQ transacted sessions,
+Service Bus send acknowledgement) or it was moved to the dead-letter endpoint. RabbitMQ queues and exchanges are not created by the bridge.
 
 ### Dead letters
 
@@ -125,7 +131,51 @@ password via an environment variable, e.g. `password: ${OMB_SMB_PASSWORD}`.
   (the message is retried or parked in the dead-letter endpoint), because SMB would otherwise store
   the content in an alternate data stream that normal readers do not see.
 
-Duplicates are filtered by source message id (IBM MQ `MsgId`, RabbitMQ `message_id`, for files
+### Azure Service Bus
+
+Namespaces are defined once under `omb.servicebus.<name>` and referenced by endpoints with
+`connection: <name>`. Each connection signs in one of two ways:
+
+- `connection-string`: a shared access signature (SAS) connection string, passed via an
+  environment variable, e.g. `connection-string: ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}`.
+- `namespace`: the fully qualified namespace, e.g. `contoso.servicebus.windows.net`. The bridge
+  signs in with Microsoft Entra ID through the Azure default credential chain: workload identity in
+  Kubernetes (see below), a managed identity, or `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` /
+  `AZURE_CLIENT_SECRET`. The identity needs the roles *Azure Service Bus Data Receiver* (sources)
+  and *Azure Service Bus Data Sender* (targets).
+
+```yaml
+omb:
+  servicebus:
+    azure:
+      namespace: contoso.servicebus.windows.net
+  routes:
+    - id: orders-to-azure
+      source: {type: ibmmq, queue: DEV.QUEUE.1}
+      target: {type: servicebus, connection: azure, queue: orders}
+    - id: events-from-azure
+      source: {type: servicebus, connection: azure, topic: events, subscription: omb}
+      target: {type: rabbitmq, queue: events}
+```
+
+- **As source**, messages are received with peek-lock, one at a time and without prefetch, so order
+  is kept. A message is completed only after the target accepted it (or it was parked as dead
+  letter) and abandoned when that failed, so Service Bus delivers it again. The lock is renewed
+  while the route retries. With `sessions: true` (for queues and subscriptions that require
+  sessions) up to 8 sessions are processed in parallel, each in order. Service Bus moves a message to
+  its own dead-letter queue after the entity's *max delivery count*; with the bridge's retries this
+  only happens when the bridge's dead-letter endpoint fails too.
+- **As target**, a message is sent to the queue or topic and the route waits for Service Bus to
+  accept it. The `MessageId` is the message's id at its source (IBM MQ `MsgId`, RabbitMQ
+  `message_id`, Service Bus `MessageId`, for files name + modification time + size), also in the
+  application property `omb-source-message-id`. With *duplicate detection* enabled on the queue or
+  topic, Service Bus drops a message the bridge sends a second time, e.g. after a crash. With
+  `sessions: true` a message keeps its Service Bus session id, otherwise the route id is the session.
+- Text bodies are sent as `text/plain`, others as `application/octet-stream`.
+- Queues, topics and subscriptions are not created by the bridge. Service Bus is not yet available
+  as dead-letter endpoint.
+
+Duplicates are filtered by source message id (IBM MQ `MsgId`, RabbitMQ `message_id`, Service Bus `MessageId`, for files
 name + modification time + size). Processed
 ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-up) and deleted after
 `omb.idempotency.retention` (default `7d`). Messages without an id are never treated as duplicates.
@@ -151,15 +201,15 @@ ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-u
 
 A change in database mode is validated first (unknown keys, wrong values, plain-text passwords)
 and then applied without a restart: only added, changed and removed routes are stopped (messages in
-progress are finished), rebuilt and started; a route also counts as changed when an SMB connection
-it uses changed. All other routes keep running. If a route cannot start, the previous routes are put
+progress are finished), rebuilt and started; a route also counts as changed when an SMB or Service
+Bus connection it uses changed. All other routes keep running. If a route cannot start, the previous routes are put
 back and the change is refused with HTTP 409. Every applied change becomes a new version with user,
 time, comment and diff, and is written to the audit log; any earlier version can be restored as a
 new version.
 
 Stored configurations are not resolved by Spring. `${...}` is only allowed for SMB passwords and
-must name a variable from the Kubernetes Secret, e.g. `password: ${OMB_SMB_NAS_PASSWORD}`; plain
-passwords and defaults such as `${OMB_SMB_PASSWORD:omb-secret}` are refused. Camel expressions in
+Service Bus connection strings and must name a variable from the Kubernetes Secret, e.g.
+`password: ${OMB_SMB_NAS_PASSWORD}`; plain passwords, plain connection strings and defaults such as `${OMB_SMB_PASSWORD:omb-secret}` are refused. Camel expressions in
 `filter`, `transform` and `file-name` can be written as `${...}` or `$simple{...}`.
 
 The API is for admins. Browser sessions send the CSRF token; scripts log in with HTTP Basic and a
@@ -255,9 +305,12 @@ helm install omb deploy/helm/omb \
   -f my-values.yaml
 ```
 
-- Bridge routes and SMB connections go into `config` in the values (see `e2e/values-e2e.yaml`).
-  Passwords stay in the Secret: list extra keys under `secrets.extraEnv` and reference them as
-  `${KEY}` in `config`.
+- Bridge routes, SMB and Service Bus connections go into `config` in the values (see
+  `e2e/values-e2e.yaml`). Passwords and connection strings stay in the Secret: list extra keys under
+  `secrets.extraEnv` and reference them as `${KEY}` in `config`.
+- Azure workload identity (Service Bus with `namespace`): set `serviceAccountName` to a service
+  account annotated with `azure.workload.identity/client-id` and
+  `podLabels: {azure.workload.identity/use: "true"}`.
 - Exactly one replica with the `Recreate` strategy: each route has a single consumer to keep order,
   so the chart refuses `replicaCount` other than 1.
 - Probes: liveness `/actuator/health/liveness` (does not depend on brokers), readiness

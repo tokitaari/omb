@@ -56,6 +56,9 @@ h3 { margin: 20px 0 8px; }
 .endpoints { display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; }
 .endpoint { border:1px solid var(--line); border-radius:6px; padding:8px 12px 12px; }
 .endpoint label { margin-top:8px; }
+.endpoint label.check { display:flex; align-items:center; gap:6px; }
+.endpoint label.check input { display:inline; width:auto; margin:0; }
+.cfg-connections section + section { margin-top:18px; }
 .editor-bar { align-items:center; margin-bottom:8px; }
 .editor-bar label { display:flex; gap:6px; align-items:center; }
 .editor-bar select { width:auto; margin:0; }

@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 class SmbSourceUriTest {
 
     private final BridgeRoutes routes = new BridgeRoutes(new OmbProperties(List.of(), Map.of("nas",
-            new SmbConnection("nas", null, "Shared", "omb", "secret", null))), null, null, null, null, null);
+            new SmbConnection("nas", null, "Shared", "omb", "secret", null))), null, null, null, null, null, null);
 
     private static EndpointDefinition source(Duration stableFor) {
         return new EndpointDefinition(EndpointType.SMB, null, null, null, null, "nas", "in", null, null, stableFor, null);

@@ -56,6 +56,7 @@
         <button type="button" class="button small" th:if="${draftErrors == null}"
                 th:attr="hx-post=@{/config/draft/route-form}">Add route</button>
       </section>
+      <div class="cfg-connections">
       <section>
         <h3>SMB connections</h3>
         <table>
@@ -78,6 +79,28 @@
         <button type="button" class="button small" th:if="${draftErrors == null}"
                 th:attr="hx-post=@{/config/draft/smb-form}">Add SMB connection</button>
       </section>
+      <section>
+        <h3>Service Bus connections</h3>
+        <table>
+          <thead><tr><th>Name</th><th>Sign-in</th><th></th></tr></thead>
+          <tbody>
+          <tr th:each="c : ${servicebus}">
+            <td th:text="${c.name}">azure</td>
+            <td><code th:text="${c.signIn}">Entra ID</code></td>
+            <td class="actions">
+              <button type="button" class="button small" name="name" th:value="${c.name}"
+                      th:attr="hx-post=@{/config/draft/servicebus-form}">Edit</button>
+              <button type="button" class="button small danger" name="name" th:value="${c.name}"
+                      th:attr="hx-post=@{/config/draft/servicebus/remove}">Remove</button>
+            </td>
+          </tr>
+          <tr th:if="${servicebus.isEmpty() and draftErrors == null}"><td colspan="3" class="empty">No Service Bus connections.</td></tr>
+          </tbody>
+        </table>
+        <button type="button" class="button small" th:if="${draftErrors == null}"
+                th:attr="hx-post=@{/config/draft/servicebus-form}">Add Service Bus connection</button>
+      </section>
+      </div>
     </div>
 
     <div class="card" th:if="${form == 'route'}">
@@ -96,11 +119,19 @@
           <label>Type
             <select th:name="'route.' + ${role} + '.type'" data-endpoint-type>
               <option th:if="${role == 'dead-letter'}" value="" th:selected="${fields[role + '.type'] == null}">none</option>
-              <option th:each="t : ${ {'rabbitmq', 'ibmmq', 'smb'} }" th:value="${t}" th:text="${t}"
+              <option th:each="t : ${role == 'dead-letter' ? {'rabbitmq', 'ibmmq', 'smb'} : {'rabbitmq', 'ibmmq', 'smb', 'servicebus'}}"
+                      th:value="${t}" th:text="${t}"
                       th:selected="${fields[role + '.type'] == t}">rabbitmq</option>
             </select>
           </label>
-          <label data-types="rabbitmq ibmmq">Queue <input th:name="'route.' + ${role} + '.queue'" th:value="${fields[role + '.queue']}"></label>
+          <label data-types="servicebus">Connection
+            <select th:name="'route.' + ${role} + '.connection'">
+              <option value=""></option>
+              <option th:each="n : ${serviceBusNames}" th:value="${n}" th:text="${n}"
+                      th:selected="${fields[role + '.connection'] == n}">azure</option>
+            </select>
+          </label>
+          <label data-types="rabbitmq ibmmq servicebus">Queue <input th:name="'route.' + ${role} + '.queue'" th:value="${fields[role + '.queue']}"></label>
           <label data-types="rabbitmq" th:if="${role != 'source'}">Exchange <input th:name="'route.' + ${role} + '.exchange'" th:value="${fields[role + '.exchange']}"></label>
           <label data-types="rabbitmq" th:if="${role != 'source'}">Routing key <input th:name="'route.' + ${role} + '.routing-key'" th:value="${fields[role + '.routing-key']}"></label>
           <label data-types="ibmmq" th:if="${role != 'source'}">Message format
@@ -116,6 +147,10 @@
                       th:selected="${fields[role + '.connection'] == n}">nas</option>
             </select>
           </label>
+          <label data-types="servicebus">Topic (instead of a queue) <input th:name="'route.' + ${role} + '.topic'" th:value="${fields[role + '.topic']}"></label>
+          <label data-types="servicebus" th:if="${role == 'source'}">Subscription <input th:name="'route.' + ${role} + '.subscription'" th:value="${fields[role + '.subscription']}"></label>
+          <label data-types="servicebus" class="check"><input type="checkbox" th:name="'route.' + ${role} + '.sessions'" value="true"
+                 th:checked="${fields[role + '.sessions'] == 'true'}"> Sessions</label>
           <label data-types="smb">Directory <input th:name="'route.' + ${role} + '.directory'" th:value="${fields[role + '.directory']}"></label>
           <label data-types="smb" th:if="${role != 'source'}">File name (Camel Simple) <input th:name="'route.' + ${role} + '.file-name'" th:value="${fields[role + '.file-name']}"></label>
           <label data-types="rabbitmq ibmmq smb" th:if="${role == 'dead-letter'}">Delete after (empty = keep)
@@ -137,6 +172,25 @@
       </div>
       <div class="actions">
         <button type="button" class="button" th:attr="hx-post=@{/config/draft/route}">Save to draft</button>
+        <button type="button" class="button secondary" th:attr="hx-post=@{/config/draft/cancel}">Cancel</button>
+      </div>
+    </div>
+
+    <div class="card" th:if="${form == 'servicebus'}">
+      <h3 th:text="${formOriginal.isEmpty()} ? 'New Service Bus connection' : 'Service Bus connection ' + ${formOriginal}">Service Bus</h3>
+      <input type="hidden" name="originalId" th:value="${formOriginal}">
+      <div class="form-grid">
+        <label>Name <input name="servicebus.name" th:value="${fields['name']}" required></label>
+        <label>Namespace (Entra ID) <input name="servicebus.namespace" th:value="${fields['namespace']}"
+               placeholder="contoso.servicebus.windows.net"></label>
+        <label>or connection string reference (SAS) <input name="servicebus.connection-string"
+               th:value="${fields['connection-string']}" placeholder="${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}"></label>
+      </div>
+      <p class="hint">Fill in one of the two. With a namespace the bridge signs in with its workload or managed
+        identity, which needs the roles Azure Service Bus Data Sender and Data Receiver. A connection string goes into
+        the Kubernetes Secret; write only the variable here.</p>
+      <div class="actions">
+        <button type="button" class="button" th:attr="hx-post=@{/config/draft/servicebus}">Save to draft</button>
         <button type="button" class="button secondary" th:attr="hx-post=@{/config/draft/cancel}">Cancel</button>
       </div>
     </div>
@@ -238,6 +292,8 @@
       var type = set.querySelector('[data-endpoint-type]').value;
       set.querySelectorAll('[data-types]').forEach(function (field) {
         field.hidden = field.dataset.types.split(' ').indexOf(type) < 0;
+        // Hidden fields are not sent, e.g. the SMB connection of a Service Bus endpoint.
+        field.querySelectorAll('input, select').forEach(function (input) { input.disabled = field.hidden; });
       });
     });
   }

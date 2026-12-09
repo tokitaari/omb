@@ -23,7 +23,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads and writes the route configuration ({@code omb.routes} and {@code omb.smb}) as YAML or
+ * Reads and writes the route configuration ({@code omb.routes}, {@code omb.smb} and {@code omb.servicebus}) as YAML or
  * JSON. Reading binds with the same rules as the configuration files at start-up, and also
  * reports keys that do not exist, which Spring would silently ignore.
  */
@@ -69,7 +69,7 @@ public class ConfigCodec {
             return new Result(new OmbProperties(null, null), List.of());
         }
         Map<Object, Object> routesAndSmb = new LinkedHashMap<>();
-        for (String key : List.of("routes", "smb")) {
+        for (String key : List.of("routes", "smb", "servicebus")) {
             if (omb.containsKey(key)) {
                 routesAndSmb.put(key, omb.get(key));
             }
@@ -246,6 +246,16 @@ public class ConfigCodec {
             });
             omb.put("smb", smb);
         }
+        if (!config.servicebus().isEmpty()) {
+            Map<String, Object> servicebus = new LinkedHashMap<>();
+            config.servicebus().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+                Map<String, Object> node = new LinkedHashMap<>();
+                putIfSet(node, "connection-string", e.getValue().connectionString());
+                putIfSet(node, "namespace", e.getValue().namespace());
+                servicebus.put(e.getKey(), node);
+            });
+            omb.put("servicebus", servicebus);
+        }
         List<Object> routes = new ArrayList<>();
         for (BridgeRouteDefinition route : config.routes()) {
             Map<String, Object> node = new LinkedHashMap<>();
@@ -274,6 +284,8 @@ public class ConfigCodec {
         Map<String, Object> node = new LinkedHashMap<>();
         node.put("type", e.type().name().toLowerCase());
         putIfSet(node, "queue", e.queue());
+        putIfSet(node, "topic", e.topic());
+        putIfSet(node, "subscription", e.subscription());
         putIfSet(node, "exchange", e.exchange());
         putIfSet(node, "routing-key", e.routingKey());
         if (e.messageFormat() != null) {
@@ -290,6 +302,9 @@ public class ConfigCodec {
         }
         if (e.retention() != null) {
             node.put("retention", duration(e.retention()));
+        }
+        if (Boolean.TRUE.equals(e.sessions())) {
+            node.put("sessions", true);
         }
         return node;
     }

@@ -28,7 +28,7 @@ public record RouteChanges(List<String> added, List<String> changed, List<String
             BridgeRouteDefinition previous = old.get(id);
             if (previous == null) {
                 added.add(id);
-            } else if (!previous.equals(route) || !smbOf(previous, before).equals(smbOf(route, after))) {
+            } else if (!previous.equals(route) || !connectionsOf(previous, before).equals(connectionsOf(route, after))) {
                 changed.add(id);
             }
         });
@@ -65,12 +65,13 @@ public record RouteChanges(List<String> added, List<String> changed, List<String
         return routes;
     }
 
-    private static List<Object> smbOf(BridgeRouteDefinition route, OmbProperties config) {
+    private static List<Object> connectionsOf(BridgeRouteDefinition route, OmbProperties config) {
         return Stream.of(route.source(), route.target(), route.deadLetter())
                 .filter(Objects::nonNull)
-                .filter(endpoint -> endpoint.type() == EndpointType.SMB)
-                .map(EndpointDefinition::connection)
-                .map(name -> (Object) List.of(name, config.smb().get(name)))
+                .filter(endpoint -> endpoint.type() == EndpointType.SMB || endpoint.type() == EndpointType.SERVICEBUS)
+                .map(endpoint -> (Object) List.of(endpoint.type(), endpoint.connection(),
+                        endpoint.type() == EndpointType.SMB ? config.smb().get(endpoint.connection())
+                                : config.servicebus().get(endpoint.connection())))
                 .toList();
     }
 }

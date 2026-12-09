@@ -80,6 +80,33 @@ class ConfigCodecTest {
     }
 
     @Test
+    void readsAndWritesServiceBusConnectionsAndEndpoints() {
+        String yaml = """
+                omb:
+                  servicebus:
+                    azure: {connection-string: "${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}"}
+                    entra: {namespace: contoso.servicebus.windows.net}
+                  routes:
+                    - id: events
+                      source: {type: servicebus, connection: entra, topic: events, subscription: omb, sessions: true}
+                      target: {type: servicebus, connection: azure, queue: orders}
+                """;
+        OmbProperties config = codec.read(yaml, ConfigFormat.YAML).config();
+
+        assertThat(config.servicebus().get("entra").usesEntraId()).isTrue();
+        EndpointDefinition source = config.routes().get(0).source();
+        assertThat(source.type()).isEqualTo(EndpointType.SERVICEBUS);
+        assertThat(source.subscription()).isEqualTo("omb");
+        assertThat(source.sessions()).isTrue();
+        String written = codec.write(config, ConfigFormat.YAML);
+        assertThat(written).contains("connection-string: ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}",
+                "namespace: contoso.servicebus.windows.net", "topic: events", "subscription: omb", "sessions: true");
+        assertThat(written).doesNotContain("sessions: false");
+        assertThat(codec.read(written, ConfigFormat.YAML).config()).isEqualTo(config);
+        assertThat(codec.read(codec.write(config, ConfigFormat.JSON), ConfigFormat.JSON).config()).isEqualTo(config);
+    }
+
+    @Test
     void reportsUnknownKeysWithTheirPath() {
         String typo = YAML.replace("target: {type: rabbitmq", "taget: {type: rabbitmq");
 

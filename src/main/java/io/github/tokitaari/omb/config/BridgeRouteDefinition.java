@@ -39,15 +39,27 @@ public record BridgeRouteDefinition(
         if (source.type() == EndpointType.RABBITMQ && EndpointDefinition.isBlank(source.queue())) {
             throw new IllegalArgumentException("route '" + id + "': rabbitmq source requires a queue");
         }
+        if (source.type() == EndpointType.SERVICEBUS && !EndpointDefinition.isBlank(source.topic())
+                && EndpointDefinition.isBlank(source.subscription())) {
+            throw new IllegalArgumentException("route '" + id + "': servicebus topic source requires a subscription");
+        }
         for (EndpointDefinition writer : new EndpointDefinition[] {target, deadLetter}) {
             if (writer != null && writer.stableFor() != null) {
                 throw new IllegalArgumentException("route '" + id + "': stable-for applies only to the source");
+            }
+            if (writer != null && !EndpointDefinition.isBlank(writer.subscription())) {
+                throw new IllegalArgumentException("route '" + id + "': subscription applies only to the source");
             }
         }
         for (EndpointDefinition endpoint : new EndpointDefinition[] {source, target}) {
             if (endpoint.retention() != null) {
                 throw new IllegalArgumentException("route '" + id + "': retention applies only to the dead-letter endpoint");
             }
+        }
+        if (deadLetter != null && deadLetter.type() == EndpointType.SERVICEBUS) {
+            // Viewing, resending and deleting Service Bus dead letters is not available yet.
+            throw new IllegalArgumentException("route '" + id
+                    + "': servicebus is not yet supported as dead-letter endpoint; use ibmmq, rabbitmq or smb");
         }
         redelivery = redelivery == null ? RedeliveryPolicy.DEFAULT : redelivery;
         if (!redelivery.retriesForever() && deadLetter == null) {
