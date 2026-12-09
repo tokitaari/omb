@@ -26,7 +26,7 @@ docker compose ps   # wait until all services are "healthy"
 | IBM MQ listener | `localhost(1414)`, QM `QM1`, channel `DEV.APP.SVRCONN` | `app` / `omb-secret` |
 | IBM MQ web console | https://localhost:9443/ibmmq/console | `admin` / `omb-admin` |
 | SMB share | `//localhost:1445/Shared` | `omb` / `omb-secret` |
-| Azure Service Bus emulator (profile `servicebus`) | `localhost:5673`, queues `omb.in`, `omb.out`, `omb.sessions` (sessions), topic `omb.events` with subscription `omb` | connection string below |
+| Azure Service Bus emulator (profile `servicebus`) | `localhost:5673`, queues `omb.in`, `omb.out`, `omb.sessions` (sessions), `omb.dlq`, `omb.dlq.events`, topic `omb.events` with subscription `omb` | connection string below |
 
 These credentials are for local development only.
 
@@ -75,7 +75,7 @@ Service Bus send acknowledgement) or it was moved to the dead-letter endpoint. R
 A message is moved to the `dead-letter` endpoint, unchanged as it arrived, once the last retry
 failed; the route then continues with the next message. Nothing processes dead letters
 automatically. Each dead letter carries these headers (RabbitMQ message headers, IBM MQ message
-properties):
+properties, Service Bus application properties):
 
 | Header | Content |
 |---|---|
@@ -90,7 +90,17 @@ says, because IBM MQ drops message properties from plain MQSTR messages. An SMB 
 directory cannot carry headers; the details are then only in the log.
 
 Each dead letter also carries `ombDeadLetterId` (unique id) and, for messages that came from an SMB
-share, `ombDeadLetterFileName`.
+share, `ombDeadLetterFileName`, for messages from a Service Bus session `ombDeadLetterSessionId`
+(a resent message returns to that session).
+
+A Service Bus dead-letter endpoint is a queue without sessions, e.g.
+`dead-letter: {type: servicebus, connection: azure, queue: orders.dlq}`; the message is sent with
+`ombDeadLetterId` as `MessageId`. To take one dead letter out of the queue, the bridge receives the
+queue in order up to it and *defers* the messages it passes: they stay in the queue, are still
+listed in order and are later taken by their sequence number. So every message is received at most
+once for this, and resending or deleting never uses up the queue's max delivery count. Dead letters
+of a route whose source is a Service Bus *topic* cannot be resent (the message would reach every
+subscription), only deleted.
 
 Dead letters can be listed, sent back to the route's source ("resend") or deleted in the web UI.
 A resent message is written to the end of the source queue or into the source directory under its
@@ -172,8 +182,8 @@ omb:
   topic, Service Bus drops a message the bridge sends a second time, e.g. after a crash. With
   `sessions: true` a message keeps its Service Bus session id, otherwise the route id is the session.
 - Text bodies are sent as `text/plain`, others as `application/octet-stream`.
-- Queues, topics and subscriptions are not created by the bridge. Service Bus is not yet available
-  as dead-letter endpoint.
+- Queues, topics and subscriptions are not created by the bridge. As dead-letter endpoint, see
+  [Dead letters](#dead-letters).
 
 Duplicates are filtered by source message id (IBM MQ `MsgId`, RabbitMQ `message_id`, Service Bus `MessageId`, for files
 name + modification time + size). Processed

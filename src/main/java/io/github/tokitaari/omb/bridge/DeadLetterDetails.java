@@ -31,6 +31,8 @@ public final class DeadLetterDetails {
     public static final String ID = PREFIX + "Id";
     /** Name of the source file, when the message came from an SMB share. */
     public static final String FILE_NAME = PREFIX + "FileName";
+    /** Service Bus session of the message at its source, so a resent message returns to its session. */
+    public static final String SESSION_ID = PREFIX + "SessionId";
 
     /** Prometheus: {@code omb_dead_letters_total{route="..."}}. */
     public static final String METRIC = "omb.dead.letters";
@@ -64,6 +66,10 @@ public final class DeadLetterDetails {
         String fileName = message.getHeader(Exchange.FILE_NAME, String.class);
         if (fileName != null) {
             message.setHeader(FILE_NAME, fileName);
+        }
+        String sessionId = message.getHeader(ServiceBusSender.SESSION_ID_HEADER, String.class);
+        if (sessionId != null) {
+            message.setHeader(SESSION_ID, sessionId);
         }
         message.setHeader(ROUTE, routeId);
         message.setHeader(SOURCE, source);
