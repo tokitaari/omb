@@ -71,6 +71,12 @@ public class ConfigApiController {
         return config.validate(body, format(format, contentType));
     }
 
+    @PostMapping("/test")
+    public List<ConnectionTester.Check> test(@RequestBody String body, @RequestParam(required = false) String format,
+            @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType) {
+        return config.testConnections(body, format(format, contentType));
+    }
+
     @PutMapping
     public ConfigService.Applied apply(@RequestBody String body, @RequestParam(required = false) String format,
             @RequestParam(required = false) String comment,

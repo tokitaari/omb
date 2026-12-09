@@ -48,7 +48,8 @@ public class SecurityConfiguration {
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
                                 "/actuator/prometheus").permitAll()
                         .requestMatchers("/login", "/error", "/css/**", "/webjars/**").permitAll()
-                        .requestMatchers("/actuator/**", "/audit", "/api/config", "/api/config/**")
+                        .requestMatchers("/actuator/**", "/audit", "/api/config", "/api/config/**",
+                                "/config", "/config/**")
                         .hasRole(Role.ADMIN.name())
                         .requestMatchers("/routes/*/dead-letters", "/routes/*/dead-letters/**")
                         .hasRole(Role.OPERATOR.name())

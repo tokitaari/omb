@@ -12,6 +12,7 @@
   <a class="brand" th:href="@{/}">Open Message Bridge</a>
   <nav>
     <a th:href="@{/}">Overview</a>
+    <a sec:authorize="hasRole('ADMIN')" th:href="@{/config}">Configuration</a>
     <a sec:authorize="hasRole('ADMIN')" th:href="@{/audit}">Audit log</a>
   </nav>
   <div class="user">

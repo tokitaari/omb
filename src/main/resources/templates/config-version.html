@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Configuration version')}"></head>
+<body>
+<header th:replace="~{layout :: nav}"></header>
+<main>
+  <p><a th:href="@{/config}">← Configuration</a></p>
+  <div class="dl-head">
+    <h2 th:text="'Version ' + ${version.info.version}">Version 1</h2>
+    <span class="status up" th:if="${version.info.active}">active</span>
+    <form class="actions" th:if="${editable and !version.info.active}"
+          th:action="@{/config/versions/{n}/restore(n=${version.info.version})}" method="post"
+          th:data-confirm="'Apply version ' + ${version.info.version} + ' again as a new version? Changed routes are restarted.'"
+          onsubmit="return confirm(this.dataset.confirm)">
+      <button class="button">Restore</button>
+    </form>
+  </div>
+  <p class="hint">
+    <span th:text="${#temporals.format(version.info.createdAt, 'yyyy-MM-dd HH:mm:ss', 'UTC')} + ' UTC'">time</span>
+    by <span th:text="${version.info.createdBy}">user</span><span th:if="${version.info.comment}">:
+    <em th:text="${version.info.comment}">comment</em></span>
+  </p>
+  <h3>Changes to the previous version</h3>
+  <pre class="diff" th:unless="${diff.isEmpty()}"><span th:each="l : ${diff}" th:class="${l.css}" th:text="${l.text}">line</span></pre>
+  <p class="empty" th:if="${diff.isEmpty()}">First version.</p>
+  <h3>Content</h3>
+  <pre th:text="${version.content}">content</pre>
+</main>
+</body>
+</html>

@@ -278,6 +278,27 @@ No mocks are used: every test talks to a real broker or share.
 - Class: `configstore.ConfigSeedIT`, `omb.config.source=database`, seed `src/test/resources/config/unsafe-seed.yml` (plain-text SMB password), table `OMB_CONFIG_VERSION` dropped before the start.
 - Expected: the start fails with a message naming the seed file and `omb.smb.nas.password`; no version is stored, so the next start is not blocked by a stored version it cannot run.
 
+### T-63 Form editing of the draft (unit test)
+- Class: `configstore.DraftEditorTest` (8 tests)
+- Expected: a new route is appended and empty fields are left out; a changed route keeps its position, also when renamed; missing settings, duplicate ids and unknown fields give errors and leave the draft unchanged; a draft with errors must be fixed first; routes can be removed; the form fields of a route reproduce it exactly; SMB connections can be added, edited and removed, but not while a route uses them; the draft keeps its format (YAML or JSON); fields that do not belong to the endpoint type (the form sends all of them) are left out.
+
+### T-64 Connection test
+- Class: `configstore.ConnectionTesterIT`
+- Expected: one result per endpoint in route order; an existing RabbitMQ queue, an existing exchange and an IBM MQ source queue are OK; a missing RabbitMQ queue (named in the detail), a missing IBM MQ target queue (`2085`), a missing exchange and SMB with a wrong password fail; a missing SMB target directory is OK with the note that it is created on first use.
+
+### T-65 to T-70 Configuration editor in the web UI
+- Class: `configstore.ConfigEditorIT` (6 ordered tests), database mode, seed `src/test/resources/config/editor-seed.yml`.
+- T-65: admins see the editor with mode, active version, draft, route table, *Apply* and export links, and *Configuration* in the navigation; operators get 403 and no link.
+- T-66: the route form is prefilled from the draft; saving adds a route to the draft; a route without source queue shows errors and changes nothing; removing a route changes the draft; nothing is stored or started.
+- T-67: validation shows the error path for a typo, or the changes and a coloured diff; the draft can be switched to JSON.
+- T-68: the connection test reports the missing target queue as not found.
+- T-69: *Apply* with a comment redirects with "Version 2 is active: added: ed-two"; the new route delivers; a draft with errors is shown again with the errors and no version is stored.
+- T-70: the version list shows the comment; version 2 shows its diff and no *Restore* (it is active); version 1 can be restored, giving version 3 without route `ed-two`.
+
+### T-71 Configuration editor in file mode
+- Class: `configstore.ConfigFileModeIT`, test `theEditorValidatesButCannotApply`
+- Expected: the page says *Files · read-only*, shows the draft with masked password and *Validate*, but no *Apply*; posting to `/config/apply` shows the error naming `omb.config.source=file`.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -381,6 +402,25 @@ Local docker-compose stack, bridge jar with `omb.config.source=database`, seed `
 
 Screenshots: `omb/config-store/01` to `04` in the project files.
 
+## Manual live checks (configuration editor)
+
+Same set-up as the previous section, driven with Playwright in Chrome as `ada`.
+
+| Check | Result |
+|---|---|
+| Editor shows mode, version, routes, SMB connections, draft, export links and versions | OK |
+| *Add route*: choosing type `ibmmq` hides the SMB and exchange fields; route `invoices` saved to the draft | OK |
+| First version sent every field of the form, so a RabbitMQ target got `message-format: mqstr` and was refused, and hidden fields stayed visible (CSS `display:block` beat `hidden`); fixed, covered by T-63 | fixed |
+| *Edit* on `orders`, new target queue saved; *Validate* shows `added: invoices`, `changed: orders` and the coloured diff | OK |
+| *Test connections*: all six endpoints OK, SMB share reachable | OK |
+| *Apply* with comment: "Version 2 is active: added: invoices, changed: orders"; log shows only these routes rebuilt | OK |
+| Format switch to JSON converts the draft | OK |
+| SMB connection with a plain password: saved to the draft, *Validate* refuses it with the reference to write | OK |
+| *Restore* on version 1: "Version 3 is active: changed: orders, removed: invoices" | OK |
+| *Import file* with a JSON export: format switches to JSON, *Validate* shows `changed: orders` | OK |
+
+Screenshots: `omb/config-editor/01` to `08` in the project files.
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -399,3 +439,4 @@ Screenshots: `omb/config-store/01` to `04` in the project files.
 | 2026-12-09 | web UI branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 13 run, all passed (the 4 new web UI tests failed before the chart changes) |
 | 2026-12-09 | config-store branch | `mvn verify` | 56 unit + 46 integration run, 0 failures, 0 errors, 0 skipped (`ConfigReloadIT`, `ConfigFileModeIT`, `ConfigSeedIT` and the audit assertion of T-59 failed before their implementation) |
 | 2026-12-09 | config-store branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 16 run, all passed (the 3 new T-61 tests failed before the chart changes) |
+| 2026-12-09 | config-editor branch | `mvn verify` | 64 unit + 54 integration run, 0 failures, 0 errors, 0 skipped (`DraftEditorTest` did not compile and the new integration tests failed before their implementation; the type-filter test of T-63 failed before the fix) |

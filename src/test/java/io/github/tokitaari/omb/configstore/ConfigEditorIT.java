@@ -1,0 +1,210 @@
+package io.github.tokitaari.omb.configstore;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import io.github.tokitaari.omb.support.BrokerClient;
+import io.github.tokitaari.omb.support.TestInfrastructure;
+import org.apache.camel.CamelContext;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+/**
+ * The configuration editor in the web UI (database mode): forms change the draft, validation
+ * shows errors and the diff, the connection test finds missing queues, applying stores a version,
+ * and versions can be viewed and restored. See docs/testing/test-catalog.md (T-65 to T-70).
+ */
+@SpringBootTest(properties = {
+        "omb.config.source=database",
+        "omb.config.seed-file=classpath:config/editor-seed.yml"
+})
+@AutoConfigureMockMvc
+@DirtiesContext
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class ConfigEditorIT {
+
+    private static final String SEED = """
+            omb:
+              routes:
+                - id: ed-one
+                  source:
+                    type: rabbitmq
+                    queue: omb.ed.in
+                  target:
+                    type: rabbitmq
+                    queue: omb.ed.out
+            """;
+
+    private static BrokerClient brokers;
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    CamelContext camel;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @DynamicPropertySource
+    static void infrastructure(DynamicPropertyRegistry registry) {
+        TestInfrastructure.register(registry);
+    }
+
+    @BeforeAll
+    static void prepare() throws Exception {
+        brokers = new BrokerClient();
+        for (String queue : new String[] {"omb.ed.in", "omb.ed.out", "omb.ed.two.in", "omb.ed.two.out"}) {
+            brokers.declareRabbitQueue(queue);
+        }
+        try (var db = java.sql.DriverManager.getConnection(TestInfrastructure.POSTGRES.getJdbcUrl(),
+                TestInfrastructure.POSTGRES.getUsername(), TestInfrastructure.POSTGRES.getPassword());
+                var sql = db.createStatement()) {
+            sql.execute("DROP TABLE IF EXISTS OMB_CONFIG_VERSION");
+        }
+    }
+
+    @AfterAll
+    static void cleanUp() {
+        for (String queue : new String[] {"omb.ed.in", "omb.ed.out", "omb.ed.two.in", "omb.ed.two.out"}) {
+            brokers.deleteRabbitQueue(queue);
+        }
+        brokers.close();
+    }
+
+    private static RequestPostProcessor admin() {
+        return user("ada").roles("ADMIN");
+    }
+
+    private String html(MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request.with(admin()).with(csrf())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private static MockHttpServletRequestBuilder draft(String path, String draft) {
+        return post(path).header("HX-Request", "true").param("draft", draft).param("format", "yaml");
+    }
+
+    private static MockHttpServletRequestBuilder secondRoute(MockHttpServletRequestBuilder request) {
+        return request.param("originalId", "")
+                .param("route.id", "ed-two")
+                .param("route.source.type", "rabbitmq").param("route.source.queue", "omb.ed.two.in")
+                .param("route.target.type", "rabbitmq").param("route.target.queue", "omb.ed.two.out")
+                .param("route.dead-letter.type", "")
+                .param("route.filter", "");
+    }
+
+    @Test
+    @Order(1)
+    void adminsSeeTheEditorWithTheActiveVersion() throws Exception {
+        String page = html(get("/config"));
+        assertThat(page).contains("Database", "version 1", "id: ed-one", "Apply", "ed-one",
+                "/api/config?format=json");
+        assertThat(html(get("/"))).contains("href=\"/config\"");
+
+        mvc.perform(get("/config").with(user("olga").roles("OPERATOR"))).andExpect(status().isForbidden());
+        assertThat(mvc.perform(get("/").with(user("olga").roles("OPERATOR"))).andReturn().getResponse()
+                .getContentAsString()).doesNotContain("href=\"/config\"");
+    }
+
+    @Test
+    @Order(2)
+    void theRouteFormChangesTheDraftOnly() throws Exception {
+        String form = html(draft("/config/draft/route-form", SEED).param("id", "ed-one"));
+        assertThat(form).contains("name=\"route.source.queue\"", "value=\"omb.ed.in\"");
+
+        String added = html(secondRoute(draft("/config/draft/route", SEED)));
+        assertThat(added).contains("id: ed-two", "queue: omb.ed.two.in");
+
+        String invalid = html(draft("/config/draft/route", SEED).param("originalId", "")
+                .param("route.id", "ed-bad").param("route.source.type", "rabbitmq")
+                .param("route.target.type", "rabbitmq").param("route.target.queue", "x"));
+        assertThat(invalid).contains("class=\"errors\"").doesNotContain("id: ed-bad");
+
+        String removed = html(draft("/config/draft/route/remove", SEED).param("id", "ed-one"));
+        assertThat(removed).contains("routes: []");
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM OMB_CONFIG_VERSION", Integer.class)).isEqualTo(1);
+        assertThat(camel.getRoute("ed-two")).isNull();
+    }
+
+    @Test
+    @Order(3)
+    void validationShowsErrorsOrTheDiff() throws Exception {
+        String typo = html(draft("/config/validate", SEED.replace("target:", "taget:")));
+        assertThat(typo).contains("omb.routes[0].taget");
+
+        String changed = html(draft("/config/validate", SEED.replace("omb.ed.out", "omb.ed.two.out")));
+        assertThat(changed).contains("changed: ed-one", "class=\"del\"", "class=\"add\"", "queue: omb.ed.two.out");
+
+        String json = html(post("/config/draft/format").header("HX-Request", "true").param("draft", SEED)
+                .param("format", "yaml").param("to", "json"));
+        assertThat(json).contains("&quot;routes&quot;");
+    }
+
+    @Test
+    @Order(4)
+    void theConnectionTestFindsMissingQueues() throws Exception {
+        String result = html(draft("/config/test", SEED.replace("omb.ed.out", "omb.ed.missing")));
+        assertThat(result).contains("omb.ed.in", "omb.ed.missing", "not found");
+    }
+
+    @Test
+    @Order(5)
+    void applyingStoresAVersionAndStartsTheRoute() throws Exception {
+        String withTwo = SEED + """
+                    - id: ed-two
+                      source: {type: rabbitmq, queue: omb.ed.two.in}
+                      target: {type: rabbitmq, queue: omb.ed.two.out}
+                """;
+        mvc.perform(post("/config/apply").with(admin()).with(csrf()).param("draft", withTwo)
+                        .param("format", "yaml").param("comment", "second route"))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/config"))
+                .andExpect(flash().attribute("message", "Version 2 is active: added: ed-two"));
+        assertThat(camel.getRoute("ed-two")).isNotNull();
+        brokers.publishToRabbit("omb.ed.two.in", "via editor");
+        assertThat(brokers.receiveFromRabbit("omb.ed.two.out", 1, 10_000)).containsExactly("via editor");
+
+        String refused = html(post("/config/apply").param("draft", withTwo.replace("target:", "taget:"))
+                .param("format", "yaml").param("comment", ""));
+        assertThat(refused).contains("omb.routes[0].taget", "taget:");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM OMB_CONFIG_VERSION", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    @Order(6)
+    void versionsCanBeViewedAndRestored() throws Exception {
+        String page = html(get("/config"));
+        assertThat(page).contains("second route", "/config/versions/2");
+
+        String version = html(get("/config/versions/2"));
+        // The active version cannot be restored; earlier ones can.
+        assertThat(version).contains("Version 2", "second route", "+    - id: ed-two").doesNotContain(">Restore<");
+        assertThat(html(get("/config/versions/1"))).contains("Version 1", "First version.", ">Restore<");
+
+        mvc.perform(post("/config/versions/1/restore").with(admin()).with(csrf()))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/config"))
+                .andExpect(flash().attribute("message", "Version 3 is active: removed: ed-two"));
+        assertThat(camel.getRoute("ed-two")).isNull();
+    }
+}

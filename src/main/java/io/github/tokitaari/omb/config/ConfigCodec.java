@@ -77,6 +77,14 @@ public class ConfigCodec {
         return bind(routesAndSmb);
     }
 
+    /**
+     * Reads the content of the {@code omb} key given as a tree of maps and lists, such as
+     * {@link #tree(OmbProperties)} returns.
+     */
+    public Result readTree(Object omb) {
+        return bind(omb);
+    }
+
     private Result bind(Object omb) {
         if (omb != null && !(omb instanceof Map<?, ?>)) {
             return error("omb must be a map with 'routes' and 'smb'");
@@ -211,6 +219,11 @@ public class ConfigCodec {
     }
 
     // ---- writing ------------------------------------------------------------------------
+
+    /** The configuration as a mutable tree of maps and lists, as written (without the root key {@code omb}). */
+    public Map<String, Object> tree(OmbProperties config) {
+        return toTree(config);
+    }
 
     private static Map<String, Object> toTree(OmbProperties config) {
         Map<String, Object> omb = new LinkedHashMap<>();

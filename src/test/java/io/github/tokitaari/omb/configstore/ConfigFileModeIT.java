@@ -21,7 +21,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * File mode (default): the configuration comes from files (Git, Helm) and can be exported and
- * validated, but not changed at runtime. See docs/testing/test-catalog.md (T-60).
+ * validated, but not changed at runtime. See docs/testing/test-catalog.md (T-60, T-71).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=file-route",
@@ -62,5 +62,18 @@ class ConfigFileModeIT {
                         .contentType("application/yaml").content("omb: {routes: []}"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(JsonPath.<Boolean>read(valid, "$.valid")).isTrue();
+    }
+
+    @Test
+    void theEditorValidatesButCannotApply() throws Exception {
+        String page = mvc.perform(get("/config").with(user("ada").roles("ADMIN")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(page).contains("Files · read-only", "id: file-route", "Validate")
+                .doesNotContain(">Apply<").doesNotContain(TestInfrastructure.SMB_PASSWORD);
+
+        String refused = mvc.perform(post("/config/apply").with(user("ada").roles("ADMIN")).with(csrf())
+                        .param("draft", "omb: {routes: []}").param("format", "yaml"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(refused).contains("omb.config.source=file");
     }
 }

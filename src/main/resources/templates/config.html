@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Configuration')}"></head>
+<body>
+<header th:replace="~{layout :: nav}"></header>
+<main>
+  <div th:replace="~{layout :: flash}"></div>
+  <div class="dl-head">
+    <h2>Configuration</h2>
+    <span class="status up" th:if="${editable}" th:text="'Database · version ' + ${activeVersion} + ' active'">Database</span>
+    <span class="status" th:unless="${editable}">Files · read-only</span>
+    <div class="actions">
+      <a class="button secondary" th:href="@{/api/config(format='yaml')}" download="omb-config.yaml">Export YAML</a>
+      <a class="button secondary" th:href="@{/api/config(format='json')}" download="omb-config.json">Export JSON</a>
+      <a class="button secondary" th:href="@{/api/config/schema}" download="omb-config.schema.json">JSON schema</a>
+    </div>
+  </div>
+  <p class="hint" th:if="${editable}">Change the draft with the forms or directly as text, validate it, then apply it.
+    Only routes that change are restarted; if one cannot start, the previous configuration stays active.
+    Passwords are written as references to the Kubernetes Secret, e.g. <code>${OMB_SMB_NAS_PASSWORD}</code>.</p>
+  <p class="hint" th:unless="${editable}">The configuration comes from files (<code>omb.config.source=file</code>),
+    e.g. the Helm value <code>config</code> in Git. You can prepare and validate a change here, then export it and
+    roll it out through Git; applying it here needs <code>omb.config.source=database</code>.</p>
+
+  <form id="workspace" th:fragment="workspace" th:action="@{/config/apply}" method="post"
+        hx-target="#workspace" hx-swap="outerHTML">
+    <input type="hidden" name="format" th:value="${format}">
+    <ul class="errors" th:if="${formErrors}"><li th:each="e : ${formErrors}" th:text="${e}">error</li></ul>
+    <p class="flash ok" th:if="${formMessage}" th:text="${formMessage}">changed</p>
+
+    <div class="cfg-tables">
+      <section>
+        <h3>Routes</h3>
+        <ul class="errors" th:if="${draftErrors}">
+          <li>The text below has errors, so the forms are not available:</li>
+          <li th:each="e : ${draftErrors}" th:text="${e}">error</li>
+        </ul>
+        <table>
+          <thead><tr><th>Route</th><th>Source</th><th>Target</th><th>Dead letter</th><th></th></tr></thead>
+          <tbody>
+          <tr th:each="r : ${routes}">
+            <td th:text="${r.id}">route</td>
+            <td><code th:text="${r.source}">source</code></td>
+            <td><code th:text="${r.target}">target</code></td>
+            <td><code th:text="${r.deadLetter} ?: '–'">dlq</code></td>
+            <td class="actions">
+              <button type="button" class="button small" name="id" th:value="${r.id}"
+                      th:attr="hx-post=@{/config/draft/route-form}">Edit</button>
+              <button type="button" class="button small danger" name="id" th:value="${r.id}"
+                      th:attr="hx-post=@{/config/draft/route/remove}">Remove</button>
+            </td>
+          </tr>
+          <tr th:if="${routes.isEmpty() and draftErrors == null}"><td colspan="5" class="empty">No routes.</td></tr>
+          </tbody>
+        </table>
+        <button type="button" class="button small" th:if="${draftErrors == null}"
+                th:attr="hx-post=@{/config/draft/route-form}">Add route</button>
+      </section>
+      <section>
+        <h3>SMB connections</h3>
+        <table>
+          <thead><tr><th>Name</th><th>Address</th><th>User</th><th></th></tr></thead>
+          <tbody>
+          <tr th:each="c : ${smb}">
+            <td th:text="${c.name}">nas</td>
+            <td><code th:text="${c.host} + ':' + ${c.port} + '/' + ${c.share}">host</code></td>
+            <td th:text="${c.username}">user</td>
+            <td class="actions">
+              <button type="button" class="button small" name="name" th:value="${c.name}"
+                      th:attr="hx-post=@{/config/draft/smb-form}">Edit</button>
+              <button type="button" class="button small danger" name="name" th:value="${c.name}"
+                      th:attr="hx-post=@{/config/draft/smb/remove}">Remove</button>
+            </td>
+          </tr>
+          <tr th:if="${smb.isEmpty() and draftErrors == null}"><td colspan="4" class="empty">No SMB connections.</td></tr>
+          </tbody>
+        </table>
+        <button type="button" class="button small" th:if="${draftErrors == null}"
+                th:attr="hx-post=@{/config/draft/smb-form}">Add SMB connection</button>
+      </section>
+    </div>
+
+    <div class="card" th:if="${form == 'route'}">
+      <h3 th:text="${formOriginal.isEmpty()} ? 'New route' : 'Route ' + ${formOriginal}">Route</h3>
+      <input type="hidden" name="originalId" th:value="${formOriginal}">
+      <div class="form-grid">
+        <label>Id <input name="route.id" th:value="${fields['id']}" required></label>
+        <label>Filter (Camel Simple) <input name="route.filter" th:value="${fields['filter']}"
+               placeholder="${header.type} == 'order'"></label>
+        <label>Transform (Camel Simple) <input name="route.transform" th:value="${fields['transform']}"
+               placeholder="${body}"></label>
+      </div>
+      <div class="endpoints">
+        <fieldset th:each="role : ${ {'source', 'target', 'dead-letter'} }" class="endpoint">
+          <legend th:text="${role == 'dead-letter'} ? 'Dead letter' : ${#strings.capitalize(role)}">Source</legend>
+          <label>Type
+            <select th:name="'route.' + ${role} + '.type'" data-endpoint-type>
+              <option th:if="${role == 'dead-letter'}" value="" th:selected="${fields[role + '.type'] == null}">none</option>
+              <option th:each="t : ${ {'rabbitmq', 'ibmmq', 'smb'} }" th:value="${t}" th:text="${t}"
+                      th:selected="${fields[role + '.type'] == t}">rabbitmq</option>
+            </select>
+          </label>
+          <label data-types="rabbitmq ibmmq">Queue <input th:name="'route.' + ${role} + '.queue'" th:value="${fields[role + '.queue']}"></label>
+          <label data-types="rabbitmq" th:if="${role != 'source'}">Exchange <input th:name="'route.' + ${role} + '.exchange'" th:value="${fields[role + '.exchange']}"></label>
+          <label data-types="rabbitmq" th:if="${role != 'source'}">Routing key <input th:name="'route.' + ${role} + '.routing-key'" th:value="${fields[role + '.routing-key']}"></label>
+          <label data-types="ibmmq" th:if="${role != 'source'}">Message format
+            <select th:name="'route.' + ${role} + '.message-format'">
+              <option th:each="m : ${ {'mqstr', 'jms'} }" th:value="${m}" th:text="${m}"
+                      th:selected="${fields[role + '.message-format'] == m}">mqstr</option>
+            </select>
+          </label>
+          <label data-types="smb">Connection
+            <select th:name="'route.' + ${role} + '.connection'">
+              <option value=""></option>
+              <option th:each="n : ${smbNames}" th:value="${n}" th:text="${n}"
+                      th:selected="${fields[role + '.connection'] == n}">nas</option>
+            </select>
+          </label>
+          <label data-types="smb">Directory <input th:name="'route.' + ${role} + '.directory'" th:value="${fields[role + '.directory']}"></label>
+          <label data-types="smb" th:if="${role != 'source'}">File name (Camel Simple) <input th:name="'route.' + ${role} + '.file-name'" th:value="${fields[role + '.file-name']}"></label>
+          <label data-types="smb" th:if="${role == 'source'}">After reading
+            <select th:name="'route.' + ${role} + '.after-read'">
+              <option th:each="a : ${ {'move', 'delete'} }" th:value="${a}" th:text="${a}"
+                      th:selected="${fields[role + '.after-read'] == a}">move</option>
+            </select>
+          </label>
+        </fieldset>
+      </div>
+      <div class="form-grid">
+        <label>Retries (-1 = forever) <input name="route.redelivery.max-redeliveries" th:value="${fields['redelivery.max-redeliveries']}" placeholder="-1"></label>
+        <label>First retry after <input name="route.redelivery.initial-delay" th:value="${fields['redelivery.initial-delay']}" placeholder="1s"></label>
+        <label>Longest retry interval <input name="route.redelivery.max-delay" th:value="${fields['redelivery.max-delay']}" placeholder="1m"></label>
+      </div>
+      <div class="actions">
+        <button type="button" class="button" th:attr="hx-post=@{/config/draft/route}">Save to draft</button>
+        <button type="button" class="button secondary" th:attr="hx-post=@{/config/draft/cancel}">Cancel</button>
+      </div>
+    </div>
+
+    <div class="card" th:if="${form == 'smb'}">
+      <h3 th:text="${formOriginal.isEmpty()} ? 'New SMB connection' : 'SMB connection ' + ${formOriginal}">SMB</h3>
+      <input type="hidden" name="originalId" th:value="${formOriginal}">
+      <div class="form-grid">
+        <label>Name <input name="smb.name" th:value="${fields['name']}" required></label>
+        <label>Host <input name="smb.host" th:value="${fields['host']}"></label>
+        <label>Port <input name="smb.port" th:value="${fields['port']}" placeholder="445"></label>
+        <label>Share <input name="smb.share" th:value="${fields['share']}"></label>
+        <label>User <input name="smb.username" th:value="${fields['username']}"></label>
+        <label>Password reference <input name="smb.password" th:value="${fields['password']}"
+               placeholder="${OMB_SMB_NAS_PASSWORD}"></label>
+        <label>Domain <input name="smb.domain" th:value="${fields['domain']}"></label>
+      </div>
+      <p class="hint">Put the password into the Kubernetes Secret and write only the variable here.</p>
+      <div class="actions">
+        <button type="button" class="button" th:attr="hx-post=@{/config/draft/smb}">Save to draft</button>
+        <button type="button" class="button secondary" th:attr="hx-post=@{/config/draft/cancel}">Cancel</button>
+      </div>
+    </div>
+
+    <h3>Draft</h3>
+    <div class="actions editor-bar">
+      <label>Format
+        <select name="to" th:attr="hx-post=@{/config/draft/format}" hx-trigger="change">
+          <option value="yaml" th:selected="${format == 'yaml'}">YAML</option>
+          <option value="json" th:selected="${format == 'json'}">JSON</option>
+        </select>
+      </label>
+      <label class="button secondary">Import file
+        <input type="file" accept=".yml,.yaml,.json" hidden onchange="ombImport(this)">
+      </label>
+      <button type="button" class="button" th:attr="hx-post=@{/config/validate}" hx-target="#result"
+              hx-swap="innerHTML">Validate</button>
+      <button type="button" class="button" th:attr="hx-post=@{/config/test}" hx-target="#result"
+              hx-swap="innerHTML">Test connections</button>
+    </div>
+    <textarea name="draft" class="draft" rows="24" spellcheck="false" th:text="${draft}"></textarea>
+
+    <div class="actions apply-bar" th:if="${editable}">
+      <input name="comment" class="comment" placeholder="Comment for the version (what and why)" th:value="${comment}">
+      <button class="button" onclick="return confirm('Apply the draft? Changed routes are restarted.')">Apply</button>
+    </div>
+
+    <div id="result">
+      <div th:if="${validation != null or error != null}" th:insert="~{config :: result}"></div>
+    </div>
+  </form>
+
+  <h3>Versions</h3>
+  <table th:if="${editable}">
+    <thead><tr><th>Version</th><th>Time (UTC)</th><th>User</th><th>Comment</th><th></th></tr></thead>
+    <tbody>
+    <tr th:each="v : ${versions}">
+      <td><a th:href="@{/config/versions/{n}(n=${v.version})}" th:text="${v.version}">1</a>
+        <span class="status up" th:if="${v.active}">active</span></td>
+      <td th:text="${#temporals.format(v.createdAt, 'yyyy-MM-dd HH:mm:ss', 'UTC')}">time</td>
+      <td th:text="${v.createdBy}">user</td>
+      <td th:text="${v.comment}">comment</td>
+      <td><a th:href="@{/config/versions/{n}(n=${v.version})}">show</a></td>
+    </tr>
+    </tbody>
+  </table>
+  <p class="hint" th:unless="${editable}">Versions are kept in Git while the configuration comes from files.</p>
+</main>
+
+<div th:fragment="result">
+  <p class="flash error" th:if="${error}" th:text="${error}">error</p>
+  <th:block th:if="${validation}">
+    <ul class="errors" th:unless="${validation.valid}"><li th:each="e : ${validation.errors}" th:text="${e}">error</li></ul>
+    <p class="flash ok" th:if="${validation.valid and validation.changes.isEmpty()}">Valid. No changes to the active version.</p>
+    <th:block th:if="${validation.valid and !validation.changes.isEmpty()}">
+      <p class="flash ok">Valid. Changes to the active version:</p>
+      <ul><li th:each="c : ${validation.changes}" th:text="${c}">changed: x</li></ul>
+    </th:block>
+    <pre class="diff" th:if="${diff != null and !diff.isEmpty()}"><span th:each="l : ${diff}" th:class="${l.css}" th:text="${l.text}">line</span></pre>
+  </th:block>
+  <table th:if="${checks}">
+    <thead><tr><th>Route</th><th>Endpoint</th><th></th><th>Result</th><th>Detail</th></tr></thead>
+    <tbody>
+    <tr th:each="c : ${checks}" th:classappend="${c.ok} ? '' : 'failed'">
+      <td th:text="${c.route}">route</td>
+      <td th:text="${c.role}">source</td>
+      <td><code th:text="${c.endpoint}">endpoint</code></td>
+      <td th:text="${c.ok} ? 'OK' : 'failed'">OK</td>
+      <td th:text="${c.detail}">detail</td>
+    </tr>
+    </tbody>
+  </table>
+</div>
+
+<script>
+  // Shows only the endpoint fields that belong to the chosen type.
+  function ombEndpointFields(root) {
+    root.querySelectorAll('fieldset.endpoint').forEach(function (set) {
+      var type = set.querySelector('[data-endpoint-type]').value;
+      set.querySelectorAll('[data-types]').forEach(function (field) {
+        field.hidden = field.dataset.types.split(' ').indexOf(type) < 0;
+      });
+    });
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target.matches('[data-endpoint-type]')) { ombEndpointFields(document); }
+  });
+  document.addEventListener('htmx:afterSettle', function () { ombEndpointFields(document); });
+  document.addEventListener('DOMContentLoaded', function () { ombEndpointFields(document); });
+
+  // Loads a YAML or JSON file into the draft; nothing is sent until Validate or Apply.
+  function ombImport(input) {
+    var file = input.files[0];
+    if (!file) { return; }
+    file.text().then(function (text) {
+      var form = document.getElementById('workspace');
+      form.querySelector('textarea[name=draft]').value = text;
+      var json = /\.json$/i.test(file.name);
+      form.querySelector('input[name=format]').value = json ? 'json' : 'yaml';
+      form.querySelector('select[name=to]').value = json ? 'json' : 'yaml';
+    });
+  }
+</script>
+</body>
+</html>
