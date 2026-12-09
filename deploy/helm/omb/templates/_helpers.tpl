@@ -26,3 +26,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "omb.secretName" -}}
 {{- default (include "omb.fullname" .) .Values.secrets.existingSecret -}}
 {{- end -}}
+
+{{/* Where the route configuration comes from: file or database. */}}
+{{- define "omb.configSource" -}}
+{{- if not (has .Values.configSource (list "file" "database")) -}}
+{{- fail (printf "configSource must be file or database, not %q" .Values.configSource) -}}
+{{- end -}}
+{{- .Values.configSource -}}
+{{- end -}}

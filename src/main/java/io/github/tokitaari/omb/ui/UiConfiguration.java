@@ -1,7 +1,7 @@
 package io.github.tokitaari.omb.ui;
 
 import io.github.tokitaari.omb.bridge.RouteStateRepository;
-import io.github.tokitaari.omb.config.OmbProperties;
+import io.github.tokitaari.omb.config.ActiveConfiguration;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.camel.CamelContext;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -27,18 +27,18 @@ public class UiConfiguration {
 
     @Bean
     RouteControl routeControl(CamelContext camelContext, RouteStateRepository routeStateRepository,
-            OmbProperties properties) {
+            ActiveConfiguration properties) {
         return new RouteControl(camelContext, routeStateRepository, properties);
     }
 
     @Bean
-    RouteOverview routeOverview(OmbProperties properties, CamelContext camelContext, MeterRegistry meterRegistry,
+    RouteOverview routeOverview(ActiveConfiguration properties, CamelContext camelContext, MeterRegistry meterRegistry,
             HealthEndpoint healthEndpoint) {
         return new RouteOverview(properties, camelContext, meterRegistry, healthEndpoint);
     }
 
     @Bean("smb")
-    SmbHealthIndicator smbHealthIndicator(OmbProperties properties) {
-        return new SmbHealthIndicator(properties.smb());
+    SmbHealthIndicator smbHealthIndicator(ActiveConfiguration properties) {
+        return new SmbHealthIndicator(() -> properties.get().smb());
     }
 }

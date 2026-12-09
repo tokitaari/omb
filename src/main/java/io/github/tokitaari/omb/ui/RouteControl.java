@@ -1,6 +1,8 @@
 package io.github.tokitaari.omb.ui;
 
 import io.github.tokitaari.omb.bridge.RouteStateRepository;
+import java.util.function.Supplier;
+
 import io.github.tokitaari.omb.config.OmbProperties;
 import org.apache.camel.CamelContext;
 
@@ -9,9 +11,9 @@ public class RouteControl {
 
     private final CamelContext camel;
     private final RouteStateRepository states;
-    private final OmbProperties properties;
+    private final Supplier<OmbProperties> properties;
 
-    public RouteControl(CamelContext camel, RouteStateRepository states, OmbProperties properties) {
+    public RouteControl(CamelContext camel, RouteStateRepository states, Supplier<OmbProperties> properties) {
         this.camel = camel;
         this.states = states;
         this.properties = properties;
@@ -31,7 +33,7 @@ public class RouteControl {
     }
 
     private void checkRoute(String routeId) {
-        if (properties.routes().stream().noneMatch(r -> r.id().equals(routeId))) {
+        if (properties.get().routes().stream().noneMatch(r -> r.id().equals(routeId))) {
             throw new IllegalArgumentException("unknown route " + routeId);
         }
     }

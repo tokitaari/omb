@@ -2,6 +2,7 @@ package io.github.tokitaari.omb.ui;
 
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import com.hierynomus.smbj.SMBClient;
 import com.hierynomus.smbj.SmbConfig;
@@ -19,17 +20,17 @@ import org.springframework.boot.health.contributor.HealthIndicator;
  */
 public class SmbHealthIndicator implements HealthIndicator {
 
-    private final Map<String, SmbConnection> connections;
+    private final Supplier<Map<String, SmbConnection>> connections;
     private final SmbConfig config = SmbConfig.builder().withTimeout(5, TimeUnit.SECONDS).build();
 
-    public SmbHealthIndicator(Map<String, SmbConnection> connections) {
+    public SmbHealthIndicator(Supplier<Map<String, SmbConnection>> connections) {
         this.connections = connections;
     }
 
     @Override
     public Health health() {
         Health.Builder builder = Health.up();
-        connections.forEach((name, connection) -> {
+        connections.get().forEach((name, connection) -> {
             String error = check(connection);
             builder.withDetail(name, error == null ? "UP" : "DOWN: " + error);
             if (error != null) {

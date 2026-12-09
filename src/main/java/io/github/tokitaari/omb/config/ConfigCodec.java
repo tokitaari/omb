@@ -1,0 +1,299 @@
+package io.github.tokitaari.omb.config;
+
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.RecordComponent;
+import java.lang.reflect.Type;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.yaml.snakeyaml.DumperOptions;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.representer.Representer;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Reads and writes the route configuration ({@code omb.routes} and {@code omb.smb}) as YAML or
+ * JSON. Reading binds with the same rules as the configuration files at start-up, and also
+ * reports keys that do not exist, which Spring would silently ignore.
+ */
+public class ConfigCodec {
+
+    /** The configuration, or the errors that prevent reading it. */
+    public record Result(OmbProperties config, List<String> errors) {
+
+        public boolean valid() {
+            return errors.isEmpty();
+        }
+    }
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    public Result read(String text, ConfigFormat format) {
+        Object document;
+        try {
+            document = format == ConfigFormat.JSON
+                    ? JSON.readValue(text, Object.class)
+                    : safeYaml().load(text);
+        } catch (YAMLException | JacksonException e) {
+            return error("syntax error: " + firstLine(e.getMessage()));
+        }
+        if (!(document instanceof Map<?, ?> root) || !root.containsKey("omb") || root.size() != 1) {
+            return error("the document must start with the key 'omb'");
+        }
+        return bind(root.get("omb"));
+    }
+
+    /**
+     * Reads the routes and SMB connections from a Spring configuration file (such as the
+     * application.yml rendered by the Helm chart); all other settings in it are ignored.
+     */
+    public Result readSeed(String yaml) {
+        Object document;
+        try {
+            document = safeYaml().load(yaml);
+        } catch (YAMLException e) {
+            return error("syntax error: " + firstLine(e.getMessage()));
+        }
+        if (!(document instanceof Map<?, ?> root) || !(root.get("omb") instanceof Map<?, ?> omb)) {
+            return new Result(new OmbProperties(null, null), List.of());
+        }
+        Map<Object, Object> routesAndSmb = new LinkedHashMap<>();
+        for (String key : List.of("routes", "smb")) {
+            if (omb.containsKey(key)) {
+                routesAndSmb.put(key, omb.get(key));
+            }
+        }
+        return bind(routesAndSmb);
+    }
+
+    private Result bind(Object omb) {
+        if (omb != null && !(omb instanceof Map<?, ?>)) {
+            return error("omb must be a map with 'routes' and 'smb'");
+        }
+        List<String> errors = new ArrayList<>();
+        checkKeys("omb", omb, OmbProperties.class, errors);
+        if (!errors.isEmpty()) {
+            return new Result(null, errors);
+        }
+        Map<String, Object> flat = new LinkedHashMap<>();
+        flatten("omb", omb, flat);
+        try {
+            OmbProperties config = new Binder(new MapConfigurationPropertySource(flat))
+                    .bind("omb", OmbProperties.class)
+                    .orElseGet(() -> new OmbProperties(null, null));
+            return new Result(config, List.of());
+        } catch (BindException e) {
+            return error(describe(e));
+        }
+    }
+
+    public String write(OmbProperties config, ConfigFormat format) {
+        Map<String, Object> document = Map.of("omb", toTree(config));
+        if (format == ConfigFormat.JSON) {
+            return JSON.writerWithDefaultPrettyPrinter().writeValueAsString(document) + "\n";
+        }
+        DumperOptions options = new DumperOptions();
+        options.setDefaultFlowStyle(DumperOptions.FlowStyle.BLOCK);
+        options.setIndicatorIndent(2);
+        options.setIndentWithIndicator(true);
+        options.setSplitLines(false);
+        return new Yaml(new Representer(options), options).dump(document);
+    }
+
+    private static Yaml safeYaml() {
+        LoaderOptions options = new LoaderOptions();
+        options.setAllowDuplicateKeys(false);
+        options.setMaxAliasesForCollections(10);
+        return new Yaml(new SafeConstructor(options));
+    }
+
+    private static Result error(String message) {
+        return new Result(null, List.of(message));
+    }
+
+    private static String firstLine(String message) {
+        return message == null ? "" : message.lines().findFirst().orElse("").trim();
+    }
+
+    private static String describe(BindException e) {
+        String property = e.getProperty() != null ? e.getProperty().getName().toString() : e.getName().toString();
+        Throwable cause = e;
+        while (cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        String reason = cause.getMessage();
+        if (cause instanceof IllegalArgumentException && reason != null
+                && (reason.contains("No enum constant") || reason.contains("enum"))) {
+            reason = "invalid value '" + (e.getProperty() == null ? "" : e.getProperty().getValue()) + "'";
+        }
+        return property + ": " + reason;
+    }
+
+    /** Reports keys the configuration model does not know, with their path. */
+    private static void checkKeys(String path, Object node, Type type, List<String> errors) {
+        if (node == null) {
+            return;
+        }
+        Class<?> raw = rawClass(type);
+        if (raw.isRecord()) {
+            if (!(node instanceof Map<?, ?> map)) {
+                errors.add(path + ": expected a map");
+                return;
+            }
+            Map<String, RecordComponent> components = new LinkedHashMap<>();
+            for (RecordComponent component : raw.getRecordComponents()) {
+                components.put(kebab(component.getName()), component);
+            }
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                String key = String.valueOf(entry.getKey());
+                RecordComponent component = components.get(key);
+                if (component == null) {
+                    errors.add(path + "." + key + ": unknown setting (allowed: " + String.join(", ", components.keySet()) + ")");
+                } else {
+                    checkKeys(path + "." + key, entry.getValue(), component.getGenericType(), errors);
+                }
+            }
+        } else if (List.class.isAssignableFrom(raw)) {
+            if (!(node instanceof List<?> list)) {
+                errors.add(path + ": expected a list");
+                return;
+            }
+            Type item = ((ParameterizedType) type).getActualTypeArguments()[0];
+            for (int i = 0; i < list.size(); i++) {
+                checkKeys(path + "[" + i + "]", list.get(i), item, errors);
+            }
+        } else if (Map.class.isAssignableFrom(raw)) {
+            if (!(node instanceof Map<?, ?> map)) {
+                errors.add(path + ": expected a map");
+                return;
+            }
+            Type value = ((ParameterizedType) type).getActualTypeArguments()[1];
+            map.forEach((key, v) -> checkKeys(path + "." + key, v, value, errors));
+        } else if (node instanceof Map<?, ?> || node instanceof List<?>) {
+            errors.add(path + ": expected a single value");
+        }
+    }
+
+    private static Class<?> rawClass(Type type) {
+        return type instanceof ParameterizedType p ? (Class<?>) p.getRawType() : (Class<?>) type;
+    }
+
+    static String kebab(String camel) {
+        return camel.replaceAll("([a-z0-9])([A-Z])", "$1-$2").toLowerCase();
+    }
+
+    /** Flattens the tree into property names the Spring binder understands; map keys keep their case. */
+    private static void flatten(String prefix, Object node, Map<String, Object> out) {
+        if (node instanceof Map<?, ?> map) {
+            map.forEach((key, value) -> {
+                String name = String.valueOf(key);
+                String child = name.matches("[a-z0-9-]+") ? prefix + "." + name : prefix + "[" + name + "]";
+                flatten(child, value, out);
+            });
+        } else if (node instanceof List<?> list) {
+            for (int i = 0; i < list.size(); i++) {
+                flatten(prefix + "[" + i + "]", list.get(i), out);
+            }
+        } else if (node != null) {
+            out.put(prefix, String.valueOf(node));
+        }
+    }
+
+    // ---- writing ------------------------------------------------------------------------
+
+    private static Map<String, Object> toTree(OmbProperties config) {
+        Map<String, Object> omb = new LinkedHashMap<>();
+        if (!config.smb().isEmpty()) {
+            Map<String, Object> smb = new LinkedHashMap<>();
+            config.smb().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+                SmbConnection c = e.getValue();
+                Map<String, Object> node = new LinkedHashMap<>();
+                node.put("host", c.host());
+                if (c.port() != 445) {
+                    node.put("port", c.port());
+                }
+                node.put("share", c.share());
+                node.put("username", c.username());
+                if (!c.password().isEmpty()) {
+                    node.put("password", c.password());
+                }
+                putIfSet(node, "domain", c.domain());
+                smb.put(e.getKey(), node);
+            });
+            omb.put("smb", smb);
+        }
+        List<Object> routes = new ArrayList<>();
+        for (BridgeRouteDefinition route : config.routes()) {
+            Map<String, Object> node = new LinkedHashMap<>();
+            node.put("id", route.id());
+            node.put("source", endpoint(route.source()));
+            node.put("target", endpoint(route.target()));
+            putIfSet(node, "filter", route.filter());
+            putIfSet(node, "transform", route.transform());
+            if (!route.redelivery().equals(RedeliveryPolicy.DEFAULT)) {
+                Map<String, Object> redelivery = new LinkedHashMap<>();
+                redelivery.put("max-redeliveries", route.redelivery().maxRedeliveries());
+                redelivery.put("initial-delay", duration(route.redelivery().initialDelay()));
+                redelivery.put("max-delay", duration(route.redelivery().maxDelay()));
+                node.put("redelivery", redelivery);
+            }
+            if (route.deadLetter() != null) {
+                node.put("dead-letter", endpoint(route.deadLetter()));
+            }
+            routes.add(node);
+        }
+        omb.put("routes", routes);
+        return omb;
+    }
+
+    private static Map<String, Object> endpoint(EndpointDefinition e) {
+        Map<String, Object> node = new LinkedHashMap<>();
+        node.put("type", e.type().name().toLowerCase());
+        putIfSet(node, "queue", e.queue());
+        putIfSet(node, "exchange", e.exchange());
+        putIfSet(node, "routing-key", e.routingKey());
+        if (e.messageFormat() != null) {
+            node.put("message-format", e.messageFormat().name().toLowerCase());
+        }
+        putIfSet(node, "connection", e.connection());
+        putIfSet(node, "directory", e.directory());
+        putIfSet(node, "file-name", e.fileName());
+        if (e.afterRead() != null) {
+            node.put("after-read", e.afterRead().name().toLowerCase());
+        }
+        return node;
+    }
+
+    private static void putIfSet(Map<String, Object> node, String key, String value) {
+        if (value != null && !value.isEmpty()) {
+            node.put(key, value);
+        }
+    }
+
+    /** Shortest exact form: 500ms, 30s, 5m, 2h. */
+    static String duration(Duration d) {
+        Objects.requireNonNull(d);
+        long ms = d.toMillis();
+        if (ms % 3_600_000 == 0 && ms != 0) {
+            return ms / 3_600_000 + "h";
+        }
+        if (ms % 60_000 == 0 && ms != 0) {
+            return ms / 60_000 + "m";
+        }
+        if (ms % 1_000 == 0) {
+            return ms / 1_000 + "s";
+        }
+        return ms + "ms";
+    }
+}

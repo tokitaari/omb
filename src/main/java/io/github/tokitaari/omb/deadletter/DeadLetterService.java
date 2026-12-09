@@ -3,6 +3,7 @@ package io.github.tokitaari.omb.deadletter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import io.github.tokitaari.omb.bridge.BridgeRoutes;
 import io.github.tokitaari.omb.bridge.DeadLetterDetails;
@@ -26,12 +27,30 @@ public class DeadLetterService {
 
     private static final Logger LOG = LoggerFactory.getLogger(DeadLetterService.class);
 
-    private final Map<String, DeadLetterStore> stores;
-    private final ProducerTemplate producer;
+    /** The stores of one configuration; rebuilt when the active configuration changes. */
+    private record Stores(OmbProperties config, Map<String, DeadLetterStore> byRoute) {
+    }
 
-    public DeadLetterService(OmbProperties properties, ProducerTemplate producer,
+    private final Supplier<OmbProperties> configuration;
+    private final ProducerTemplate producer;
+    private final jakarta.jms.ConnectionFactory ibmMq;
+    private final org.springframework.amqp.rabbit.connection.ConnectionFactory rabbitMq;
+    private volatile Stores stores;
+
+    public DeadLetterService(Supplier<OmbProperties> configuration, ProducerTemplate producer,
             jakarta.jms.ConnectionFactory ibmMq, org.springframework.amqp.rabbit.connection.ConnectionFactory rabbitMq) {
+        this.configuration = configuration;
         this.producer = producer;
+        this.ibmMq = ibmMq;
+        this.rabbitMq = rabbitMq;
+    }
+
+    private Map<String, DeadLetterStore> stores() {
+        OmbProperties properties = configuration.get();
+        Stores current = stores;
+        if (current != null && current.config() == properties) {
+            return current.byRoute();
+        }
         Map<String, DeadLetterStore> byRoute = new HashMap<>();
         for (BridgeRouteDefinition route : properties.routes()) {
             EndpointDefinition deadLetter = route.deadLetter();
@@ -44,12 +63,14 @@ public class DeadLetterService {
                 case SMB -> new SmbDeadLetterStore(properties.smb().get(deadLetter.connection()), deadLetter.directory());
             });
         }
-        this.stores = Map.copyOf(byRoute);
+        current = new Stores(properties, Map.copyOf(byRoute));
+        stores = current;
+        return current.byRoute();
     }
 
     /** Whether the route exists and has a dead-letter endpoint. */
     public boolean hasDeadLetters(String routeId) {
-        return stores.containsKey(routeId);
+        return stores().containsKey(routeId);
     }
 
     /** Up to {@code limit} dead letters of the route, oldest first; nothing is removed. */
@@ -108,7 +129,7 @@ public class DeadLetterService {
     }
 
     private DeadLetterStore store(String routeId) {
-        DeadLetterStore store = stores.get(routeId);
+        DeadLetterStore store = stores().get(routeId);
         if (store == null) {
             throw new DeadLetterNotFoundException("route " + routeId + " does not exist or has no dead-letter endpoint");
         }

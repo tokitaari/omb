@@ -1,0 +1,5 @@
+# Seed with a plain-text password: database mode must refuse to start and store nothing.
+omb:
+  smb:
+    nas: {host: nas, share: s, username: u, password: plain-secret}
+  routes: []

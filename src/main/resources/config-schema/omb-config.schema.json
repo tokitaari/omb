@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tokitaari/omb/config.schema.json",
+  "title": "Open Message Bridge route configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "omb"
+  ],
+  "properties": {
+    "omb": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "smb": {
+          "type": "object",
+          "description": "Named SMB shares, referenced by SMB endpoints as 'connection'",
+          "additionalProperties": {
+            "$ref": "#/$defs/smbConnection"
+          }
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/route"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "ibmmq",
+            "rabbitmq",
+            "smb"
+          ],
+          "description": "Kind of endpoint"
+        },
+        "queue": {
+          "type": "string",
+          "description": "IBM MQ or RabbitMQ queue"
+        },
+        "exchange": {
+          "type": "string",
+          "description": "RabbitMQ target only: exchange to publish to; empty means the default exchange"
+        },
+        "routing-key": {
+          "type": "string",
+          "description": "RabbitMQ target only: routing key; defaults to the queue name"
+        },
+        "message-format": {
+          "enum": [
+            "mqstr",
+            "jms"
+          ],
+          "description": "IBM MQ only: mqstr (default) writes plain strings, jms keeps the RFH2 header"
+        },
+        "connection": {
+          "type": "string",
+          "description": "SMB only: name of a connection under omb.smb"
+        },
+        "directory": {
+          "type": "string",
+          "description": "SMB only: directory within the share"
+        },
+        "file-name": {
+          "type": "string",
+          "description": "SMB target only: Camel Simple expression for the file name, written as $simple{...}"
+        },
+        "after-read": {
+          "enum": [
+            "move",
+            "delete"
+          ],
+          "description": "SMB source only: move delivered files to .done (default) or delete them"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "ibmmq"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "queue"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "rabbitmq"
+              }
+            }
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "queue"
+                ]
+              },
+              {
+                "required": [
+                  "routing-key"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "smb"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "connection",
+              "directory"
+            ]
+          }
+        }
+      ]
+    },
+    "smbConnection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "share",
+        "username"
+      ],
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 445
+        },
+        "share": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string",
+          "description": "Reference to a variable from the Secret, e.g. ${OMB_SMB_NAS_PASSWORD}; plain passwords are refused when the configuration is edited at runtime"
+        },
+        "domain": {
+          "type": "string"
+        }
+      }
+    },
+    "redelivery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max-redeliveries": {
+          "type": "integer",
+          "minimum": -1,
+          "default": -1,
+          "description": "Retries after the first attempt; -1 retries forever"
+        },
+        "initial-delay": {
+          "type": "string",
+          "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
+          "description": "Duration such as 500ms, 30s, 5m",
+          "default": "1s"
+        },
+        "max-delay": {
+          "type": "string",
+          "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
+          "description": "Duration such as 500ms, 30s, 5m",
+          "default": "1m"
+        }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "source",
+        "target"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,100}$",
+          "description": "Unique route id"
+        },
+        "source": {
+          "$ref": "#/$defs/endpoint"
+        },
+        "target": {
+          "$ref": "#/$defs/endpoint"
+        },
+        "filter": {
+          "type": "string",
+          "description": "Camel Simple predicate, written as $simple{...}; messages that do not match are dropped"
+        },
+        "transform": {
+          "type": "string",
+          "description": "Camel Simple expression for the new body"
+        },
+        "redelivery": {
+          "$ref": "#/$defs/redelivery"
+        },
+        "dead-letter": {
+          "$ref": "#/$defs/endpoint",
+          "description": "Required when max-redeliveries is not -1"
+        }
+      }
+    }
+  }
+}

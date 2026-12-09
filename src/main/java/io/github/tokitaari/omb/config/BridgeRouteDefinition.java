@@ -25,6 +25,11 @@ public record BridgeRouteDefinition(
         if (EndpointDefinition.isBlank(id)) {
             throw new IllegalArgumentException("route id is required");
         }
+        // Ids appear in URLs, metric labels and Camel endpoint names.
+        if (!id.matches("[A-Za-z0-9._-]{1,100}")) {
+            throw new IllegalArgumentException("route id '" + id
+                    + "' may only contain letters, digits, '.', '_' and '-' (at most 100 characters)");
+        }
         if (source == null) {
             throw new IllegalArgumentException("route '" + id + "' requires a source");
         }
