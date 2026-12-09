@@ -1,0 +1,29 @@
+# Example bridge routes for the local docker-compose stack.
+# Run with: java -jar target/omb-*.jar --spring.config.additional-location=file:config/example-routes.yml
+# The RabbitMQ queues omb.out and omb.in must exist; the bridge does not create broker topology.
+omb:
+  routes:
+    - id: mq-to-rabbit
+      source:
+        type: ibmmq
+        queue: DEV.QUEUE.1
+      target:
+        type: rabbitmq
+        queue: omb.out
+      filter: "${body} != 'skip'"
+      transform: "${body.toUpperCase()}"
+
+    - id: rabbit-to-mq
+      source:
+        type: rabbitmq
+        queue: omb.in
+      target:
+        type: ibmmq
+        queue: DEV.QUEUE.2
+      redelivery:
+        max-redeliveries: 5
+        initial-delay: 1s
+        max-delay: 30s
+      dead-letter:
+        type: ibmmq
+        queue: DEV.DEAD.LETTER.QUEUE

@@ -6,6 +6,9 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:omb}
     password: ${RABBITMQ_PASSWORD:omb-secret}
+    # Required for guaranteed delivery to RabbitMQ (see ReliableRabbitSender).
+    publisher-confirm-type: correlated
+    publisher-returns: true
 
 omb:
   ibmmq:

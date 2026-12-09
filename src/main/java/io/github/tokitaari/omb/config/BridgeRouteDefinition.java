@@ -1,0 +1,43 @@
+package io.github.tokitaari.omb.config;
+
+/**
+ * One bridge route: messages flow from {@code source} through the optional {@code filter} and
+ * {@code transform} to {@code target}.
+ *
+ * @param id         unique route id, used in logs and metrics
+ * @param source     where messages are consumed
+ * @param target     where messages are delivered
+ * @param filter     optional Camel Simple predicate; messages that do not match are consumed and dropped
+ * @param transform  optional Camel Simple expression producing the new message body
+ * @param redelivery retry policy; defaults to retrying forever
+ * @param deadLetter where messages go after the last retry; required unless retrying forever
+ */
+public record BridgeRouteDefinition(
+        String id,
+        EndpointDefinition source,
+        EndpointDefinition target,
+        String filter,
+        String transform,
+        RedeliveryPolicy redelivery,
+        EndpointDefinition deadLetter) {
+
+    public BridgeRouteDefinition {
+        if (EndpointDefinition.isBlank(id)) {
+            throw new IllegalArgumentException("route id is required");
+        }
+        if (source == null) {
+            throw new IllegalArgumentException("route '" + id + "' requires a source");
+        }
+        if (target == null) {
+            throw new IllegalArgumentException("route '" + id + "' requires a target");
+        }
+        if (source.type() == EndpointType.RABBITMQ && EndpointDefinition.isBlank(source.queue())) {
+            throw new IllegalArgumentException("route '" + id + "': rabbitmq source requires a queue");
+        }
+        redelivery = redelivery == null ? RedeliveryPolicy.DEFAULT : redelivery;
+        if (!redelivery.retriesForever() && deadLetter == null) {
+            throw new IllegalArgumentException("route '" + id
+                    + "': a finite max-redeliveries requires a dead-letter endpoint, otherwise messages would be lost");
+        }
+    }
+}
