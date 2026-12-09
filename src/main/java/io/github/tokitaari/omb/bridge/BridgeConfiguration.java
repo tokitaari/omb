@@ -1,10 +1,12 @@
 package io.github.tokitaari.omb.bridge;
 
+import java.time.Clock;
 import java.time.Duration;
 
 import javax.sql.DataSource;
 
 import io.github.tokitaari.omb.config.OmbProperties;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,7 +29,7 @@ public class BridgeConfiguration {
 
     @Bean
     BridgeRoutes bridgeRoutes(OmbProperties properties, ReliableRabbitSender reliableRabbitSender,
-            DataSource dataSource) {
-        return new BridgeRoutes(properties, reliableRabbitSender, dataSource);
+            DataSource dataSource, MeterRegistry meterRegistry) {
+        return new BridgeRoutes(properties, reliableRabbitSender, dataSource, meterRegistry, Clock.systemUTC());
     }
 }

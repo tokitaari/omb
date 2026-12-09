@@ -86,6 +86,16 @@ class ChartTest(unittest.TestCase):
         self.assertNotIn(("ServiceMonitor", "omb"), docs)
         self.assertIn(("ServiceMonitor", "omb"), render("metrics.serviceMonitor.enabled=true"))
 
+    def test_dead_letter_alert_is_optional_and_fires_on_any_new_dead_letter(self):
+        self.assertNotIn(("PrometheusRule", "omb"), render())
+        rule_doc = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
+        rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}
+        alert = rules["OmbDeadLetters"]
+        self.assertIn("increase(omb_dead_letters_total", alert["expr"])
+        self.assertIn("> 0", alert["expr"])
+        self.assertEqual("warning", alert["labels"]["severity"])
+        self.assertIn("{{ $labels.route }}", alert["annotations"]["summary"])
+
 
 if __name__ == "__main__":
     unittest.main()

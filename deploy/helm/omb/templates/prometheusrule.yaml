@@ -1,0 +1,23 @@
+{{- if .Values.metrics.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "omb.fullname" . }}
+  labels:
+    {{- include "omb.labels" . | nindent 4 }}
+    {{- with .Values.metrics.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "omb.fullname" . }}.dead-letters
+      rules:
+        - alert: OmbDeadLetters
+          # Any message moved to a dead-letter endpoint needs a human: it was not delivered.
+          expr: sum by (route) (increase(omb_dead_letters_total[{{ .Values.metrics.prometheusRule.window }}])) > 0
+          labels:
+            severity: {{ .Values.metrics.prometheusRule.severity }}
+          annotations:
+            summary: "{{`Route {{ $labels.route }} moved messages to its dead-letter endpoint`}}"
+            description: "{{`About {{ printf \"%.0f\" $value }} message(s) of route {{ $labels.route }} were dead-lettered. The headers ombDeadLetterReason, ombDeadLetterSource and ombDeadLetterFailedAt on each message say why.`}}"
+{{- end }}

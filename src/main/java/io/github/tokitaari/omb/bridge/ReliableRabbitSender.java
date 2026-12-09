@@ -73,6 +73,12 @@ public class ReliableRabbitSender {
         if (sourceId != null) {
             properties.setHeader(SOURCE_MESSAGE_ID, sourceId);
         }
+        // Failure details of dead-lettered messages travel as AMQP headers.
+        in.getHeaders().forEach((name, value) -> {
+            if (name.startsWith(DeadLetterDetails.PREFIX) && value != null) {
+                properties.setHeader(name, value.toString());
+            }
+        });
         byte[] bytes = body == null ? new byte[0] : in.getBody(byte[].class);
         return new Message(bytes, properties);
     }
