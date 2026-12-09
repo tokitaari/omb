@@ -61,8 +61,8 @@ public class DeadLetterService {
                 case IBMMQ -> new IbmMqDeadLetterStore(ibmMq, deadLetter.queue());
                 case RABBITMQ -> new RabbitMqDeadLetterStore(rabbitMq, deadLetter.queue());
                 case SMB -> new SmbDeadLetterStore(properties.smb().get(deadLetter.connection()), deadLetter.directory());
-                // Refused by BridgeRouteDefinition until Service Bus dead letters are supported.
-                case SERVICEBUS -> throw new IllegalStateException("servicebus dead-letter endpoints are not supported");
+                case SERVICEBUS -> new ServiceBusDeadLetterStore(properties.servicebus().get(deadLetter.connection()),
+                        deadLetter.queue());
             });
         }
         current = new Stores(properties, Map.copyOf(byRoute));
@@ -80,9 +80,25 @@ public class DeadLetterService {
         return store(routeId).list(limit);
     }
 
+    /**
+     * Whether dead letters of the route can be resent: not to a Service Bus topic, which would deliver
+     * the message to every subscription instead of only the route's.
+     */
+    public boolean canResend(String routeId) {
+        return configuration.get().routes().stream().filter(r -> r.id().equals(routeId)).findFirst()
+                .map(r -> r.source().type() != io.github.tokitaari.omb.config.EndpointType.SERVICEBUS
+                        || r.source().topic() == null)
+                .orElse(false);
+    }
+
     /** Sends the dead letter back to the route's source and then removes it. */
     public void resend(String routeId, String id) {
         DeadLetterStore store = store(routeId);
+        if (!canResend(routeId)) {
+            throw new IllegalArgumentException("dead letters of route " + routeId + " cannot be resent: the source is a"
+                    + " Service Bus topic, and resending would reach every subscription; delete them or send them"
+                    + " to the topic yourself");
+        }
         boolean found;
         try {
             found = store.take(id, deadLetter -> {

@@ -12,6 +12,11 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Azure Service Bus queues as dead-letter endpoints (#14): dead letters are listed, resent, deleted
+  and expired like the others, and passing messages while looking for one does not use up the queue's
+  max delivery count. Dead letters from a Service Bus session keep the session id
+  (`ombDeadLetterSessionId`) and return to that session when resent. Dead letters of a route whose
+  source is a Service Bus topic can only be deleted, because resending would reach every subscription.
 - Azure Service Bus as source and target (#13): endpoints `type: servicebus` with a `queue`, or a
   `topic` (as source with a `subscription`), and optional `sessions: true`. Namespaces are defined
   under `omb.servicebus.<name>` and sign in with a SAS connection string from the Secret or with
@@ -19,7 +24,7 @@ made the change.
   time, and complete a message only after delivery; the lock is renewed while the route retries.
   Messages sent to Service Bus carry their source id as `MessageId`, so Service Bus duplicate
   detection drops a message sent twice. The connection test, the configuration editor, the JSON
-  schema and the API support Service Bus. Service Bus is not yet available as dead-letter endpoint.
+  schema and the API support Service Bus.
 - Helm values `serviceAccountName` and `podLabels` (#13), for example for Azure workload identity.
 - Dead-letter endpoints take `retention` (#12), e.g. `retention: 30d`: an hourly job deletes dead
   letters parked longer ago, writes each deletion to the audit log (`dead-letter.expire`) and counts

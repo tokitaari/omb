@@ -45,6 +45,34 @@
               "ForwardDeadLetteredMessagesTo": "",
               "ForwardTo": ""
             }
+          },
+          {
+            "Name": "omb.dlq",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT5M",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
+            "Name": "omb.dlq.events",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT5M",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
           }
         ],
         "Topics": [

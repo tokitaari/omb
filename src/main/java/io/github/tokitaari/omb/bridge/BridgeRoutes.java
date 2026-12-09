@@ -94,6 +94,10 @@ public class BridgeRoutes extends RouteBuilder {
                         if (fileName != null) {
                             exchange.getMessage().setHeader(Exchange.FILE_NAME, fileName);
                         }
+                        String sessionId = exchange.getMessage().getHeader(DeadLetterDetails.SESSION_ID, String.class);
+                        if (sessionId != null) {
+                            exchange.getMessage().setHeader(ServiceBusSender.SESSION_ID_HEADER, sessionId);
+                        }
                     })
                     .removeHeaders(DeadLetterDetails.PREFIX + "*");
             deliver(resend, route.source(), route.id());
@@ -192,9 +196,13 @@ public class BridgeRoutes extends RouteBuilder {
             }
             case SERVICEBUS -> {
                 ServiceBusConnection connection = properties.servicebus().get(target.connection());
-                Expression messageId = sourceMessageId();
-                pipeline.process(exchange -> serviceBusSender.send(exchange, connection, target,
-                        messageId.evaluate(exchange, String.class), routeId));
+                Expression sourceId = sourceMessageId();
+                // A dead letter is sent with its dead-letter id, the id under which it is listed, resent and deleted.
+                pipeline.process(exchange -> {
+                    String deadLetterId = exchange.getMessage().getHeader(DeadLetterDetails.ID, String.class);
+                    serviceBusSender.send(exchange, connection, target,
+                            deadLetterId != null ? deadLetterId : sourceId.evaluate(exchange, String.class), routeId);
+                });
             }
         }
     }

@@ -78,10 +78,18 @@ class ServiceBusConfigTest {
     }
 
     @Test
-    void serviceBusIsNotYetADeadLetterEndpoint() {
-        assertThatThrownBy(() -> new BridgeRouteDefinition("r", MQ, MQ, null, null,
-                new RedeliveryPolicy(3, null, null), servicebus("dlq", null, null, null)))
-                .hasMessage("route 'r': servicebus is not yet supported as dead-letter endpoint; use ibmmq, rabbitmq or smb");
+    void aServiceBusDeadLetterEndpointIsAQueueWithoutSessions() {
+        RedeliveryPolicy finite = new RedeliveryPolicy(3, null, null);
+        assertThat(new BridgeRouteDefinition("r", MQ, MQ, null, null, finite, servicebus("dlq", null, null, null))
+                .deadLetter().queue()).isEqualTo("dlq");
+        assertThatThrownBy(() -> new BridgeRouteDefinition("r", MQ, MQ, null, null, finite,
+                servicebus(null, "t", null, null)))
+                .hasMessage("route 'r': a servicebus dead-letter endpoint must be a queue without sessions,"
+                        + " so dead letters can be listed, resent and deleted");
+        assertThatThrownBy(() -> new BridgeRouteDefinition("r", MQ, MQ, null, null, finite,
+                servicebus("dlq", null, null, true)))
+                .hasMessage("route 'r': a servicebus dead-letter endpoint must be a queue without sessions,"
+                        + " so dead letters can be listed, resent and deleted");
     }
 
     @Test

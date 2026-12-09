@@ -7,12 +7,16 @@
   <div th:replace="~{layout :: flash}"></div>
   <h2>Dead letters of route <span th:text="${routeId}">route</span></h2>
   <p class="hint">
-    Parked in <code th:text="${route.deadLetter}">dlq</code>. "Resend" writes the message back to
-    <code th:text="${route.source}">source</code>, where it is processed again behind the messages already waiting.
+    Parked in <code th:text="${route.deadLetter}">dlq</code>.
+    <span th:if="${resendable}">"Resend" writes the message back to
+    <code th:text="${route.source}">source</code>, where it is processed again behind the messages already waiting.</span>
+    <span th:unless="${resendable}">The source <code th:text="${route.source}">source</code> is a Service Bus topic:
+    resending would reach every subscription, so dead letters can only be deleted here.</span>
     Showing at most <span th:text="${pageSize}">100</span>, oldest first.
     <span th:if="${retention}">Dead letters are deleted <strong th:text="${retentionText}">30d</strong> after they
       were parked.</span>
-    <span th:unless="${retention}">Dead letters are kept until they are resent or deleted.</span>
+    <span th:unless="${retention}" th:text="${resendable} ? 'Dead letters are kept until they are resent or deleted.'
+          : 'Dead letters are kept until they are deleted.'">Dead letters are kept until they are resent or deleted.</span>
   </p>
   <p th:if="${deadLetters.isEmpty()}" class="empty">No dead letters.</p>
   <article class="card" th:each="d : ${deadLetters}">
@@ -24,7 +28,7 @@
       <span th:if="${d.headers['ombDeadLetterAttempts'] != null}"
             th:text="${d.headers['ombDeadLetterAttempts']} + ' attempts'">3 attempts</span>
       <span class="actions">
-        <form th:action="@{/routes/{r}/dead-letters/{id}/resend(r=${routeId},id=${d.id})}" method="post">
+        <form th:if="${resendable}" th:action="@{/routes/{r}/dead-letters/{id}/resend(r=${routeId},id=${d.id})}" method="post">
           <button class="button">Resend</button>
         </form>
         <form th:action="@{/routes/{r}/dead-letters/{id}/delete(r=${routeId},id=${d.id})}" method="post"

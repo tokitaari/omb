@@ -4,24 +4,198 @@
       {
         "Name": "sbemulatorns",
         "Queues": [
-          { "Name": "sb.in", "Properties": { "LockDuration": "PT1M", "MaxDeliveryCount": 10, "RequiresSession": false, "RequiresDuplicateDetection": false, "DeadLetteringOnMessageExpiration": false, "DefaultMessageTimeToLive": "PT1H", "DuplicateDetectionHistoryTimeWindow": "PT20S", "ForwardDeadLetteredMessagesTo": "", "ForwardTo": "" } },
-          { "Name": "sb.out", "Properties": { "LockDuration": "PT1M", "MaxDeliveryCount": 10, "RequiresSession": false, "RequiresDuplicateDetection": true, "DeadLetteringOnMessageExpiration": false, "DefaultMessageTimeToLive": "PT1H", "DuplicateDetectionHistoryTimeWindow": "PT5M", "ForwardDeadLetteredMessagesTo": "", "ForwardTo": "" } },
-          { "Name": "sb.lock", "Properties": { "LockDuration": "PT5S", "MaxDeliveryCount": 1, "RequiresSession": false, "RequiresDuplicateDetection": false, "DeadLetteringOnMessageExpiration": false, "DefaultMessageTimeToLive": "PT1H", "DuplicateDetectionHistoryTimeWindow": "PT20S", "ForwardDeadLetteredMessagesTo": "", "ForwardTo": "" } },
-          { "Name": "sb.session.in", "Properties": { "LockDuration": "PT1M", "MaxDeliveryCount": 10, "RequiresSession": true, "RequiresDuplicateDetection": false, "DeadLetteringOnMessageExpiration": false, "DefaultMessageTimeToLive": "PT1H", "DuplicateDetectionHistoryTimeWindow": "PT20S", "ForwardDeadLetteredMessagesTo": "", "ForwardTo": "" } },
-          { "Name": "sb.session.out", "Properties": { "LockDuration": "PT1M", "MaxDeliveryCount": 10, "RequiresSession": true, "RequiresDuplicateDetection": false, "DeadLetteringOnMessageExpiration": false, "DefaultMessageTimeToLive": "PT1H", "DuplicateDetectionHistoryTimeWindow": "PT20S", "ForwardDeadLetteredMessagesTo": "", "ForwardTo": "" } }
+          {
+            "Name": "sb.in",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT20S",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
+            "Name": "sb.out",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": true,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT5M",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
+            "Name": "sb.lock",
+            "Properties": {
+              "LockDuration": "PT5S",
+              "MaxDeliveryCount": 1,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT20S",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
+            "Name": "sb.session.in",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": true,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT20S",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
+            "Name": "sb.session.out",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": true,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT20S",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
+            "Name": "sb.dlq",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 2,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": true,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT5M",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
+            "Name": "sb.dlq.topic",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 2,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT20S",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
+            "Name": "sb.dl.src",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT20S",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
+            "Name": "sb.session.dl",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": true,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT20S",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          }
         ],
         "Topics": [
           {
             "Name": "sb.topic",
-            "Properties": { "DefaultMessageTimeToLive": "PT1H", "DuplicateDetectionHistoryTimeWindow": "PT20S", "RequiresDuplicateDetection": false },
+            "Properties": {
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT20S",
+              "RequiresDuplicateDetection": false
+            },
             "Subscriptions": [
-              { "Name": "omb", "Properties": { "LockDuration": "PT1M", "MaxDeliveryCount": 10, "RequiresSession": false, "DeadLetteringOnMessageExpiration": false, "DefaultMessageTimeToLive": "PT1H", "ForwardDeadLetteredMessagesTo": "", "ForwardTo": "" }, "Rules": [] },
-              { "Name": "check", "Properties": { "LockDuration": "PT1M", "MaxDeliveryCount": 10, "RequiresSession": false, "DeadLetteringOnMessageExpiration": false, "DefaultMessageTimeToLive": "PT1H", "ForwardDeadLetteredMessagesTo": "", "ForwardTo": "" }, "Rules": [] }
+              {
+                "Name": "omb",
+                "Properties": {
+                  "LockDuration": "PT1M",
+                  "MaxDeliveryCount": 10,
+                  "RequiresSession": false,
+                  "DeadLetteringOnMessageExpiration": false,
+                  "DefaultMessageTimeToLive": "PT1H",
+                  "ForwardDeadLetteredMessagesTo": "",
+                  "ForwardTo": ""
+                },
+                "Rules": []
+              },
+              {
+                "Name": "check",
+                "Properties": {
+                  "LockDuration": "PT1M",
+                  "MaxDeliveryCount": 10,
+                  "RequiresSession": false,
+                  "DeadLetteringOnMessageExpiration": false,
+                  "DefaultMessageTimeToLive": "PT1H",
+                  "ForwardDeadLetteredMessagesTo": "",
+                  "ForwardTo": ""
+                },
+                "Rules": []
+              }
+            ]
+          },
+          {
+            "Name": "sb.topic.dl",
+            "Properties": {
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT20S",
+              "RequiresDuplicateDetection": false
+            },
+            "Subscriptions": [
+              {
+                "Name": "omb",
+                "Properties": {
+                  "LockDuration": "PT1M",
+                  "MaxDeliveryCount": 10,
+                  "RequiresSession": false,
+                  "DeadLetteringOnMessageExpiration": false,
+                  "DefaultMessageTimeToLive": "PT1H",
+                  "ForwardDeadLetteredMessagesTo": "",
+                  "ForwardTo": ""
+                },
+                "Rules": []
+              }
             ]
           }
         ]
       }
     ],
-    "Logging": { "Type": "File" }
+    "Logging": {
+      "Type": "File"
+    }
   }
 }

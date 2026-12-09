@@ -119,7 +119,7 @@
           <label>Type
             <select th:name="'route.' + ${role} + '.type'" data-endpoint-type>
               <option th:if="${role == 'dead-letter'}" value="" th:selected="${fields[role + '.type'] == null}">none</option>
-              <option th:each="t : ${role == 'dead-letter' ? {'rabbitmq', 'ibmmq', 'smb'} : {'rabbitmq', 'ibmmq', 'smb', 'servicebus'}}"
+              <option th:each="t : ${ {'rabbitmq', 'ibmmq', 'smb', 'servicebus'} }"
                       th:value="${t}" th:text="${t}"
                       th:selected="${fields[role + '.type'] == t}">rabbitmq</option>
             </select>
@@ -147,13 +147,13 @@
                       th:selected="${fields[role + '.connection'] == n}">nas</option>
             </select>
           </label>
-          <label data-types="servicebus">Topic (instead of a queue) <input th:name="'route.' + ${role} + '.topic'" th:value="${fields[role + '.topic']}"></label>
+          <label data-types="servicebus" th:if="${role != 'dead-letter'}">Topic (instead of a queue) <input th:name="'route.' + ${role} + '.topic'" th:value="${fields[role + '.topic']}"></label>
           <label data-types="servicebus" th:if="${role == 'source'}">Subscription <input th:name="'route.' + ${role} + '.subscription'" th:value="${fields[role + '.subscription']}"></label>
-          <label data-types="servicebus" class="check"><input type="checkbox" th:name="'route.' + ${role} + '.sessions'" value="true"
+          <label data-types="servicebus" class="check" th:if="${role != 'dead-letter'}"><input type="checkbox" th:name="'route.' + ${role} + '.sessions'" value="true"
                  th:checked="${fields[role + '.sessions'] == 'true'}"> Sessions</label>
           <label data-types="smb">Directory <input th:name="'route.' + ${role} + '.directory'" th:value="${fields[role + '.directory']}"></label>
           <label data-types="smb" th:if="${role != 'source'}">File name (Camel Simple) <input th:name="'route.' + ${role} + '.file-name'" th:value="${fields[role + '.file-name']}"></label>
-          <label data-types="rabbitmq ibmmq smb" th:if="${role == 'dead-letter'}">Delete after (empty = keep)
+          <label data-types="rabbitmq ibmmq smb servicebus" th:if="${role == 'dead-letter'}">Delete after (empty = keep)
             <input th:name="'route.' + ${role} + '.retention'" th:value="${fields[role + '.retention']}" placeholder="30d"></label>
           <label data-types="smb" th:if="${role == 'source'}">Unchanged for (before reading)
             <input th:name="'route.' + ${role} + '.stable-for'" th:value="${fields[role + '.stable-for']}" placeholder="1s"></label>

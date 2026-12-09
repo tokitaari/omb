@@ -56,10 +56,10 @@ public record BridgeRouteDefinition(
                 throw new IllegalArgumentException("route '" + id + "': retention applies only to the dead-letter endpoint");
             }
         }
-        if (deadLetter != null && deadLetter.type() == EndpointType.SERVICEBUS) {
-            // Viewing, resending and deleting Service Bus dead letters is not available yet.
-            throw new IllegalArgumentException("route '" + id
-                    + "': servicebus is not yet supported as dead-letter endpoint; use ibmmq, rabbitmq or smb");
+        if (deadLetter != null && deadLetter.type() == EndpointType.SERVICEBUS
+                && (EndpointDefinition.isBlank(deadLetter.queue()) || Boolean.TRUE.equals(deadLetter.sessions()))) {
+            throw new IllegalArgumentException("route '" + id + "': a servicebus dead-letter endpoint must be a queue"
+                    + " without sessions, so dead letters can be listed, resent and deleted");
         }
         redelivery = redelivery == null ? RedeliveryPolicy.DEFAULT : redelivery;
         if (!redelivery.retriesForever() && deadLetter == null) {

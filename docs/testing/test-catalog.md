@@ -31,8 +31,8 @@ official emulator `mcr.microsoft.com/azure-messaging/servicebus-emulator:latest`
 `mcr.microsoft.com/mssql/server:2022-latest` once per test JVM, only when such a test runs. The emulator
 cannot create entities at runtime; queues, topics and subscriptions come from
 `src/test/resources/servicebus/emulator-config.json`: `sb.in`, `sb.out` (duplicate detection, 5 minutes,
-the emulator's maximum), `sb.lock` (5 s lock, one delivery allowed), `sb.session.in` and `sb.session.out`
-(sessions), topic `sb.topic` with subscriptions `omb` and `check`. It is registered as connection `test`
+the emulator's maximum), `sb.lock` (5 s lock, one delivery allowed), `sb.session.in`, `sb.session.out` and `sb.session.dl`
+(sessions), `sb.dlq` (duplicate detection, two deliveries allowed), `sb.dlq.topic` (two deliveries), `sb.dl.src`, topic `sb.topic` with subscriptions `omb` and `check`, topic `sb.topic.dl` with subscription `omb`. It is registered as connection `test`
 (`omb.servicebus.test.connection-string`, a reference to the variable that holds the emulator's
 connection string).
 
@@ -323,7 +323,7 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-75 Service Bus configuration (unit test)
 - Class: `config.ServiceBusConfigTest` (7 tests)
-- Expected: a Service Bus connection has either a connection string (SAS) or a namespace (Entra ID), not both and not neither; a namespace must be a host name; the connection string never appears in `toString()`; an endpoint needs a connection and either a queue or a topic; a subscription only with a topic; `sessions` defaults to false; topic, subscription and sessions are refused on other endpoint types and `message-format` on Service Bus; a topic source needs a subscription, a target none; Service Bus is refused as dead-letter endpoint for now; routes must reference a defined connection (`omb.servicebus.<name>`).
+- Expected: a Service Bus connection has either a connection string (SAS) or a namespace (Entra ID), not both and not neither; a namespace must be a host name; the connection string never appears in `toString()`; an endpoint needs a connection and either a queue or a topic; a subscription only with a topic; `sessions` defaults to false; topic, subscription and sessions are refused on other endpoint types and `message-format` on Service Bus; a topic source needs a subscription, a target none; a Service Bus dead-letter endpoint must be a queue without sessions; routes must reference a defined connection (`omb.servicebus.<name>`).
 
 ### T-76 Service Bus source and target (unit test)
 - Class: `bridge.ServiceBusEndpointTest` (4 tests)
@@ -337,6 +337,11 @@ No mocks are used: every test talks to a real broker or share.
 ### T-78 Azure workload identity in the Helm chart (chart test)
 - Script: `deploy/helm/omb/tests/test_chart.py`, test `test_azure_workload_identity_uses_the_given_service_account_and_pod_label`
 - Expected: by default no service account is set; `serviceAccountName` and `podLabels` (e.g. `azure.workload.identity/use: "true"`) are put on the pod; selector labels stay unchanged. Failed before the chart change (`KeyError: 'serviceAccountName'`).
+
+### T-79 Service Bus dead letters
+- Class: `deadletter.ServiceBusDeadLetterIT` (4 tests), routes `to-sb-dlq` (RabbitMQ → missing queue, dead letters in Service Bus `sb.dlq`), `from-sb` (Service Bus `sb.dl.src` → missing queue, dead letters in RabbitMQ), `from-topic` (`sb.topic.dl`/`omb`, dead letters in `sb.dlq.topic` with `retention: 3s`), `from-session` (session queue `sb.session.dl`, dead letters in RabbitMQ); no retries.
+- Expected: five failed messages are listed in order with id `ombDeadLetterId`, route, reason, text flag and parking time; listing removes nothing; deleting the third, the fourth and then the first (which the first delete set aside) leaves `dl-2`, `dl-5`; a deleted id is not found again; `sb.dlq` allows two deliveries and its own dead-letter queue stays empty, so passing messages did not use them up; a resent dead letter fails again and is parked again with a new id. A dead letter of a Service Bus source is resent to the queue and delivered once the target exists. Resending a dead letter of a topic source is refused and leaves it in place; it expires after 3 s. A dead letter from session `customer-42` carries `ombDeadLetterSessionId` and, resent while the route is stopped, is in session `customer-42` of the source queue.
+- Mutation checks: abandoning instead of deferring passed messages makes the first test fail (Service Bus moved `dl-1` away after two deliveries); without mapping `ombDeadLetterSessionId` back on resend the session test fails.
 
 ## Manual live checks (step 1)
 
@@ -502,6 +507,19 @@ routes `sb-orders` (queue `omb.in` → RabbitMQ), `to-azure` (RabbitMQ → queue
 
 Screenshots: `omb/service-bus/01` to `05` in the project files.
 
+## Manual live checks (Service Bus dead letters)
+
+Local docker-compose stack with `--profile servicebus`, database mode, route `orders` (RabbitMQ → missing queue, dead letters in Service Bus `omb.dlq` with `retention: 1h`) and `events` (topic `omb.events`/`omb` → missing queue, dead letters in `omb.dlq.events`).
+
+| Check | Result |
+|---|---|
+| `Bestellung 4711..4713` appear in order on the dead-letter page with reason, time, attempts and expiry | OK |
+| *Delete* on the middle one removes only it; *Resend* on the first: it fails again and is parked again at the end under a new id | OK |
+| `omb.dlq` afterwards: `4713` deferred with delivery count 1, `4711` active; the queue's own dead-letter queue is empty | OK |
+| Route `events` (topic source): no *Resend* button, the page explains why | OK |
+
+Screenshots: `omb/service-bus-dead-letters/01` to `04` in the project files.
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -526,3 +544,4 @@ Screenshots: `omb/service-bus/01` to `05` in the project files.
 | 2026-12-09 | dead-letter retention branch, after the fix | `mvn verify` | 124 run (68 unit + 56 integration), 0 failures, 0 errors, 0 skipped |
 | 2026-12-09 | azure-service-bus branch | `mvn verify` | 148 run (84 unit + 64 integration), 0 failures, 0 errors, 0 skipped; afterwards `ServiceBusBridgeIT` (7) and `ConnectionTesterIT` again after the connection-test fix, all passed (the new unit tests did not compile before the implementation) |
 | 2026-12-09 | azure-service-bus branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 17 run, all passed (T-78 failed before the chart change) |
+| 2026-12-09 | service-bus-dead-letters branch | `mvn verify` | 152 run (84 unit + 68 integration), 0 failures, 0 errors, 0 skipped (T-79 did not compile before the store existed) |
