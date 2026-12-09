@@ -343,6 +343,15 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: five failed messages are listed in order with id `ombDeadLetterId`, route, reason, text flag and parking time; listing removes nothing; deleting the third, the fourth and then the first (which the first delete set aside) leaves `dl-2`, `dl-5`; a deleted id is not found again; `sb.dlq` allows two deliveries and its own dead-letter queue stays empty, so passing messages did not use them up; a resent dead letter fails again and is parked again with a new id. A dead letter of a Service Bus source is resent to the queue and delivered once the target exists. Resending a dead letter of a topic source is refused and leaves it in place; it expires after 3 s. A dead letter from session `customer-42` carries `ombDeadLetterSessionId` and, resent while the route is stopped, is in session `customer-42` of the source queue.
 - Mutation checks: abandoning instead of deferring passed messages makes the first test fail (Service Bus moved `dl-1` away after two deliveries); without mapping `ombDeadLetterSessionId` back on resend the session test fails.
 
+### T-80 Local quick start logins
+- Class: `dev.DevQuickstartIT` (9 tests), bridge started with `config/dev-local.yml` and `config/dev-oidc.yml` (issuer moved to the test Keycloak's random port), Keycloak 26.4 with the dev realm `dev/keycloak/omb-realm.json`.
+- Expected: `ada`, `otto` and `vera` log in through the local form with their documented passwords and see the overview as admin, operator and viewer; a wrong password goes back to `/login?error`; the login page offers "Log in with Keycloak"; `kim`, `kate` and `vic` log in through Keycloak as admin, operator and viewer; `nora` (no bridge role) gets 403.
+- Mutation check: with `ada` changed to operator in `config/dev-local.yml` the local login test fails.
+
+### T-81 Local quick start files fit together
+- Class: `dev.DevSetupTest` (2 tests).
+- Expected: the `keycloak` service of `docker-compose.yml` runs only with profile `keycloak`, imports `dev/keycloak/omb-realm.json` (which exists) with `start-dev --import-realm`, and listens on port 8180, which is the port of the issuer in `config/dev-oidc.yml`; the `rabbitmq` service mounts `dev/rabbitmq/`, whose definitions declare every RabbitMQ queue of `config/example-routes.yml` as durable and bring the `omb` user with full permissions on `/` (definitions loaded at boot replace the default user). Both tests failed before the files existed.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -520,6 +529,20 @@ Local docker-compose stack with `--profile servicebus`, database mode, route `or
 
 Screenshots: `omb/service-bus-dead-letters/01` to `04` in the project files.
 
+## Manual live checks (local quick start)
+
+Commands of the README *Quick start* on a fresh RabbitMQ container: `docker compose --profile keycloak up -d`, `mvn package -DskipTests`, then the bridge with `config/example-routes.yml`, `config/dev-local.yml` and `config/dev-oidc.yml`. Driven with Playwright in Chrome. Screenshots in the project files (`omb/dev-quickstart/`).
+
+| Check | Result |
+|---|---|
+| RabbitMQ has the queues `omb.in`, `omb.out`, `omb.files`, `omb.to.files` (durable) and accepts `omb` / `omb-secret` | OK |
+| Bridge starts with the three files and reports health UP | OK |
+| Login page offers the local form and "Log in with Keycloak" | OK |
+| `ada` / `ada-pass` logs in locally as admin, all connections UP | OK |
+| `kim` logs in through Keycloak as admin, `vic` as viewer | OK |
+| `nora` is authenticated by Keycloak and refused by the bridge with 403 | OK |
+| A message published to `omb.in` arrives in IBM MQ `DEV.QUEUE.2` (route `rabbit-to-mq`) | OK |
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -545,3 +568,4 @@ Screenshots: `omb/service-bus-dead-letters/01` to `04` in the project files.
 | 2026-12-09 | azure-service-bus branch | `mvn verify` | 148 run (84 unit + 64 integration), 0 failures, 0 errors, 0 skipped; afterwards `ServiceBusBridgeIT` (7) and `ConnectionTesterIT` again after the connection-test fix, all passed (the new unit tests did not compile before the implementation) |
 | 2026-12-09 | azure-service-bus branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 17 run, all passed (T-78 failed before the chart change) |
 | 2026-12-09 | service-bus-dead-letters branch | `mvn verify` | 152 run (84 unit + 68 integration), 0 failures, 0 errors, 0 skipped (T-79 did not compile before the store existed) |
+| 2026-12-09 | dev-quickstart branch | `mvn verify` | 163 run (86 unit + 77 integration), 0 failures, 0 errors, 0 skipped (T-81 failed before the files existed; T-80 fails when `ada` is not admin in `config/dev-local.yml`) |

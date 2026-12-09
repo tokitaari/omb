@@ -9,6 +9,31 @@ Spring Boot. See [ADR 0001](docs/adr/0001-technology-stack.md) for the stack dec
 - Java 21, Maven 3.9+
 - Docker with Compose
 
+## Quick start
+
+Build, test and run the bridge locally with the dev users (local development only):
+
+```sh
+mvn verify                                    # all tests; Docker must be running
+docker compose --profile keycloak up -d       # PostgreSQL, RabbitMQ, IBM MQ, Samba, Keycloak
+docker compose ps                             # wait until all services are "healthy" or "running"
+java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=\
+file:config/example-routes.yml,file:config/dev-local.yml,file:config/dev-oidc.yml
+```
+
+Open http://localhost:8080 and log in:
+
+| Login | Users (password `<name>-pass`) | Configured in |
+|---|---|---|
+| Local form | `ada` (admin), `otto` (operator), `vera` (viewer) | [config/dev-local.yml](config/dev-local.yml) |
+| "Log in with Keycloak" | `kim` (admin), `kate` (operator), `vic` (viewer), `nora` (no bridge role, refused) | [dev/keycloak/omb-realm.json](dev/keycloak/omb-realm.json), [config/dev-oidc.yml](config/dev-oidc.yml) |
+
+Without Keycloak, start `docker compose up -d` and leave out `file:config/dev-oidc.yml`: the
+bridge reads the provider configuration at startup and does not start while Keycloak is down.
+Add `--profile servicebus` for the Azure Service Bus emulator (see below). RabbitMQ creates the
+queues of the example routes at startup (`dev/rabbitmq/definitions.json`); to try a route, publish
+to `omb.in` in the RabbitMQ management UI and watch `DEV.QUEUE.2` in the IBM MQ web console.
+
 ## Local development
 
 Start the local infrastructure:
@@ -26,6 +51,7 @@ docker compose ps   # wait until all services are "healthy"
 | IBM MQ listener | `localhost(1414)`, QM `QM1`, channel `DEV.APP.SVRCONN` | `app` / `omb-secret` |
 | IBM MQ web console | https://localhost:9443/ibmmq/console | `admin` / `omb-admin` |
 | SMB share | `//localhost:1445/Shared` | `omb` / `omb-secret` |
+| Keycloak (profile `keycloak`), realm `omb` | http://localhost:8180 | console `admin` / `admin`; realm users see Quick start |
 | Azure Service Bus emulator (profile `servicebus`) | `localhost:5673`, queues `omb.in`, `omb.out`, `omb.sessions` (sessions), `omb.dlq`, `omb.dlq.events`, topic `omb.events` with subscription `omb` | connection string below |
 
 These credentials are for local development only.

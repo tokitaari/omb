@@ -1,0 +1,23 @@
+# Login with the Keycloak of the local docker-compose stack (profile keycloak). Local development
+# only. Start Keycloak first: the bridge reads the provider configuration at startup.
+#
+#   kim  / kim-pass   admin
+#   kate / kate-pass  operator
+#   vic  / vic-pass   viewer
+#   nora / nora-pass  no bridge role: Keycloak accepts her, the bridge refuses her
+#
+# Run with: java -jar target/omb-*.jar \
+#   --spring.config.additional-location=file:config/example-routes.yml,file:config/dev-local.yml,file:config/dev-oidc.yml
+spring:
+  security:
+    oauth2:
+      client:
+        registration:
+          keycloak:
+            client-id: omb-ui
+            client-secret: omb-ui-secret
+            client-name: Keycloak
+            scope: openid,profile
+        provider:
+          keycloak:
+            issuer-uri: http://localhost:8180/realms/omb

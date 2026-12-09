@@ -12,6 +12,10 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- A local quick start (#15): `config/dev-local.yml` with the local dev users `ada`, `otto` and
+  `vera`, `config/dev-oidc.yml` and a Keycloak in docker compose (profile `keycloak`, port 8180)
+  whose realm has a user for each role and one without a bridge role. The README describes how to
+  build, test, start and log in.
 - Azure Service Bus queues as dead-letter endpoints (#14): dead letters are listed, resent, deleted
   and expired like the others, and passing messages while looking for one does not use up the queue's
   max delivery count. Dead letters from a Service Bus session keep the session id
@@ -128,6 +132,8 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
+- The RabbitMQ of docker compose creates the queues of the example routes at startup (#15), so
+  `config/example-routes.yml` runs without creating them by hand.
 - Route ids may only contain letters, digits, `.`, `_` and `-` and are at most 100 characters
   long (#9), so they can be used in Camel endpoint names and database columns.
 - Configuration stored in the database may use `${...}` only for SMB passwords (#9), which must
