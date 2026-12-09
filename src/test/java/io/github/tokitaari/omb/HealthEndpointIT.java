@@ -14,7 +14,12 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
 
 /**
- * The health endpoint is what Kubernetes probes will use, so it must report every broker connection.
+ * Verifies that {@code /actuator/health} reports overall status and the RabbitMQ and IBM MQ
+ * connections. Kubernetes probes will use this endpoint.
+ *
+ * <p>Setup: application on a random port against the RabbitMQ and IBM MQ containers. Expected:
+ * {@code status}, {@code components.rabbit.status} and {@code components.jms.status} are {@code UP},
+ * and the JMS provider is IBM MQ. See docs/testing/test-catalog.md (T-04).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 class HealthEndpointIT {

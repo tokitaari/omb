@@ -14,6 +14,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+/**
+ * Verifies that the bridge can write a file to an SMB share and read it back via Camel {@code smb}.
+ *
+ * <p>Setup: Samba 4.23.10 container with share {@code Shared}; each run uses a fresh directory.
+ * Expected: the file content read back equals what was written, and the file is deleted after
+ * reading. See docs/testing/test-catalog.md (T-03).
+ */
 @SpringBootTest
 class SmbRoundTripIT {
 
