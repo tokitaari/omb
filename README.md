@@ -162,6 +162,7 @@ local user (`omb.ui.users`):
 | `PUT /api/config?comment=...` | Validate, apply and store as a new version (400 with `errors`, 409 in file mode or when a route cannot start) |
 | `GET /api/config/versions`, `GET /api/config/versions/{n}` | Version list; one version with content and diff |
 | `POST /api/config/versions/{n}/restore` | Apply version `n` again as a new version |
+| `POST /api/config/test` | Connection test for a configuration: one result per endpoint (queue, exchange or share exists) |
 
 ```sh
 curl -u ada:$PASSWORD http://localhost:8080/api/config > omb.yaml
@@ -173,6 +174,15 @@ curl -u ada:$PASSWORD -X PUT -H 'Content-Type: application/yaml' --data-binary @
 ```
 
 In the Helm chart, `configSource: database` sets both settings and seeds from the `config` value.
+
+Admins edit the configuration in the web UI under *Configuration*. The page works on a draft:
+the route and SMB forms and the YAML/JSON text change only the draft. *Validate* shows errors or
+the changes and the diff to the active version, *Test connections* checks that every queue,
+exchange and share exists and can be reached (RabbitMQ passive declarations, IBM MQ open for
+browse or put, SMB login; nothing is sent), and *Apply* puts the draft into operation as a new
+version with a comment. *Import file* loads a YAML or JSON file into the draft; the export links
+download the active configuration. Comments in the text are not kept: the editor writes the
+configuration in a canonical form. In file mode the page validates and exports, but does not apply.
 
 ## Web UI
 

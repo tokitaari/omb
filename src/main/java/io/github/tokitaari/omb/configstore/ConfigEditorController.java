@@ -1,0 +1,269 @@
+package io.github.tokitaari.omb.configstore;
+
+import java.security.Principal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import io.github.tokitaari.omb.config.BridgeRouteDefinition;
+import io.github.tokitaari.omb.config.ConfigCodec;
+import io.github.tokitaari.omb.config.ConfigFormat;
+import io.github.tokitaari.omb.config.OmbProperties;
+import io.github.tokitaari.omb.ui.RouteOverview;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+/**
+ * The configuration editor (admins only). The draft lives in the page; the forms, the format
+ * switch and validation work on the draft and change nothing until <em>Apply</em>.
+ */
+@Controller
+public class ConfigEditorController {
+
+    /** A route row of the draft. */
+    public record RouteRow(String id, String source, String target, String deadLetter) {
+    }
+
+    /** An SMB connection row of the draft. */
+    public record SmbRow(String name, String host, int port, String share, String username) {
+    }
+
+    /** One line of a unified diff with its CSS class: add, del, hunk or context. */
+    public record DiffLine(String css, String text) {
+    }
+
+    private static final String WORKSPACE = "config :: workspace";
+    private static final String RESULT = "config :: result";
+
+    private final ConfigService config;
+    private final DraftEditor editor;
+    private final ConfigCodec codec;
+
+    public ConfigEditorController(ConfigService config, DraftEditor editor, ConfigCodec codec) {
+        this.config = config;
+        this.editor = editor;
+        this.codec = codec;
+    }
+
+    @GetMapping("/config")
+    String page(Model model) {
+        workspace(model, config.export(ConfigFormat.YAML), ConfigFormat.YAML);
+        return "config";
+    }
+
+    @PostMapping("/config/draft/format")
+    String format(@RequestParam String draft, @RequestParam String format, @RequestParam String to, Model model) {
+        ConfigFormat from = ConfigFormat.of(format);
+        ConfigFormat target = ConfigFormat.of(to);
+        ConfigCodec.Result read = codec.read(draft, from);
+        if (!read.valid()) {
+            workspace(model, draft, from);
+            model.addAttribute("formErrors", errorsWith("The text has errors; fix them before switching the format.",
+                    read.errors()));
+            return WORKSPACE;
+        }
+        workspace(model, codec.write(read.config(), target), target);
+        return WORKSPACE;
+    }
+
+    @PostMapping("/config/draft/route-form")
+    String routeForm(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(required = false) String id, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        workspace(model, draft, f);
+        Map<String, String> fields = id == null || id.isBlank() ? new LinkedHashMap<>(Map.of(
+                "source.type", "rabbitmq", "target.type", "rabbitmq")) : editor.routeFields(draft, f, id);
+        openForm(model, "route", id, fields);
+        return WORKSPACE;
+    }
+
+    @PostMapping("/config/draft/route")
+    String saveRoute(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(defaultValue = "") String originalId, @RequestParam Map<String, String> params, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        Map<String, String> fields = fields(params, "route.");
+        DraftEditor.Edit edit = editor.putRoute(draft, f, originalId, fields);
+        return afterEdit(model, edit, f, "route", originalId, fields);
+    }
+
+    @PostMapping("/config/draft/route/remove")
+    String removeRoute(@RequestParam String draft, @RequestParam String format, @RequestParam String id, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        return afterEdit(model, editor.removeRoute(draft, f, id), f, null, null, null);
+    }
+
+    @PostMapping("/config/draft/smb-form")
+    String smbForm(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(required = false) String name, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        workspace(model, draft, f);
+        openForm(model, "smb", name, name == null || name.isBlank() ? new LinkedHashMap<>()
+                : editor.smbFields(draft, f, name));
+        return WORKSPACE;
+    }
+
+    @PostMapping("/config/draft/smb")
+    String saveSmb(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(defaultValue = "") String originalId, @RequestParam Map<String, String> params, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        Map<String, String> fields = fields(params, "smb.");
+        return afterEdit(model, editor.putSmb(draft, f, originalId, fields), f, "smb", originalId, fields);
+    }
+
+    @PostMapping("/config/draft/smb/remove")
+    String removeSmb(@RequestParam String draft, @RequestParam String format, @RequestParam String name,
+            Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        return afterEdit(model, editor.removeSmb(draft, f, name), f, null, null, null);
+    }
+
+    @PostMapping("/config/draft/cancel")
+    String cancel(@RequestParam String draft, @RequestParam String format, Model model) {
+        workspace(model, draft, ConfigFormat.of(format));
+        return WORKSPACE;
+    }
+
+    @PostMapping("/config/validate")
+    String validate(@RequestParam String draft, @RequestParam String format, Model model) {
+        ConfigService.Validation validation = config.validate(draft, ConfigFormat.of(format));
+        model.addAttribute("validation", validation);
+        model.addAttribute("diff", diff(validation.diff()));
+        return RESULT;
+    }
+
+    @PostMapping("/config/test")
+    String test(@RequestParam String draft, @RequestParam String format, Model model) {
+        try {
+            model.addAttribute("checks", config.testConnections(draft, ConfigFormat.of(format)));
+        } catch (ConfigInvalidException e) {
+            model.addAttribute("validation", new ConfigService.Validation(false, e.errors(), null, List.of()));
+        }
+        return RESULT;
+    }
+
+    @PostMapping("/config/apply")
+    String apply(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(defaultValue = "") String comment, Principal user, Model model, RedirectAttributes flash) {
+        ConfigFormat f = ConfigFormat.of(format);
+        try {
+            ConfigService.Applied applied = config.apply(draft, f, user.getName(), comment.isBlank() ? null : comment);
+            flash.addFlashAttribute("message", applied.changes().isEmpty()
+                    ? "No changes; version " + applied.version() + " stays active."
+                    : "Version " + applied.version() + " is active: " + String.join(", ", applied.changes()));
+            return "redirect:/config";
+        } catch (ConfigInvalidException e) {
+            model.addAttribute("validation", new ConfigService.Validation(false, e.errors(), null, List.of()));
+        } catch (ConfigReadOnlyException | ConfigApplyException e) {
+            model.addAttribute("error", e.getMessage());
+        }
+        workspace(model, draft, f);
+        model.addAttribute("comment", comment);
+        return "config";
+    }
+
+    @GetMapping("/config/versions/{version}")
+    String version(@PathVariable long version, Model model) {
+        ConfigStore.Version stored = config.version(version);
+        model.addAttribute("version", stored);
+        model.addAttribute("diff", diff(stored.diff()));
+        model.addAttribute("editable", config.editable());
+        return "config-version";
+    }
+
+    @PostMapping("/config/versions/{version}/restore")
+    String restore(@PathVariable long version, Principal user, RedirectAttributes flash) {
+        try {
+            ConfigService.Applied applied = config.restore(version, user.getName());
+            flash.addFlashAttribute("message", "Version " + applied.version() + " is active: "
+                    + (applied.changes().isEmpty() ? "no changes" : String.join(", ", applied.changes())));
+        } catch (RuntimeException e) {
+            flash.addFlashAttribute("error", "Restoring version " + version + " failed: " + e.getMessage());
+        }
+        return "redirect:/config";
+    }
+
+    // ---- model ---------------------------------------------------------------------------
+
+    private String afterEdit(Model model, DraftEditor.Edit edit, ConfigFormat format, String form, String original,
+            Map<String, String> fields) {
+        workspace(model, edit.text(), format);
+        if (!edit.errors().isEmpty()) {
+            model.addAttribute("formErrors", edit.errors());
+            if (form != null) {
+                openForm(model, form, original, fields);
+            }
+        } else {
+            model.addAttribute("formMessage", "Draft changed. Validate and apply to put it into operation.");
+        }
+        return WORKSPACE;
+    }
+
+    private void openForm(Model model, String kind, String original, Map<String, String> fields) {
+        model.addAttribute("form", kind);
+        model.addAttribute("formOriginal", original == null ? "" : original);
+        model.addAttribute("fields", fields);
+    }
+
+    private void workspace(Model model, String draft, ConfigFormat format) {
+        model.addAttribute("draft", draft);
+        model.addAttribute("format", format.name().toLowerCase());
+        model.addAttribute("source", config.source().name().toLowerCase());
+        model.addAttribute("editable", config.editable());
+        model.addAttribute("activeVersion", config.activeVersion());
+        model.addAttribute("versions", config.versions());
+        ConfigCodec.Result read = codec.read(draft, format);
+        List<RouteRow> routes = new ArrayList<>();
+        List<SmbRow> smb = new ArrayList<>();
+        if (read.valid()) {
+            OmbProperties draftConfig = read.config();
+            for (BridgeRouteDefinition route : draftConfig.routes()) {
+                routes.add(new RouteRow(route.id(), RouteOverview.describe(route.source()),
+                        RouteOverview.describe(route.target()),
+                        route.deadLetter() == null ? null : RouteOverview.describe(route.deadLetter())));
+            }
+            draftConfig.smb().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> smb.add(
+                    new SmbRow(e.getKey(), e.getValue().host(), e.getValue().port(), e.getValue().share(),
+                            e.getValue().username())));
+            model.addAttribute("smbNames", draftConfig.smb().keySet().stream().sorted().toList());
+        } else {
+            model.addAttribute("draftErrors", read.errors());
+            model.addAttribute("smbNames", List.of());
+        }
+        model.addAttribute("routes", routes);
+        model.addAttribute("smb", smb);
+    }
+
+    private static Map<String, String> fields(Map<String, String> params, String prefix) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        params.forEach((name, value) -> {
+            if (name.startsWith(prefix)) {
+                fields.put(name.substring(prefix.length()), value);
+            }
+        });
+        return fields;
+    }
+
+    private static List<String> errorsWith(String first, List<String> errors) {
+        List<String> all = new ArrayList<>();
+        all.add(first);
+        all.addAll(errors);
+        return all;
+    }
+
+    static List<DiffLine> diff(String unified) {
+        if (unified == null || unified.isEmpty()) {
+            return List.of();
+        }
+        return unified.lines().map(line -> new DiffLine(
+                line.startsWith("+++") || line.startsWith("---") ? "file"
+                        : line.startsWith("@@") ? "hunk"
+                        : line.startsWith("+") ? "add"
+                        : line.startsWith("-") ? "del" : "ctx", line)).toList();
+    }
+}

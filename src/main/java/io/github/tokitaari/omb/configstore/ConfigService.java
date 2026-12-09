@@ -34,9 +34,11 @@ public class ConfigService {
     private final ConfigCodec codec;
     private final ConfigRules rules;
     private final AuditLog audit;
+    private final ConnectionTester connections;
 
     public ConfigService(ConfigSource source, ActiveConfiguration active, ConfigStore store, RouteManager routes,
-            ConfigCodec codec, ConfigRules rules, AuditLog audit) {
+            ConfigCodec codec, ConfigRules rules, AuditLog audit, ConnectionTester connections) {
+        this.connections = connections;
         this.source = source;
         this.active = active;
         this.store = store;
@@ -126,6 +128,19 @@ public class ConfigService {
         audit.record(user, action, null, "version " + version, true,
                 (comment == null || comment.isBlank() ? "" : comment + "; ") + String.join(", ", changes.describe()));
         return new Applied(version, changes.describe());
+    }
+
+    /**
+     * Checks that the queues, exchanges and shares of the configuration can be reached.
+     *
+     * @throws ConfigInvalidException if the configuration has errors
+     */
+    public List<ConnectionTester.Check> testConnections(String text, ConfigFormat format) {
+        Validation validation = validate(text, format);
+        if (!validation.valid()) {
+            throw new ConfigInvalidException(validation.errors());
+        }
+        return connections.test(rules.resolve(codec.read(text, format).config()));
     }
 
     public List<ConfigStore.VersionInfo> versions() {

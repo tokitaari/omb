@@ -12,6 +12,14 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Configuration editor in the web UI (#10), page *Configuration* for admins. Routes and SMB
+  connections are edited in forms or directly as YAML or JSON text. *Validate* shows errors or
+  the changes and a coloured diff to the active version. *Test connections* checks that the
+  queues, exchanges and shares exist without sending anything. *Apply* stores a new version
+  with a comment. Versions can be viewed with their diff and restored, and the configuration can
+  be imported from and exported to files. With `omb.config.source=file` the editor validates and
+  exports but does not apply.
+- `POST /api/config/test` runs the connection test for a configuration (#10).
 - Route configuration from the database (#9): with `omb.config.source=database` the routes and
   SMB connections are stored as versions in PostgreSQL (table `OMB_CONFIG_VERSION`, with user,
   time, comment and diff). On the first start the routes from `omb.config.seed-file` become

@@ -1,0 +1,6 @@
+# Initial configuration for ConfigEditorIT.
+omb:
+  routes:
+    - id: ed-one
+      source: {type: rabbitmq, queue: omb.ed.in}
+      target: {type: rabbitmq, queue: omb.ed.out}

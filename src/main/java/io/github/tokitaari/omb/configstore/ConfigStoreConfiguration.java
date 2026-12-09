@@ -80,6 +80,19 @@ public class ConfigStoreConfiguration {
     }
 
     @Bean
+    DraftEditor draftEditor(ConfigCodec configCodec) {
+        return new DraftEditor(configCodec);
+    }
+
+    @Bean
+    ConnectionTester connectionTester(
+            @org.springframework.beans.factory.annotation.Qualifier("ibmMqConnectionFactory")
+            jakarta.jms.ConnectionFactory ibmMq,
+            org.springframework.amqp.rabbit.connection.ConnectionFactory rabbitMq) {
+        return new ConnectionTester(ibmMq, rabbitMq);
+    }
+
+    @Bean
     RouteManager routeManager(CamelContext camelContext, BridgeRoutesFactory bridgeRoutesFactory) {
         return new RouteManager(camelContext, bridgeRoutesFactory);
     }
@@ -87,9 +100,9 @@ public class ConfigStoreConfiguration {
     @Bean
     ConfigService configService(ConfigStoreProperties settings, ActiveConfiguration activeConfiguration,
             ConfigStore configStore, RouteManager routeManager, ConfigCodec configCodec, ConfigRules configRules,
-            AuditLog auditLog) {
+            AuditLog auditLog, ConnectionTester connectionTester) {
         return new ConfigService(settings.source(), activeConfiguration, configStore, routeManager, configCodec,
-                configRules, auditLog);
+                configRules, auditLog, connectionTester);
     }
 
     private static String seed(String location, ResourceLoader resources) throws IOException {
