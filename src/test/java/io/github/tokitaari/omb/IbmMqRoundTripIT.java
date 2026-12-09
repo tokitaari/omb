@@ -13,6 +13,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+/**
+ * Verifies that the {@code ibmmq} Camel component can put to and get from an IBM MQ queue.
+ *
+ * <p>Setup: IBM MQ 10.0.1.0 developer container, queue manager {@code QM1}, channel
+ * {@code DEV.APP.SVRCONN}, user {@code app}. Expected: the message put to {@code DEV.QUEUE.1} is
+ * received unchanged within 10 seconds. See docs/testing/test-catalog.md (T-01).
+ */
 @SpringBootTest
 class IbmMqRoundTripIT {
 

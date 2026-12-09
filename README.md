@@ -42,5 +42,7 @@ curl http://localhost:8080/actuator/health
 mvn verify
 ```
 
+See [docs/testing/test-catalog.md](docs/testing/test-catalog.md) for what each test proves.
+
 Integration tests (`*IT`) start the same container images with Testcontainers, so
 Docker must be running. They do not need `docker compose`.
