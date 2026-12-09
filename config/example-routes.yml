@@ -20,6 +20,7 @@ omb:
       target:
         type: ibmmq
         queue: DEV.QUEUE.2
+        message-format: mqstr   # default; use "jms" to keep the JMS RFH2 header
       redelivery:
         max-redeliveries: 5
         initial-delay: 1s

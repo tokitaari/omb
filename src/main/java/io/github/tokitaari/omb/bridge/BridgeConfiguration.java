@@ -2,6 +2,8 @@ package io.github.tokitaari.omb.bridge;
 
 import java.time.Duration;
 
+import javax.sql.DataSource;
+
 import io.github.tokitaari.omb.config.OmbProperties;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -24,7 +26,8 @@ public class BridgeConfiguration {
     }
 
     @Bean
-    BridgeRoutes bridgeRoutes(OmbProperties properties, ReliableRabbitSender reliableRabbitSender) {
-        return new BridgeRoutes(properties, reliableRabbitSender);
+    BridgeRoutes bridgeRoutes(OmbProperties properties, ReliableRabbitSender reliableRabbitSender,
+            DataSource dataSource) {
+        return new BridgeRoutes(properties, reliableRabbitSender, dataSource);
     }
 }

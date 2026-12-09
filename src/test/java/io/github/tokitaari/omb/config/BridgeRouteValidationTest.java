@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Test;
  */
 class BridgeRouteValidationTest {
 
-    private static final EndpointDefinition MQ = new EndpointDefinition(EndpointType.IBMMQ, "DEV.QUEUE.1", null, null);
-    private static final EndpointDefinition RABBIT = new EndpointDefinition(EndpointType.RABBITMQ, null, "", "omb.in");
+    private static final EndpointDefinition MQ = new EndpointDefinition(EndpointType.IBMMQ, "DEV.QUEUE.1", null, null, null);
+    private static final EndpointDefinition RABBIT = new EndpointDefinition(EndpointType.RABBITMQ, null, "", "omb.in", null);
 
     @Test
     void completeRouteIsAcceptedWithDefaults() {
@@ -43,14 +43,27 @@ class BridgeRouteValidationTest {
 
     @Test
     void ibmMqEndpointNeedsQueue() {
-        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.IBMMQ, null, null, null))
+        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.IBMMQ, null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("queue");
     }
 
     @Test
     void rabbitMqEndpointNeedsQueueOrRoutingKey() {
-        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.RABBITMQ, null, null, null))
+        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.RABBITMQ, null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("queue or routing-key");
+    }
+
+    @Test
+    void ibmMqEndpointWritesPlainMqstrByDefault() {
+        assertThat(MQ.messageFormat()).isEqualTo(MessageFormat.MQSTR);
+        assertThat(new EndpointDefinition(EndpointType.IBMMQ, "Q", null, null, MessageFormat.JMS).messageFormat())
+                .isEqualTo(MessageFormat.JMS);
+    }
+
+    @Test
+    void messageFormatOnRabbitMqEndpointIsRejected() {
+        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.RABBITMQ, "q", null, null, MessageFormat.JMS))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("message-format");
     }
 
     @Test

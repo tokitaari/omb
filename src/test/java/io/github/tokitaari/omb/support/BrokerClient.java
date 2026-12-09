@@ -58,11 +58,48 @@ public final class BrokerClient implements AutoCloseable {
         long deadline = System.currentTimeMillis() + timeoutMillis;
         while (received.size() < count && System.currentTimeMillis() < deadline) {
             Object body = jms.receiveAndConvert(queue);
-            if (body != null) {
+            if (body instanceof byte[] bytes) {
+                received.add(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+            } else if (body != null) {
                 received.add((String) body);
             }
         }
         return received;
+    }
+
+    /** A message as IBM MQ stored it: MQMD format plus text body. */
+    public record RawMqMessage(String mqmdFormat, String body) {
+    }
+
+    /**
+     * Receives one message and reports its MQMD format, which shows whether the sender added a JMS
+     * RFH2 header ({@code MQHRF2}) or wrote a plain string ({@code MQSTR}).
+     */
+    public RawMqMessage receiveRawFromMq(String queue, long timeoutMillis) {
+        return jms.execute(session -> {
+            com.ibm.mq.jakarta.jms.MQQueue destination = new com.ibm.mq.jakarta.jms.MQQueue(queue);
+            destination.setBooleanProperty(WMQConstants.WMQ_MQMD_READ_ENABLED, true);
+            try (jakarta.jms.MessageConsumer consumer = session.createConsumer(destination)) {
+                jakarta.jms.Message message = consumer.receive(timeoutMillis);
+                if (message == null) {
+                    return null;
+                }
+                String body = message instanceof jakarta.jms.TextMessage text
+                        ? text.getText()
+                        : new String(message.getBody(byte[].class), java.nio.charset.StandardCharsets.UTF_8);
+                return new RawMqMessage(message.getStringProperty("JMS_IBM_MQMD_Format").trim(), body);
+            }
+        }, true);
+    }
+
+    /** Publishes raw bytes without content type, as many non-Java producers do. */
+    public void publishBytesToRabbit(String queue, String body, String messageId) {
+        org.springframework.amqp.core.MessageProperties properties = new org.springframework.amqp.core.MessageProperties();
+        properties.setContentType(null);
+        if (messageId != null) {
+            properties.setMessageId(messageId);
+        }
+        rabbit.send("", queue, new Message(body.getBytes(java.nio.charset.StandardCharsets.UTF_8), properties));
     }
 
     public void drainMq(String queue) {

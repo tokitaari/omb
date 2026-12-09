@@ -13,9 +13,10 @@ containers once per test JVM, with the same images and versions as `docker-compo
 | RabbitMQ | `rabbitmq:4.4.1-management` | default Testcontainers admin user |
 | IBM MQ | `icr.io/ibm-messaging/mq:10.0.1.0-r2` | QM `QM1`, channel `DEV.APP.SVRCONN`, user `app` |
 | Samba | `dockurr/samba:4.23.10` | share `Shared`, user `omb` |
+| PostgreSQL | `postgres:18.7` | database `omb`, user `omb` (duplicate detection) |
 
 At start-up it also defines the IBM MQ queues `DEV.OMB.IN`, `DEV.OMB.OUT`, `DEV.OMB.LATE`,
-`DEV.OMB.POISON` and `DEV.OMB.DLQ` with `runmqsc` (the developer image authorises user `app` for `DEV.**`).
+`DEV.OMB.POISON`, `DEV.OMB.DLQ`, `DEV.OMB.MQSTR`, `DEV.OMB.JMS` and `DEV.OMB.DEDUP` with `runmqsc` (the developer image authorises user `app` for `DEV.**`).
 
 Bridge tests observe the bridge only from the outside: `support/BrokerClient.java` puts and
 gets messages with its own IBM MQ JMS and RabbitMQ connections, independent of the code under test.
@@ -53,9 +54,9 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `status`, `components.rabbit.status` and `components.jms.status` are `UP`; `components.jms.details.provider` contains `IBM MQ`.
 
 ### T-05 Route configuration validation (unit test)
-- Class: `config.BridgeRouteValidationTest` (7 tests)
+- Class: `config.BridgeRouteValidationTest` (9 tests)
 - Proves: incomplete or dangerous route definitions are rejected at start-up instead of silently losing messages.
-- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids.
+- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected.
 - Expected: `IllegalArgumentException` with a message naming the problem; defaults as listed.
 
 ### T-06 IBM MQ → RabbitMQ: transformed and in order
@@ -92,6 +93,36 @@ No mocks are used: every test talks to a real broker or share.
 - Steps: put `bad` (transform fails), then `hello world`.
 - Expected: `omb.poison` receives only `world`; `DEV.OMB.DLQ` receives `bad` unchanged (original message, not a partially processed one).
 
+### T-12 IBM MQ target writes plain MQSTR by default
+- Class: `bridge.IbmMqMessageFormatIT.writesPlainMqstrWithoutRfh2ByDefault`
+- Route: RabbitMQ `omb.fmt.mqstr` → `DEV.OMB.MQSTR` (no `message-format`, so default).
+- Steps: publish raw bytes `grüße aus rabbitmq` without content type (as non-Java producers do); receive from `DEV.OMB.MQSTR` with MQMD read enabled.
+- Expected: MQMD format `MQSTR` (no RFH2 header); body equals the sent text including umlauts (UTF-8).
+- Mutation check (2026-12-09): with the MQSTR branch disabled, this test fails.
+
+### T-13 IBM MQ target keeps JMS format when configured
+- Class: `bridge.IbmMqMessageFormatIT.keepsJmsRfh2HeaderWhenConfigured`
+- Route: RabbitMQ `omb.fmt.jms` → `DEV.OMB.JMS` with `message-format: jms`.
+- Expected: MQMD format `MQHRF2`.
+
+### T-14 Duplicates are delivered only once, ids stored in PostgreSQL
+- Class: `bridge.DuplicateDetectionIT.deliversEachSourceMessageIdOnlyOnceAndStoresItPersistently`
+- Route: RabbitMQ `omb.dedup` → `DEV.OMB.DEDUP`.
+- Steps: publish `first` (id `id-1`), `duplicate of first` (id `id-1`), `second` (id `id-2`); try to receive 3 messages (timeout 10 s); query `CAMEL_MESSAGEPROCESSED`.
+- Expected: exactly `first`, `second`; table holds `id-1`, `id-2` for processor `dedup`.
+- Mutation check (2026-12-09): with `skipDuplicate(false)` this test fails.
+
+### T-15 Messages without id are never dropped as duplicates
+- Class: `bridge.DuplicateDetectionIT.messagesWithoutIdAreNeverTreatedAsDuplicates`
+- Steps: publish `no id` twice without message id; try to receive 3 messages (timeout 5 s).
+- Expected: `no id` arrives twice.
+
+### T-16 Expired processed ids are deleted
+- Class: `idempotency.ProcessedIdCleanupIT.deletesOnlyIdsOlderThanRetention`
+- Setup: retention `7d`; insert ids `old` (8 days) and `recent` (6 days) for processor `cleanup-test`.
+- Steps: call `ProcessedIdCleanup.deleteExpired()`.
+- Expected: only `recent` remains.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -117,9 +148,18 @@ Run against `docker compose up -d` with `config/example-routes.yml`
 | Put `hello from ibm mq`, `skip`, `second message` to `DEV.QUEUE.1` (MQ REST API) | `omb.out` holds `HELLO FROM IBM MQ`, `SECOND MESSAGE` in order, persistent, with header `omb-source-message-id`; `skip` dropped | Passed (screenshot 06) |
 | Publish `hello from rabbitmq`, `another one` to `omb.in` (RabbitMQ HTTP API) | `DEV.QUEUE.2` depth 2, payloads intact | Passed (screenshot 07/08, `amqsbcg` browse) |
 
-Observation: a RabbitMQ message without `content_type` arrives in IBM MQ as a JMS bytes message
-with an RFH2 header (format `MQHRF2`). Non-JMS IBM MQ applications may expect plain `MQSTR`
-messages; this is an open design question.
+Observation: a RabbitMQ message without `content_type` arrived in IBM MQ as a JMS bytes message
+with an RFH2 header (format `MQHRF2`). Resolved: IBM MQ targets now write `MQSTR` by default (T-12).
+
+## Manual live checks (MQSTR and duplicate detection)
+
+Run against `docker compose up -d` (now including PostgreSQL) with `config/example-routes.yml`:
+
+| Check | Expected | Result 2026-12-09 |
+|---|---|---|
+| Publish `Bestellung 4711` (id `order-4711`), `Bestellung 4711 (Duplikat)` (id `order-4711`), `Bestellung 4712` (id `order-4712`) to `omb.in` | `DEV.QUEUE.2` holds `Bestellung 4711` and `Bestellung 4712`, both MQMD format `MQSTR` (`amqsbcg`, MQ REST message list) | Passed |
+| `SELECT * FROM CAMEL_MESSAGEPROCESSED` | rows `rabbit-to-mq / order-4711` and `order-4712` | Passed |
+| Restart the bridge, publish id `order-4711` again | consumed from `omb.in`, not delivered (`DEV.QUEUE.2` depth stays 2) | Passed |
 
 ## Results
 
@@ -127,3 +167,4 @@ messages; this is an open design question.
 |---|---|---|---|
 | 2026-12-09 | eff554e | `mvn verify` | 4 run, 0 failures, 0 errors, 0 skipped |
 | 2026-12-09 | step 2 branch | `mvn verify` | 7 unit + 9 integration run, 0 failures, 0 errors, 0 skipped |
+| 2026-12-09 | MQSTR/dedup branch | `mvn verify` | 9 unit + 14 integration run, 0 failures, 0 errors, 0 skipped |

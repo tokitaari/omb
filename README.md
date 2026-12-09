@@ -2,7 +2,7 @@
 
 Bridges messages between SMB (Samba) file shares, IBM MQ and RabbitMQ, with
 configurable filters and transformers. Built with Java 21, Apache Camel and
-Spring Boot. See [ADR 0001](docs/adr/0001-technology-stack.md) for the stack decision.
+Spring Boot. See [ADR 0001](docs/adr/0001-technology-stack.md) for the stack decision and [ADR 0002](docs/adr/0002-duplicate-detection-and-mq-format.md) for duplicate detection and the IBM MQ message format.
 
 ## Prerequisites
 
@@ -20,6 +20,7 @@ docker compose ps   # wait until all services are "healthy"
 
 | Service | Address | Credentials |
 |---|---|---|
+| PostgreSQL (duplicate detection) | `localhost:5432`, database `omb` | `omb` / `omb-secret` |
 | RabbitMQ AMQP | `localhost:5672` | `omb` / `omb-secret` |
 | RabbitMQ management UI | http://localhost:15672 | `omb` / `omb-secret` |
 | IBM MQ listener | `localhost(1414)`, QM `QM1`, channel `DEV.APP.SVRCONN` | `app` / `omb-secret` |
@@ -49,6 +50,7 @@ java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file
 |---|---|
 | `id` | Unique route id |
 | `source`, `target` | `type: ibmmq` with `queue`, or `type: rabbitmq` with `queue` (or, as target, `exchange` + `routing-key`) |
+| `target.message-format` | IBM MQ only: `mqstr` (default, plain string without RFH2 header, readable by any MQ application) or `jms` (JMS message with RFH2 header) |
 | `filter` | Optional [Camel Simple](https://camel.apache.org/components/latest/languages/simple-language.html) predicate; non-matching messages are consumed and dropped |
 | `transform` | Optional Camel Simple expression for the new body |
 | `redelivery` | `max-redeliveries` (default `-1` = forever), `initial-delay` (1s), `max-delay` (1m), exponential back-off |
@@ -57,6 +59,17 @@ java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file
 Delivery is at-least-once and ordered per route: a source message is only acknowledged after the
 target confirmed it (RabbitMQ publisher confirms with `mandatory`, IBM MQ transacted sessions) or
 it was moved to the dead-letter endpoint. RabbitMQ queues and exchanges are not created by the bridge.
+
+Duplicates are filtered by source message id (IBM MQ `MsgId`, RabbitMQ `message_id`). Processed
+ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-up) and deleted after
+`omb.idempotency.retention` (default `7d`). Messages without an id are never treated as duplicates.
+
+| Setting | Default |
+|---|---|
+| `OMB_DB_URL` | `jdbc:postgresql://localhost:5432/omb` |
+| `OMB_DB_USER` / `OMB_DB_PASSWORD` | `omb` / `omb-secret` |
+| `omb.idempotency.retention` | `7d` |
+| `omb.idempotency.cleanup-interval` | `1h` |
 
 ## Tests
 
