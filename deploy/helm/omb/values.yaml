@@ -1,0 +1,83 @@
+# Default values for the Open Message Bridge chart.
+
+image:
+  repository: omb
+  tag: ""            # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Must stay 1: every route uses a single consumer to keep message order. Two instances would
+# consume the same queues in parallel. The Recreate strategy also avoids overlap during upgrades.
+replicaCount: 1
+
+# Connection settings (non-secret). Passwords come from the Secret below.
+rabbitmq:
+  host: rabbitmq
+  port: 5672
+  username: omb
+ibmmq:
+  queueManager: QM1
+  channel: DEV.APP.SVRCONN
+  connName: ibmmq(1414)
+  username: app
+database:
+  url: jdbc:postgresql://postgres:5432/omb
+  username: omb
+
+secrets:
+  # Name of an existing Secret with the keys RABBITMQ_PASSWORD, IBMMQ_PASSWORD, OMB_DB_PASSWORD
+  # and any keys listed in extraEnv. Recommended for production.
+  existingSecret: ""
+  # Only used when existingSecret is empty: the chart creates a Secret from these values.
+  rabbitmqPassword: ""
+  ibmmqPassword: ""
+  databasePassword: ""
+  # Additional Secret keys exposed as environment variables of the same name, e.g. OMB_SMB_NAS_PASSWORD
+  # for "password: ${OMB_SMB_NAS_PASSWORD}" in the bridge configuration.
+  extraEnv: []
+
+# Bridge configuration (omb.smb and omb.routes), mounted as /config/application.yml.
+# Do not put passwords here; reference environment variables from the Secret instead.
+# Write Camel expressions as $simple{...}.
+config: |
+  omb:
+    smb: {}
+    routes: []
+
+javaOpts: "-XX:MaxRAMPercentage=75"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    memory: 768Mi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+service:
+  port: 8080
+
+metrics:
+  serviceMonitor:
+    # Requires the Prometheus Operator CRDs.
+    enabled: false
+    interval: 30s
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

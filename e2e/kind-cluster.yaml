@@ -1,0 +1,15 @@
+# kind cluster for the end-to-end test.
+# The two patches are only needed on hosts with cgroup v1 or a sandboxed container runtime
+# (as in the cloud build environment) and are harmless elsewhere.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.cri.v1.runtime"]
+      restrict_oom_score_adj = true
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: KubeletConfiguration
+        failCgroupV1: false

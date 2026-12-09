@@ -94,6 +94,36 @@ ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-u
 | `omb.idempotency.retention` | `7d` |
 | `omb.idempotency.cleanup-interval` | `1h` |
 
+## Kubernetes
+
+Build the image and install the Helm chart:
+
+```sh
+mvn package -DskipTests
+docker build -t <registry>/omb:0.1.0-SNAPSHOT .
+docker push <registry>/omb:0.1.0-SNAPSHOT
+
+kubectl create secret generic omb-credentials \
+  --from-literal=RABBITMQ_PASSWORD=... --from-literal=IBMMQ_PASSWORD=... --from-literal=OMB_DB_PASSWORD=...
+helm install omb deploy/helm/omb \
+  --set image.repository=<registry>/omb --set secrets.existingSecret=omb-credentials \
+  -f my-values.yaml
+```
+
+- Bridge routes and SMB connections go into `config` in the values (see `e2e/values-e2e.yaml`).
+  Passwords stay in the Secret: list extra keys under `secrets.extraEnv` and reference them as
+  `${KEY}` in `config`.
+- Exactly one replica with the `Recreate` strategy: each route has a single consumer to keep order,
+  so the chart refuses `replicaCount` other than 1.
+- Probes: liveness `/actuator/health/liveness` (does not depend on brokers), readiness
+  `/actuator/health/readiness` (RabbitMQ, IBM MQ and database must be reachable).
+- Metrics: `/actuator/prometheus` (per-route counters such as `camel_exchanges_succeeded_total`);
+  the Service has Prometheus scrape annotations, `metrics.serviceMonitor.enabled=true` adds a ServiceMonitor.
+- The PostgreSQL database for duplicate detection is provided by the operator.
+
+Chart tests: `python3 -m unittest discover -s deploy/helm/omb/tests`.
+End-to-end test in a local [kind](https://kind.sigs.k8s.io/) cluster: `e2e/kind-e2e.sh`.
+
 ## Tests
 
 ```sh

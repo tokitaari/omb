@@ -1,0 +1,126 @@
+{{- if ne (int .Values.replicaCount) 1 }}
+{{- fail "replicaCount must be 1: each route has a single consumer to keep message order" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "omb.fullname" . }}
+  labels:
+    {{- include "omb.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    # Never run old and new pod at the same time: both would consume the same queues.
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "omb.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "omb.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      # Give in-flight messages time to finish before the pod is killed.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: omb
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: management
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: SPRING_CONFIG_ADDITIONAL_LOCATION
+              value: optional:file:/config/application.yml
+            - name: JAVA_TOOL_OPTIONS
+              value: {{ .Values.javaOpts | quote }}
+            - name: RABBITMQ_HOST
+              value: {{ .Values.rabbitmq.host | quote }}
+            - name: RABBITMQ_PORT
+              value: {{ .Values.rabbitmq.port | quote }}
+            - name: RABBITMQ_USER
+              value: {{ .Values.rabbitmq.username | quote }}
+            - name: IBMMQ_QMGR
+              value: {{ .Values.ibmmq.queueManager | quote }}
+            - name: IBMMQ_CHANNEL
+              value: {{ .Values.ibmmq.channel | quote }}
+            - name: IBMMQ_CONN_NAME
+              value: {{ .Values.ibmmq.connName | quote }}
+            - name: IBMMQ_USER
+              value: {{ .Values.ibmmq.username | quote }}
+            - name: OMB_DB_URL
+              value: {{ .Values.database.url | quote }}
+            - name: OMB_DB_USER
+              value: {{ .Values.database.username | quote }}
+            {{- range list "RABBITMQ_PASSWORD" "IBMMQ_PASSWORD" "OMB_DB_PASSWORD" }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omb.secretName" $ }}
+                  key: {{ . }}
+            {{- end }}
+            {{- range .Values.secrets.extraEnv }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omb.secretName" $ }}
+                  key: {{ . }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: management
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "omb.fullname" . }}
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

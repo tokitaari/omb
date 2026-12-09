@@ -36,7 +36,14 @@ management:
       show-details: always
       probes:
         enabled: true
+      group:
+        # Kubernetes restarts the pod when liveness fails: never because a broker is down.
+        liveness:
+          include: livenessState
+        # Kubernetes marks the pod not ready while a broker or the database is unreachable.
+        readiness:
+          include: readinessState,rabbit,jms,db
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
