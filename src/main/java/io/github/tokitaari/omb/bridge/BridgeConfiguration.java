@@ -29,10 +29,15 @@ public class BridgeConfiguration {
         return new ReliableRabbitSender(template, confirmTimeout);
     }
 
+    @Bean(destroyMethod = "close")
+    ServiceBusSender serviceBusSender() {
+        return new ServiceBusSender();
+    }
+
     @Bean
-    BridgeRoutesFactory bridgeRoutesFactory(ReliableRabbitSender reliableRabbitSender, DataSource dataSource,
-            MeterRegistry meterRegistry, RouteStateRepository routeStateRepository) {
-        return new BridgeRoutesFactory(reliableRabbitSender, dataSource, meterRegistry, Clock.systemUTC(),
+    BridgeRoutesFactory bridgeRoutesFactory(ReliableRabbitSender reliableRabbitSender, ServiceBusSender serviceBusSender,
+            DataSource dataSource, MeterRegistry meterRegistry, RouteStateRepository routeStateRepository) {
+        return new BridgeRoutesFactory(reliableRabbitSender, serviceBusSender, dataSource, meterRegistry, Clock.systemUTC(),
                 routeStateRepository);
     }
 

@@ -26,6 +26,16 @@ of different classes never compete for the same queue.
 The test SMB share is registered as connection `test` (`omb.smb.test.*`). `BrokerClient` writes,
 lists and reads files on it with its own smbj client.
 
+Tests of the Azure Service Bus connector use `support/ServiceBusInfrastructure.java`, which starts the
+official emulator `mcr.microsoft.com/azure-messaging/servicebus-emulator:latest` with SQL Server
+`mcr.microsoft.com/mssql/server:2022-latest` once per test JVM, only when such a test runs. The emulator
+cannot create entities at runtime; queues, topics and subscriptions come from
+`src/test/resources/servicebus/emulator-config.json`: `sb.in`, `sb.out` (duplicate detection, 5 minutes,
+the emulator's maximum), `sb.lock` (5 s lock, one delivery allowed), `sb.session.in` and `sb.session.out`
+(sessions), topic `sb.topic` with subscriptions `omb` and `check`. It is registered as connection `test`
+(`omb.servicebus.test.connection-string`, a reference to the variable that holds the emulator's
+connection string).
+
 Connection details are injected into the Spring context with `@DynamicPropertySource`.
 No mocks are used: every test talks to a real broker or share.
 
@@ -241,16 +251,16 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: local users are read from the Secret named in `ui.usersSecret` (mounted at `/config-users`, added to `SPRING_CONFIG_ADDITIONAL_LOCATION`); OIDC settings become `SPRING_SECURITY_OAUTH2_CLIENT_*_SSO_*` and `OMB_UI_OIDC_*` variables, the client secret comes from the Secret; OIDC without issuer or client id is refused; the chart-created Secret holds `OIDC_CLIENT_SECRET`.
 
 ### T-49 Configuration as YAML or JSON (unit test)
-- Class: `config.ConfigCodecTest` (9 tests)
-- Expected: the same configuration read from YAML and JSON is equal; writing and reading again gives the same text (canonical form without defaults); unknown keys are reported with their path and the allowed keys (`omb.routes[0].taget: unknown setting (allowed: ...)`); model errors name the property; syntax errors and documents without the root key `omb` are reported; `omb: {}` is an empty configuration; `config/example-routes.yml` and `e2e/values-e2e.yaml` can be read; YAML tags that would create objects are refused; a seed file (Spring `application.yml`) contributes only `omb.routes` and `omb.smb`, and its unknown keys under routes are still reported.
+- Class: `config.ConfigCodecTest` (10 tests)
+- Expected: the same configuration read from YAML and JSON is equal; writing and reading again gives the same text (canonical form without defaults); unknown keys are reported with their path and the allowed keys (`omb.routes[0].taget: unknown setting (allowed: ...)`); model errors name the property; syntax errors and documents without the root key `omb` are reported; `omb: {}` is an empty configuration; `config/example-routes.yml` and `e2e/values-e2e.yaml` can be read; YAML tags that would create objects are refused; a seed file (Spring `application.yml`) contributes only `omb.routes` and `omb.smb`, and its unknown keys under routes are still reported; Service Bus connections (connection string or namespace) and endpoints (topic, subscription, `sessions: true`) are read and written, `sessions: false` is left out.
 
 ### T-50 Rules for stored configuration (unit test)
-- Class: `config.ConfigRulesTest` (5 tests)
-- Expected: SMB passwords must be empty or a reference such as `${OMB_SMB_NAS_PASSWORD}` (a plain password gives an error that names the reference to write); the referenced variable must exist; references are resolved for the running bridge; plain passwords are masked as `******` on export; `${...}` in host, queue and other names is refused, while Camel expressions in `filter` and `file-name` may use it.
+- Class: `config.ConfigRulesTest` (7 tests)
+- Expected: SMB passwords must be empty or a reference such as `${OMB_SMB_NAS_PASSWORD}` (a plain password gives an error that names the reference to write); the referenced variable must exist; references are resolved for the running bridge; plain passwords are masked as `******` on export; `${...}` in host, queue and other names is refused, while Camel expressions in `filter` and `file-name` may use it. Service Bus connection strings follow the same rules as passwords (reference required, variable must exist, resolved, masked); a namespace (Entra ID) needs no secret.
 
 ### T-51 JSON schema (unit test)
-- Class: `config.ConfigSchemaTest` (3 tests)
-- Expected: the example configurations and the canonical output are valid against `config-schema/omb-config.schema.json`; documents with unknown keys, wrong types or missing required endpoint fields are invalid; the schema's properties match the record components of the configuration model, so schema and code cannot drift apart.
+- Class: `config.ConfigSchemaTest` (4 tests)
+- Expected: the example configurations and the canonical output are valid against `config-schema/omb-config.schema.json`; documents with unknown keys, wrong types or missing required endpoint fields are invalid; the schema's properties match the record components of the configuration model, so schema and code cannot drift apart; a Service Bus endpoint needs a connection and either a queue or a topic, a Service Bus connection either a connection string or a namespace.
 
 ### T-52 Which routes a change touches (unit test)
 - Class: `configstore.RouteChangesTest` (3 tests)
@@ -279,17 +289,17 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: the start fails with a message naming the seed file and `omb.smb.nas.password`; no version is stored, so the next start is not blocked by a stored version it cannot run.
 
 ### T-63 Form editing of the draft (unit test)
-- Class: `configstore.DraftEditorTest` (8 tests)
-- Expected: a new route is appended and empty fields are left out; a changed route keeps its position, also when renamed; missing settings, duplicate ids and unknown fields give errors and leave the draft unchanged; a draft with errors must be fixed first; routes can be removed; the form fields of a route reproduce it exactly; SMB connections can be added, edited and removed, but not while a route uses them; the draft keeps its format (YAML or JSON); fields that do not belong to the endpoint type (the form sends all of them) are left out.
+- Class: `configstore.DraftEditorTest` (9 tests)
+- Expected: a new route is appended and empty fields are left out; a changed route keeps its position, also when renamed; missing settings, duplicate ids and unknown fields give errors and leave the draft unchanged; a draft with errors must be fixed first; routes can be removed; the form fields of a route reproduce it exactly; SMB connections can be added, edited and removed, but not while a route uses them; the draft keeps its format (YAML or JSON); fields that do not belong to the endpoint type (the form sends all of them) are left out; Service Bus connections can be added, read back and removed (not while in use), and a route with a Service Bus topic source (subscription, sessions) and queue target can be saved and read back.
 
 ### T-64 Connection test
 - Class: `configstore.ConnectionTesterIT`
 - Expected: one result per endpoint in route order; an existing RabbitMQ queue, an existing exchange and an IBM MQ source queue are OK; a missing RabbitMQ queue (named in the detail), a missing IBM MQ target queue (`2085`), a missing exchange and SMB with a wrong password fail; a missing SMB target directory is OK with the note that it is created on first use.
 
 ### T-65 to T-70 Configuration editor in the web UI
-- Class: `configstore.ConfigEditorIT` (6 ordered tests), database mode, seed `src/test/resources/config/editor-seed.yml`.
+- Class: `configstore.ConfigEditorIT` (7 ordered tests), database mode, seed `src/test/resources/config/editor-seed.yml`.
 - T-65: admins see the editor with mode, active version, draft, route table, *Apply* and export links, and *Configuration* in the navigation; operators get 403 and no link.
-- T-66: the route form is prefilled from the draft; saving adds a route to the draft; a route without source queue shows errors and changes nothing; removing a route changes the draft; nothing is stored or started.
+- T-66: the page lists Service Bus connections; the Service Bus connection form adds one with a namespace (shown as "Entra ID, ..."); the route form offers type `servicebus`, topic, subscription, sessions and the connection; a Service Bus route is saved to the draft; the connection form is prefilled. The route form is prefilled from the draft; saving adds a route to the draft; a route without source queue shows errors and changes nothing; removing a route changes the draft; nothing is stored or started.
 - T-67: validation shows the error path for a typo, or the changes and a coloured diff; the draft can be switched to JSON.
 - T-68: the connection test reports the missing target queue as not found.
 - T-69: *Apply* with a comment redirects with "Version 2 is active: added: ed-two"; the new route delivers; a draft with errors is shown again with the errors and no version is stored.
@@ -310,6 +320,23 @@ No mocks are used: every test talks to a real broker or share.
 ### T-74 Dead-letter retention
 - Class: `deadletter.DeadLetterRetentionIT`, four routes that fail into dead letters: RabbitMQ, IBM MQ (`DEV.OMB.RT.DLQ`) and SMB (`rt-dlq`) with `retention: 3s`, and `rt-keep` (RabbitMQ) without retention; the job's own schedule is set to 1 h and the test runs it.
 - Expected: one dead letter `old` per route, then after 3.5 s one `new`; the run deletes exactly `old` on the three routes with retention and nothing on `rt-keep`; `omb_dead_letters_expired_total` counts 1; the audit log has `dead-letter.expire` by `system` for the three routes; a second run deletes nothing; the dead-letter page says "deleted 3s after" and shows "Expires". Mutation check: when the age is ignored, the test fails because `new` is deleted too.
+
+### T-75 Service Bus configuration (unit test)
+- Class: `config.ServiceBusConfigTest` (7 tests)
+- Expected: a Service Bus connection has either a connection string (SAS) or a namespace (Entra ID), not both and not neither; a namespace must be a host name; the connection string never appears in `toString()`; an endpoint needs a connection and either a queue or a topic; a subscription only with a topic; `sessions` defaults to false; topic, subscription and sessions are refused on other endpoint types and `message-format` on Service Bus; a topic source needs a subscription, a target none; Service Bus is refused as dead-letter endpoint for now; routes must reference a defined connection (`omb.servicebus.<name>`).
+
+### T-76 Service Bus source and target (unit test)
+- Class: `bridge.ServiceBusEndpointTest` (4 tests)
+- Expected: a queue source uses peek-lock, one message at a time, no prefetch, lock renewal for 7 days and the connection string; a topic source with sessions reads subscription `omb`, up to 8 sessions in parallel with one message each, and signs in with Entra ID (`AZURE_IDENTITY`, namespace) without connection string; a message gets the source id as `MessageId`, `text/plain` for text, the source id and dead-letter details as application properties, no other headers; a session target keeps the incoming session id, otherwise the route id; bytes are sent as `application/octet-stream`.
+
+### T-77 Service Bus with the emulator
+- Class: `bridge.ServiceBusBridgeIT` (7 tests), routes `sb-to-rabbit` (queue `sb.in` → RabbitMQ), `rabbit-to-sb` (RabbitMQ → queue `sb.out`), `topic-to-sessions` (`sb.topic`/`omb` → session queue `sb.session.out`), `sessions-to-rabbit` (session queue `sb.session.in` → RabbitMQ), `lock-to-rabbit` (`sb.lock` → RabbitMQ queue that is missing at first, retries every 1 to 2 s).
+- Expected: 30 queue messages arrive in order and `sb.in` is empty afterwards (completed); 20 RabbitMQ messages arrive in order with the RabbitMQ message id as `MessageId` and application property; with duplicate detection on `sb.out`, a second send with the same source id is dropped; 10 topic messages arrive in order in session `topic-to-sessions`; two interleaved sessions (`a`, `b`) each arrive in order; while the route retries for 15 s (three lock durations), the lock is renewed: after the target queue appears both messages arrive once and in order, `sb.lock` is empty and its dead-letter queue too (one delivery allowed, so an expired lock would have dead-lettered the message); the connection test reports a readable queue, a writable topic, a readable session queue (the waiting message is only peeked and still there afterwards), a missing queue, a missing subscription and a namespace that does not answer (also for a session source, where "no session waiting" must not count as reachable).
+- Mutation checks: without lock renewal (`maxAutoLockRenewDuration=0`) the lock test fails; without `MessageId` the message-id test and the duplicate-detection test fail; when any timeout counts as "no session waiting", the connection test fails (found in the live check, where an unreachable Entra ID namespace was reported as OK).
+
+### T-78 Azure workload identity in the Helm chart (chart test)
+- Script: `deploy/helm/omb/tests/test_chart.py`, test `test_azure_workload_identity_uses_the_given_service_account_and_pod_label`
+- Expected: by default no service account is set; `serviceAccountName` and `podLabels` (e.g. `azure.workload.identity/use: "true"`) are put on the pod; selector labels stay unchanged. Failed before the chart change (`KeyError: 'serviceAccountName'`).
 
 ## Manual live checks (step 1)
 
@@ -458,6 +485,23 @@ Local docker-compose stack, route `orders` (RabbitMQ → missing queue, dead let
 
 Screenshots: `omb/dead-letter-retention/01` and `02` in the project files.
 
+## Manual live checks (Azure Service Bus)
+
+Local docker-compose stack with `--profile servicebus` (emulator on `localhost:5673`), bridge in database mode seeded with
+routes `sb-orders` (queue `omb.in` → RabbitMQ), `to-azure` (RabbitMQ → queue `omb.out`, duplicate detection) and
+`sb-events` (topic `omb.events`/`omb` → IBM MQ `DEV.QUEUE.2`), connection `local` as `${OMB_SERVICEBUS_LOCAL_CONNECTION_STRING}`.
+
+| Check | Result |
+|---|---|
+| `order 1..3` sent to `omb.in` arrive in order in `omb.live.sb.orders`; `omb.in` is empty afterwards | OK |
+| `invoice 7`, `invoice 8` published to RabbitMQ arrive in `omb.out` in order (RabbitMQ messages without id get `MessageId` `no-id:...`) | OK |
+| `event A`, `event B` published to the topic arrive in `DEV.QUEUE.2` | OK |
+| Editor: Service Bus connection `azure` (Entra ID) added with the form; route form with type `servicebus`, topic, subscription, sessions; the hidden SMB connection field is disabled and not sent | OK |
+| Connection test: all emulator endpoints OK; the session source on the unreachable `contoso.servicebus.windows.net` first showed OK ("no session waiting"), now fails with "no answer from Service Bus within 10 s" (fixed, see T-77) | Fixed |
+| Applying route `sessions-demo` (session queue `omb.sessions` → RabbitMQ) through the API gives version 2 without restart; 6 messages in sessions `kunde-1` and `kunde-2` arrive, each session in order | OK |
+
+Screenshots: `omb/service-bus/01` to `05` in the project files.
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -480,3 +524,5 @@ Screenshots: `omb/dead-letter-retention/01` and `02` in the project files.
 | 2026-12-09 | smb-stable-for branch | `mvn verify` | 67 unit + 55 integration run, 0 failures, 0 errors, 0 skipped (the new validation and URI tests failed before the implementation; T-73 fails when the minimum age is fixed at 1000 ms) |
 | 2026-12-09 | dead-letter retention branch, first run | `mvn verify` | 68 unit + 56 integration run, 3 errors: `WebUiIT` (2) hit a `NullPointerException` because the route's retention lookup mapped a missing retention to `null` before `findFirst()`; `SmbToRabbitMqBridgeIT` timed out once (passed alone afterwards) |
 | 2026-12-09 | dead-letter retention branch, after the fix | `mvn verify` | 124 run (68 unit + 56 integration), 0 failures, 0 errors, 0 skipped |
+| 2026-12-09 | azure-service-bus branch | `mvn verify` | 148 run (84 unit + 64 integration), 0 failures, 0 errors, 0 skipped; afterwards `ServiceBusBridgeIT` (7) and `ConnectionTesterIT` again after the connection-test fix, all passed (the new unit tests did not compile before the implementation) |
+| 2026-12-09 | azure-service-bus branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 17 run, all passed (T-78 failed before the chart change) |

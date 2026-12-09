@@ -60,13 +60,35 @@ class ConfigSchemaTest {
     }
 
     @Test
+    void checksServiceBusEndpointsAndConnections() throws Exception {
+        Schema schema = schema();
+        assertThat(schema.validate("""
+                omb:
+                  servicebus:
+                    azure: {connection-string: "${SB}"}
+                    entra: {namespace: contoso.servicebus.windows.net}
+                  routes:
+                    - id: r
+                      source: {type: servicebus, connection: entra, topic: t, subscription: s, sessions: true}
+                      target: {type: servicebus, connection: azure, queue: q}
+                """, InputFormat.YAML)).isEmpty();
+        assertThat(schema.validate("omb: {routes: [{id: r, source: {type: servicebus, connection: a}, target: {type: ibmmq, queue: Q}}]}",
+                InputFormat.YAML)).isNotEmpty();
+        assertThat(schema.validate("omb: {routes: [{id: r, source: {type: servicebus, connection: a, queue: q, topic: t}, target: {type: ibmmq, queue: Q}}]}",
+                InputFormat.YAML)).isNotEmpty();
+        assertThat(schema.validate("omb: {servicebus: {a: {connection-string: x, namespace: y}}}", InputFormat.YAML)).isNotEmpty();
+        assertThat(schema.validate("omb: {servicebus: {a: {}}}", InputFormat.YAML)).isNotEmpty();
+    }
+
+    @Test
     void schemaListsExactlyTheSettingsOfTheConfigurationModel() throws Exception {
         JsonNode root;
         try (InputStream in = ConfigSchemaTest.class.getResourceAsStream(SCHEMA)) {
             root = JsonMapper.builder().build().readTree(in);
         }
         Map<String, Class<?>> defs = Map.of("route", BridgeRouteDefinition.class, "endpoint", EndpointDefinition.class,
-                "smbConnection", SmbConnection.class, "redelivery", RedeliveryPolicy.class);
+                "smbConnection", SmbConnection.class, "serviceBusConnection", ServiceBusConnection.class,
+                "redelivery", RedeliveryPolicy.class);
         defs.forEach((def, type) -> assertThat(names(root.path("$defs").path(def).path("properties")))
                 .as(def).isEqualTo(components(type)));
         assertThat(names(root.path("properties").path("omb").path("properties"))).isEqualTo(components(OmbProperties.class));

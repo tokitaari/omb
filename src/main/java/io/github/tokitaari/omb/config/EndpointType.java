@@ -4,5 +4,6 @@ package io.github.tokitaari.omb.config;
 public enum EndpointType {
     IBMMQ,
     RABBITMQ,
-    SMB
+    SMB,
+    SERVICEBUS
 }

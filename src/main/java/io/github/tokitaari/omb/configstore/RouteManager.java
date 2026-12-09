@@ -71,7 +71,7 @@ public class RouteManager {
         }
         Set<String> wanted = Set.copyOf(ids);
         List<BridgeRouteDefinition> routes = config.routes().stream().filter(r -> wanted.contains(r.id())).toList();
-        camel.addRoutes(routesFactory.create(new OmbProperties(routes, config.smb())));
+        camel.addRoutes(routesFactory.create(new OmbProperties(routes, config.smb(), config.servicebus())));
     }
 
     /** Stops the main route first, so messages in progress can still reach the dead-letter route. */

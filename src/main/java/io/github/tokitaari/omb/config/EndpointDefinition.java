@@ -10,7 +10,9 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  * <p>IBM MQ endpoints need a {@code queue}. RabbitMQ endpoints need a {@code queue} (published via
  * the default exchange, consumed directly) or, as a target only, an {@code exchange} with a
  * {@code routing-key}. SMB endpoints need a {@code connection} (see {@link SmbConnection}) and a
- * {@code directory}.
+ * {@code directory}. Azure Service Bus endpoints need a {@code connection} (see
+ * {@link ServiceBusConnection}) and a {@code queue} or a {@code topic}; a topic source also needs a
+ * {@code subscription}.
  *
  * @param type       endpoint kind
  * @param queue      queue name
@@ -26,25 +28,38 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  *                      still being written are skipped; absent means {@link #DEFAULT_STABLE_FOR}
  * @param retention     dead-letter endpoints only: dead letters older than this are deleted; absent
  *                      means they are kept until someone resends or deletes them
+ * @param topic         Service Bus only: topic name, instead of a queue
+ * @param subscription  Service Bus topic source only: subscription to read from
+ * @param sessions      Service Bus only: the queue or subscription requires sessions. A source then
+ *                      reads several sessions in parallel, each in order; a target writes every
+ *                      message with the session id it came with, otherwise the route id as session id
  */
 public record EndpointDefinition(
         EndpointType type, String queue, String exchange, String routingKey, MessageFormat messageFormat,
         String connection, String directory, String fileName, AfterRead afterRead, Duration stableFor,
-        Duration retention) {
+        Duration retention, String topic, String subscription, Boolean sessions) {
 
     /** How long an SMB source file must be unchanged before it is read, unless stable-for says otherwise. */
     public static final Duration DEFAULT_STABLE_FOR = Duration.ofSeconds(1);
 
-    /** An endpoint without stable-for and retention. */
+    /** An endpoint without stable-for, retention and Service Bus settings. */
     public EndpointDefinition(EndpointType type, String queue, String exchange, String routingKey,
             MessageFormat messageFormat, String connection, String directory, String fileName, AfterRead afterRead) {
         this(type, queue, exchange, routingKey, messageFormat, connection, directory, fileName, afterRead, null, null);
     }
 
+    /** An endpoint without Service Bus settings. */
+    public EndpointDefinition(EndpointType type, String queue, String exchange, String routingKey,
+            MessageFormat messageFormat, String connection, String directory, String fileName, AfterRead afterRead,
+            Duration stableFor, Duration retention) {
+        this(type, queue, exchange, routingKey, messageFormat, connection, directory, fileName, afterRead,
+                stableFor, retention, null, null, null);
+    }
+
     @ConstructorBinding
     public EndpointDefinition {
         if (type == null) {
-            throw new IllegalArgumentException("endpoint type is required (ibmmq, rabbitmq or smb)");
+            throw new IllegalArgumentException("endpoint type is required (ibmmq, rabbitmq, smb or servicebus)");
         }
         switch (type) {
             case IBMMQ -> {
@@ -69,6 +84,24 @@ public record EndpointDefinition(
                 rejectMessageFormat(messageFormat);
                 afterRead = afterRead == null ? AfterRead.MOVE : afterRead;
             }
+            case SERVICEBUS -> {
+                if (isBlank(connection)) {
+                    throw new IllegalArgumentException("servicebus endpoint requires a connection");
+                }
+                if (isBlank(queue) == isBlank(topic)) {
+                    throw new IllegalArgumentException(isBlank(queue)
+                            ? "servicebus endpoint requires a queue or a topic"
+                            : "servicebus endpoint requires a queue or a topic, not both");
+                }
+                if (!isBlank(subscription) && isBlank(topic)) {
+                    throw new IllegalArgumentException("subscription applies only to servicebus topics");
+                }
+                rejectMessageFormat(messageFormat);
+                sessions = sessions != null && sessions;
+            }
+        }
+        if (type != EndpointType.SERVICEBUS && (topic != null || subscription != null || sessions != null)) {
+            throw new IllegalArgumentException("topic, subscription and sessions apply only to servicebus endpoints");
         }
         if (stableFor != null && type != EndpointType.SMB) {
             throw new IllegalArgumentException("stable-for applies only to smb endpoints");

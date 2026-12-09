@@ -69,6 +69,39 @@ public class DraftEditor {
         return change(draft, format, tree -> smb(tree).remove(name));
     }
 
+    /** Adds or replaces a Service Bus connection; the field {@code name} is its key under {@code omb.servicebus}. */
+    public Edit putServiceBus(String draft, ConfigFormat format, String originalName, Map<String, String> fields) {
+        return change(draft, format, tree -> {
+            Map<String, Object> connection = nest(fields);
+            Object name = connection.remove("name");
+            Map<String, Object> servicebus = servicebus(tree);
+            if (originalName != null && !originalName.isBlank()) {
+                servicebus.remove(originalName);
+            }
+            servicebus.put(name == null ? "" : name.toString(), connection);
+        });
+    }
+
+    public Edit removeServiceBus(String draft, ConfigFormat format, String name) {
+        return change(draft, format, tree -> {
+            servicebus(tree).remove(name);
+            if (servicebus(tree).isEmpty()) {
+                tree.remove("servicebus");
+            }
+        });
+    }
+
+    public Map<String, String> serviceBusFields(String draft, ConfigFormat format, String name) {
+        ConfigCodec.Result read = codec.read(draft, format);
+        if (!read.valid() || !read.config().servicebus().containsKey(name)) {
+            return Map.of();
+        }
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("name", name);
+        fields.putAll(flatten(servicebus(codec.tree(read.config())).get(name)));
+        return fields;
+    }
+
     /** The form fields of a route of the draft; empty if the draft is invalid or has no such route. */
     public Map<String, String> routeFields(String draft, ConfigFormat format, String id) {
         ConfigCodec.Result read = codec.read(draft, format);
@@ -122,6 +155,11 @@ public class DraftEditor {
         return (Map<String, Object>) tree.computeIfAbsent("smb", key -> new LinkedHashMap<>());
     }
 
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> servicebus(Map<String, Object> tree) {
+        return (Map<String, Object>) tree.computeIfAbsent("servicebus", key -> new LinkedHashMap<>());
+    }
+
     private static int indexOf(List<Object> routes, String id) {
         if (id == null || id.isBlank()) {
             return -1;
@@ -138,7 +176,8 @@ public class DraftEditor {
     private static final Map<String, List<String>> ENDPOINT_SETTINGS = Map.of(
             "rabbitmq", List.of("type", "queue", "exchange", "routing-key", "retention"),
             "ibmmq", List.of("type", "queue", "message-format", "retention"),
-            "smb", List.of("type", "connection", "directory", "file-name", "after-read", "stable-for", "retention"));
+            "smb", List.of("type", "connection", "directory", "file-name", "after-read", "stable-for", "retention"),
+            "servicebus", List.of("type", "connection", "queue", "topic", "subscription", "sessions", "retention"));
 
     private static final List<String> ENDPOINTS = List.of("source", "target", "dead-letter");
 

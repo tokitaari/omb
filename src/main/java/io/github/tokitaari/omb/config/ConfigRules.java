@@ -10,9 +10,9 @@ import java.util.regex.Pattern;
 import org.springframework.core.env.Environment;
 
 /**
- * Rules for configuration edited at runtime. Passwords are never stored: the configuration holds
- * a reference such as {@code ${OMB_SMB_NAS_PASSWORD}}, resolved from the environment (the
- * Kubernetes Secret) when the configuration is applied.
+ * Rules for configuration edited at runtime. Passwords and Service Bus connection strings are never
+ * stored: the configuration holds a reference such as {@code ${OMB_SMB_NAS_PASSWORD}}, resolved from
+ * the environment (the Kubernetes Secret) when the configuration is applied.
  */
 public class ConfigRules {
 
@@ -40,6 +40,21 @@ public class ConfigRules {
                 errors.add("omb.smb." + name + ".password: variable " + reference.group(1) + " is not set");
             }
         });
+        config.servicebus().forEach((name, connection) -> {
+            if (connection.usesEntraId()) {
+                noPlaceholder(errors, "omb.servicebus." + name + ".namespace", connection.namespace());
+                return;
+            }
+            Matcher reference = REFERENCE.matcher(connection.connectionString());
+            if (!reference.matches()) {
+                errors.add("omb.servicebus." + name + ".connection-string: write a reference such as ${OMB_SERVICEBUS_"
+                        + name.toUpperCase().replaceAll("[^A-Z0-9]", "_")
+                        + "_CONNECTION_STRING} and put the connection string into the Kubernetes Secret,"
+                        + " not the connection string itself");
+            } else if (!environment.containsProperty(reference.group(1))) {
+                errors.add("omb.servicebus." + name + ".connection-string: variable " + reference.group(1) + " is not set");
+            }
+        });
         config.smb().forEach((name, c) -> {
             noPlaceholder(errors, "omb.smb." + name + ".host", c.host());
             noPlaceholder(errors, "omb.smb." + name + ".share", c.share());
@@ -65,11 +80,13 @@ public class ConfigRules {
         noPlaceholder(errors, path + ".routing-key", endpoint.routingKey());
         noPlaceholder(errors, path + ".connection", endpoint.connection());
         noPlaceholder(errors, path + ".directory", endpoint.directory());
+        noPlaceholder(errors, path + ".topic", endpoint.topic());
+        noPlaceholder(errors, path + ".subscription", endpoint.subscription());
     }
 
     private static void noPlaceholder(List<String> errors, String path, String value) {
         if (value != null && value.contains("${")) {
-            errors.add(path + ": placeholders such as ${...} are only resolved in password");
+            errors.add(path + ": placeholders such as ${...} are only resolved in password and connection-string");
         }
     }
 
@@ -78,7 +95,10 @@ public class ConfigRules {
         Map<String, SmbConnection> smb = new LinkedHashMap<>();
         config.smb().forEach((name, c) -> smb.put(name, new SmbConnection(c.host(), c.port(), c.share(),
                 c.username(), environment.resolveRequiredPlaceholders(c.password()), c.domain())));
-        return new OmbProperties(config.routes(), smb);
+        Map<String, ServiceBusConnection> servicebus = new LinkedHashMap<>();
+        config.servicebus().forEach((name, c) -> servicebus.put(name, c.usesEntraId() ? c
+                : new ServiceBusConnection(environment.resolveRequiredPlaceholders(c.connectionString()), null)));
+        return new OmbProperties(config.routes(), smb, servicebus);
     }
 
     /** Hides passwords that are not references, e.g. from configuration files with plain values. */
@@ -87,6 +107,10 @@ public class ConfigRules {
         config.smb().forEach((name, c) -> smb.put(name, new SmbConnection(c.host(), c.port(), c.share(),
                 c.username(), c.password().isEmpty() || REFERENCE.matcher(c.password()).matches()
                         ? c.password() : "******", c.domain())));
-        return new OmbProperties(config.routes(), smb);
+        Map<String, ServiceBusConnection> servicebus = new LinkedHashMap<>();
+        config.servicebus().forEach((name, c) -> servicebus.put(name,
+                c.usesEntraId() || REFERENCE.matcher(c.connectionString()).matches() ? c
+                        : new ServiceBusConnection("******", null)));
+        return new OmbProperties(config.routes(), smb, servicebus);
     }
 }

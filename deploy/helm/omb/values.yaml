@@ -7,6 +7,12 @@ image:
 
 imagePullSecrets: []
 
+# Existing service account for the pod, e.g. one annotated with azure.workload.identity/client-id for
+# Azure Service Bus connections that sign in with Microsoft Entra ID (namespace instead of connection string).
+serviceAccountName: ""
+# Additional pod labels, e.g. azure.workload.identity/use: "true" for Azure workload identity.
+podLabels: {}
+
 # Must stay 1: every route uses a single consumer to keep message order. Two instances would
 # consume the same queues in parallel. The Recreate strategy also avoids overlap during upgrades.
 replicaCount: 1
@@ -36,7 +42,8 @@ secrets:
   # Client secret of the web UI at the identity provider (only with ui.oidc.enabled).
   oidcClientSecret: ""
   # Additional Secret keys exposed as environment variables of the same name, e.g. OMB_SMB_NAS_PASSWORD
-  # for "password: ${OMB_SMB_NAS_PASSWORD}" in the bridge configuration.
+  # for "password: ${OMB_SMB_NAS_PASSWORD}" or OMB_SERVICEBUS_AZURE_CONNECTION_STRING for
+  # "connection-string: ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}" in the bridge configuration.
   extraEnv: []
 
 # Web UI on the service port: overview for viewers, route control and dead letters for operators,
@@ -68,7 +75,7 @@ ui:
     operatorRole: omb-operator
     adminRole: omb-admin
 
-# Bridge configuration (omb.smb and omb.routes), mounted as /config/application.yml.
+# Bridge configuration (omb.smb, omb.servicebus and omb.routes), mounted as /config/application.yml.
 # Do not put passwords here; reference environment variables from the Secret instead.
 # Write Camel expressions as $simple{...}.
 config: |

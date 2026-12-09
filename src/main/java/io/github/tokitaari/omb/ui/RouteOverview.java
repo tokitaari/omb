@@ -82,6 +82,9 @@ public class RouteOverview {
                     ? "rabbitmq:" + endpoint.publishRoutingKey()
                     : "rabbitmq:" + endpoint.exchange() + "/" + endpoint.publishRoutingKey();
             case SMB -> "smb:" + endpoint.connection() + ":" + endpoint.directory();
+            case SERVICEBUS -> "servicebus:" + endpoint.connection() + ":" + (endpoint.queue() != null
+                    ? endpoint.queue()
+                    : endpoint.topic() + (endpoint.subscription() == null ? "" : "/" + endpoint.subscription()));
         };
     }
 

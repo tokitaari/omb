@@ -34,6 +34,10 @@ public class ConfigEditorController {
     public record SmbRow(String name, String host, int port, String share, String username) {
     }
 
+    /** A Service Bus connection as listed in the editor: how it signs in, without secrets. */
+    public record ServiceBusRow(String name, String signIn) {
+    }
+
     /** One line of a unified diff with its CSS class: add, del, hunk or context. */
     public record DiffLine(String css, String text) {
     }
@@ -121,6 +125,31 @@ public class ConfigEditorController {
             Model model) {
         ConfigFormat f = ConfigFormat.of(format);
         return afterEdit(model, editor.removeSmb(draft, f, name), f, null, null, null);
+    }
+
+    @PostMapping("/config/draft/servicebus-form")
+    String serviceBusForm(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(required = false) String name, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        workspace(model, draft, f);
+        openForm(model, "servicebus", name, name == null || name.isBlank() ? new LinkedHashMap<>()
+                : editor.serviceBusFields(draft, f, name));
+        return WORKSPACE;
+    }
+
+    @PostMapping("/config/draft/servicebus")
+    String saveServiceBus(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(defaultValue = "") String originalId, @RequestParam Map<String, String> params, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        Map<String, String> fields = fields(params, "servicebus.");
+        return afterEdit(model, editor.putServiceBus(draft, f, originalId, fields), f, "servicebus", originalId, fields);
+    }
+
+    @PostMapping("/config/draft/servicebus/remove")
+    String removeServiceBus(@RequestParam String draft, @RequestParam String format, @RequestParam String name,
+            Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        return afterEdit(model, editor.removeServiceBus(draft, f, name), f, null, null, null);
     }
 
     @PostMapping("/config/draft/cancel")
@@ -220,6 +249,7 @@ public class ConfigEditorController {
         ConfigCodec.Result read = codec.read(draft, format);
         List<RouteRow> routes = new ArrayList<>();
         List<SmbRow> smb = new ArrayList<>();
+        List<ServiceBusRow> servicebus = new ArrayList<>();
         if (read.valid()) {
             OmbProperties draftConfig = read.config();
             for (BridgeRouteDefinition route : draftConfig.routes()) {
@@ -231,12 +261,19 @@ public class ConfigEditorController {
                     new SmbRow(e.getKey(), e.getValue().host(), e.getValue().port(), e.getValue().share(),
                             e.getValue().username())));
             model.addAttribute("smbNames", draftConfig.smb().keySet().stream().sorted().toList());
+            draftConfig.servicebus().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> servicebus.add(
+                    new ServiceBusRow(e.getKey(), e.getValue().usesEntraId()
+                            ? "Entra ID, " + e.getValue().namespace()
+                            : "connection string " + e.getValue().connectionString())));
+            model.addAttribute("serviceBusNames", draftConfig.servicebus().keySet().stream().sorted().toList());
         } else {
             model.addAttribute("draftErrors", read.errors());
             model.addAttribute("smbNames", List.of());
+            model.addAttribute("serviceBusNames", List.of());
         }
         model.addAttribute("routes", routes);
         model.addAttribute("smb", smb);
+        model.addAttribute("servicebus", servicebus);
     }
 
     private static Map<String, String> fields(Map<String, String> params, String prefix) {
