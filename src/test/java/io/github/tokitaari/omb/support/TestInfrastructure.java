@@ -93,6 +93,12 @@ public final class TestInfrastructure {
         registry.add("spring.rabbitmq.username", RABBITMQ::getAdminUsername);
         registry.add("spring.rabbitmq.password", RABBITMQ::getAdminPassword);
 
+        registry.add("omb.smb.test.host", SAMBA::getHost);
+        registry.add("omb.smb.test.port", () -> SAMBA.getMappedPort(445));
+        registry.add("omb.smb.test.share", () -> SMB_SHARE);
+        registry.add("omb.smb.test.username", () -> SMB_USER);
+        registry.add("omb.smb.test.password", () -> SMB_PASSWORD);
+
         registry.add("omb.ibmmq.queue-manager", () -> "QM1");
         registry.add("omb.ibmmq.channel", () -> "DEV.APP.SVRCONN");
         registry.add("omb.ibmmq.conn-name",

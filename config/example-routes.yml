@@ -1,7 +1,16 @@
 # Example bridge routes for the local docker-compose stack.
+# Write Camel Simple expressions as $simple{...}: Spring resolves ${...} itself and would, for
+# example, turn ${date:now:yyyy} into "now:yyyy".
 # Run with: java -jar target/omb-*.jar --spring.config.additional-location=file:config/example-routes.yml
-# The RabbitMQ queues omb.out and omb.in must exist; the bridge does not create broker topology.
+# The RabbitMQ queues omb.out, omb.in, omb.files and omb.to.files must exist; the bridge does not create broker topology.
 omb:
+  smb:
+    local:                       # referenced by SMB endpoints as "connection: local"
+      host: localhost
+      port: 1445
+      share: Shared
+      username: omb
+      password: ${OMB_SMB_PASSWORD:omb-secret}
   routes:
     - id: mq-to-rabbit
       source:
@@ -10,8 +19,8 @@ omb:
       target:
         type: rabbitmq
         queue: omb.out
-      filter: "${body} != 'skip'"
-      transform: "${body.toUpperCase()}"
+      filter: "$simple{body} != 'skip'"
+      transform: "$simple{body.toUpperCase()}"
 
     - id: rabbit-to-mq
       source:
@@ -28,3 +37,23 @@ omb:
       dead-letter:
         type: ibmmq
         queue: DEV.DEAD.LETTER.QUEUE
+
+    - id: files-to-rabbit
+      source:
+        type: smb
+        connection: local
+        directory: outbox
+        after-read: move          # default; moves delivered files to outbox/.done ("delete" removes them)
+      target:
+        type: rabbitmq
+        queue: omb.files
+
+    - id: rabbit-to-files
+      source:
+        type: rabbitmq
+        queue: omb.to.files
+      target:
+        type: smb
+        connection: local
+        directory: inbox
+        file-name: "delivery-$simple{date:now:yyyyMMdd-HHmmssSSS}.txt"

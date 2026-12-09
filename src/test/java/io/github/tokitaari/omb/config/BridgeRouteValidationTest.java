@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -14,8 +15,15 @@ import org.junit.jupiter.api.Test;
  */
 class BridgeRouteValidationTest {
 
-    private static final EndpointDefinition MQ = new EndpointDefinition(EndpointType.IBMMQ, "DEV.QUEUE.1", null, null, null);
-    private static final EndpointDefinition RABBIT = new EndpointDefinition(EndpointType.RABBITMQ, null, "", "omb.in", null);
+    private static final EndpointDefinition MQ = endpoint(EndpointType.IBMMQ, "DEV.QUEUE.1", null, null);
+    private static final EndpointDefinition RABBIT = new EndpointDefinition(
+            EndpointType.RABBITMQ, null, "", "omb.in", null, null, null, null, null);
+
+    private static final SmbConnection NAS = new SmbConnection("nas.example", null, "Shared", "omb", "secret", null);
+
+    private static EndpointDefinition endpoint(EndpointType type, String queue, String connection, String directory) {
+        return new EndpointDefinition(type, queue, null, null, null, connection, directory, null, null);
+    }
 
     @Test
     void completeRouteIsAcceptedWithDefaults() {
@@ -43,27 +51,60 @@ class BridgeRouteValidationTest {
 
     @Test
     void ibmMqEndpointNeedsQueue() {
-        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.IBMMQ, null, null, null, null))
+        assertThatThrownBy(() -> endpoint(EndpointType.IBMMQ, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("queue");
     }
 
     @Test
     void rabbitMqEndpointNeedsQueueOrRoutingKey() {
-        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.RABBITMQ, null, null, null, null))
+        assertThatThrownBy(() -> endpoint(EndpointType.RABBITMQ, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("queue or routing-key");
     }
 
     @Test
     void ibmMqEndpointWritesPlainMqstrByDefault() {
         assertThat(MQ.messageFormat()).isEqualTo(MessageFormat.MQSTR);
-        assertThat(new EndpointDefinition(EndpointType.IBMMQ, "Q", null, null, MessageFormat.JMS).messageFormat())
+        assertThat(new EndpointDefinition(EndpointType.IBMMQ, "Q", null, null, MessageFormat.JMS, null, null, null, null).messageFormat())
                 .isEqualTo(MessageFormat.JMS);
     }
 
     @Test
     void messageFormatOnRabbitMqEndpointIsRejected() {
-        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.RABBITMQ, "q", null, null, MessageFormat.JMS))
+        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.RABBITMQ, "q", null, null, MessageFormat.JMS, null, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("message-format");
+    }
+
+    @Test
+    void smbEndpointNeedsConnectionAndDirectory() {
+        assertThatThrownBy(() -> endpoint(EndpointType.SMB, null, null, "in"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("connection");
+        assertThatThrownBy(() -> endpoint(EndpointType.SMB, null, "nas", null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("directory");
+    }
+
+    @Test
+    void smbSourceMovesProcessedFilesToDoneByDefault() {
+        assertThat(endpoint(EndpointType.SMB, null, "nas", "in").afterRead()).isEqualTo(AfterRead.MOVE);
+    }
+
+    @Test
+    void routeReferencingUnknownSmbConnectionIsRejected() {
+        BridgeRouteDefinition route = new BridgeRouteDefinition("files", endpoint(EndpointType.SMB, null, "nas", "in"),
+                RABBIT, null, null, null, null);
+        assertThatThrownBy(() -> new OmbProperties(List.of(route), Map.of()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("files").hasMessageContaining("nas");
+        assertThat(new OmbProperties(List.of(route), Map.of("nas", NAS)).routes()).hasSize(1);
+    }
+
+    @Test
+    void smbConnectionNeedsHostShareAndUser() {
+        assertThatThrownBy(() -> new SmbConnection(null, null, "Shared", "omb", "x", null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("host");
+        assertThatThrownBy(() -> new SmbConnection("h", null, null, "omb", "x", null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("share");
+        assertThatThrownBy(() -> new SmbConnection("h", null, "Shared", null, "x", null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("username");
+        assertThat(NAS.port()).isEqualTo(445);
     }
 
     @Test
@@ -77,7 +118,7 @@ class BridgeRouteValidationTest {
     @Test
     void duplicateRouteIdsAreRejected() {
         BridgeRouteDefinition route = new BridgeRouteDefinition("r1", MQ, RABBIT, null, null, null, null);
-        assertThatThrownBy(() -> new OmbProperties(List.of(route, route)))
+        assertThatThrownBy(() -> new OmbProperties(List.of(route, route), null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("r1");
     }
 }
