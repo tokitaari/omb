@@ -2,11 +2,14 @@ package io.github.tokitaari.omb.bridge;
 
 import javax.sql.DataSource;
 
+import io.github.tokitaari.omb.config.AfterRead;
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
 import io.github.tokitaari.omb.config.EndpointDefinition;
 import io.github.tokitaari.omb.config.MessageFormat;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.config.RedeliveryPolicy;
+import io.github.tokitaari.omb.config.SmbConnection;
+import org.apache.camel.Exchange;
 import org.apache.camel.Expression;
 import org.apache.camel.LoggingLevel;
 import org.apache.camel.component.jms.JmsConstants;
@@ -116,7 +119,57 @@ public class BridgeRoutes extends RouteBuilder {
             }
             case RABBITMQ -> pipeline.process(exchange ->
                     rabbitSender.send(exchange, target.exchange(), target.publishRoutingKey()));
+            case SMB -> {
+                if (target.fileName() != null && !target.fileName().isBlank()) {
+                    pipeline = pipeline.setHeader(Exchange.FILE_NAME, simple(target.fileName()));
+                } else {
+                    // Keep the source file name when the message came from a file, otherwise use a unique name.
+                    pipeline = pipeline.process(exchange -> {
+                        if (exchange.getMessage().getHeader(Exchange.FILE_NAME) == null) {
+                            exchange.getMessage().setHeader(Exchange.FILE_NAME, DEFAULT_FILE_NAME
+                                    .formatted(java.time.LocalDateTime.now().format(FILE_TIMESTAMP),
+                                            exchange.getExchangeId()));
+                        }
+                    });
+                }
+                pipeline = pipeline.process(exchange ->
+                        validateSmbFileName(exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class)));
+                // Written under a hidden temporary name and renamed when complete, so readers never see partial files.
+                pipeline.to(smbUri(target) + "&tempPrefix=.omb-tmp-&fileExist=Override");
+            }
         }
+    }
+
+    /** Characters SMB does not allow in names; a colon would silently write an alternate data stream. */
+    private static final java.util.regex.Pattern INVALID_SMB_NAME = java.util.regex.Pattern.compile("[:*?\"<>|\\\\\\p{Cntrl}]");
+
+    static void validateSmbFileName(String fileName) {
+        if (fileName == null || fileName.isBlank()) {
+            throw new IllegalArgumentException("SMB target file name is empty");
+        }
+        if (INVALID_SMB_NAME.matcher(fileName).find()) {
+            throw new IllegalArgumentException("SMB target file name '" + fileName
+                    + "' contains a character SMB does not allow (: * ? \" < > | \\ or control characters)."
+                    + " In Spring configuration write Camel expressions as $simple{...} instead of ${...}.");
+        }
+    }
+
+    private static final String DEFAULT_FILE_NAME = "%s-%s.msg";
+    private static final java.time.format.DateTimeFormatter FILE_TIMESTAMP =
+            java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmssSSS");
+
+    private String smbUri(EndpointDefinition endpoint) {
+        SmbConnection connection = properties.smb().get(endpoint.connection());
+        String directory = endpoint.directory().replace('\\', '/').replaceAll("^/+|/+$", "");
+        StringBuilder uri = new StringBuilder("smb:")
+                .append(connection.host()).append(':').append(connection.port())
+                .append('/').append(connection.share()).append('/').append(directory)
+                .append("?username=RAW(").append(connection.username()).append(')')
+                .append("&password=RAW(").append(connection.password()).append(')');
+        if (connection.domain() != null && !connection.domain().isBlank()) {
+            uri.append("&domain=RAW(").append(connection.domain()).append(')');
+        }
+        return uri.toString();
     }
 
     /**
@@ -127,16 +180,37 @@ public class BridgeRoutes extends RouteBuilder {
         return new org.apache.camel.support.ExpressionAdapter() {
             @Override
             public Object evaluate(org.apache.camel.Exchange exchange) {
-                String id = exchange.getMessage().getHeader("JMSMessageID", String.class);
+                org.apache.camel.Message message = exchange.getMessage();
+                String id = message.getHeader("JMSMessageID", String.class);
                 if (id == null) {
-                    id = exchange.getMessage().getHeader("CamelSpringRabbitmqMessageId", String.class);
+                    id = message.getHeader("CamelSpringRabbitmqMessageId", String.class);
                 }
-                return id != null ? id : "no-id:" + exchange.getExchangeId();
+                if (id == null && message.getHeader(Exchange.FILE_NAME_CONSUMED) != null) {
+                    // A file is identified by name, modification time and size; a changed file is a new message.
+                    id = "file:" + message.getHeader(Exchange.FILE_NAME_CONSUMED) + ":"
+                            + message.getHeader(Exchange.FILE_LAST_MODIFIED, Long.class) + ":"
+                            + message.getHeader(Exchange.FILE_LENGTH, Long.class);
+                }
+                if (id == null) {
+                    return "no-id:" + exchange.getExchangeId();
+                }
+                // The id column holds 100 characters; long ids (e.g. file paths) are stored as a hash.
+                return id.length() <= 100 ? id : "sha256:" + sha256(id);
             }
         };
     }
 
-    static String sourceUri(EndpointDefinition source) {
+    private static String sha256(String value) {
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(hash);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    String sourceUri(EndpointDefinition source) {
         return switch (source.type()) {
             // Transacted session (see IbmMqConfiguration) with a single consumer keeps order.
             case IBMMQ -> "ibmmq:queue:" + source.queue()
@@ -146,6 +220,12 @@ public class BridgeRoutes extends RouteBuilder {
             case RABBITMQ -> "spring-rabbitmq:default?queues=" + source.queue()
                     + "&autoDeclare=false&concurrentConsumers=1&prefetchCount=1"
                     + "&acknowledgeMode=AUTO&rejectAndDontRequeue=false";
+            // Only files unchanged for 1 s are read (others may still be uploading); hidden files are skipped.
+            // Oldest first, then by name, keeps order. Delivered files are moved to .done or deleted.
+            case SMB -> smbUri(source)
+                    + "&readLock=changed&readLockMinAge=1000&readLockCheckInterval=500"
+                    + "&sortBy=file:modified;file:name&delay=1000"
+                    + (source.afterRead() == AfterRead.DELETE ? "&delete=true" : "&move=.done");
         };
     }
 }

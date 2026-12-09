@@ -23,6 +23,9 @@ gets messages with its own IBM MQ JMS and RabbitMQ connections, independent of t
 Each bridge test class gets its own Spring context with one route (`@DirtiesContext`), so routes
 of different classes never compete for the same queue.
 
+The test SMB share is registered as connection `test` (`omb.smb.test.*`). `BrokerClient` writes,
+lists and reads files on it with its own smbj client.
+
 Connection details are injected into the Spring context with `@DynamicPropertySource`.
 No mocks are used: every test talks to a real broker or share.
 
@@ -54,9 +57,9 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `status`, `components.rabbit.status` and `components.jms.status` are `UP`; `components.jms.details.provider` contains `IBM MQ`.
 
 ### T-05 Route configuration validation (unit test)
-- Class: `config.BridgeRouteValidationTest` (9 tests)
+- Class: `config.BridgeRouteValidationTest` (13 tests)
 - Proves: incomplete or dangerous route definitions are rejected at start-up instead of silently losing messages.
-- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected.
+- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected; SMB endpoint without connection or directory; SMB source defaults to `after-read: move`; route referencing an undefined SMB connection (message names route and connection); SMB connection without host, share or username, default port 445.
 - Expected: `IllegalArgumentException` with a message naming the problem; defaults as listed.
 
 ### T-06 IBM MQ → RabbitMQ: transformed and in order
@@ -123,6 +126,41 @@ No mocks are used: every test talks to a real broker or share.
 - Steps: call `ProcessedIdCleanup.deleteExpired()`.
 - Expected: only `recent` remains.
 
+### T-17 SMB → RabbitMQ: files become messages in order and are moved to .done
+- Class: `bridge.SmbToRabbitMqBridgeIT.filesBecomeMessagesInOrderAndAreMovedToDone`
+- Route: SMB `test:/outbox` → RabbitMQ `omb.files` (default `after-read: move`).
+- Steps: write `order-001.xml` … `order-003.xml`; receive 3 messages (timeout 20 s); list `outbox` and `outbox/.done`.
+- Expected: bodies in file order; no `order-*` file left in `outbox`; all three in `outbox/.done` with unchanged content.
+- Mutation check (2026-12-09): with files left in place (`noop=true`) instead of moved, this test fails.
+
+### T-18 SMB source ignores hidden files
+- Class: `bridge.SmbToRabbitMqBridgeIT.hiddenFilesAreIgnored`
+- Steps: write `.upload-in-progress.xml`; wait 4 s.
+- Expected: no message; the file is still in `outbox`.
+
+### T-19 RabbitMQ → SMB: one complete file per message
+- Class: `bridge.RabbitMqToSmbBridgeIT.eachMessageBecomesOneCompleteFile`
+- Route: RabbitMQ `omb.to.files` → SMB `test:/inbox`, `file-name: msg-${header.CamelSpringRabbitmqMessageId}.txt`.
+- Steps: publish `Lieferschein 1` (id `a1`) and `Lieferschein 2` (id `a2`); wait up to 15 s for the directory listing.
+- Expected: `inbox` contains exactly `msg-a1.txt`, `msg-a2.txt` (no temporary `.omb-tmp-*` file left) with the sent content.
+- Limitation: that a reader never sees a half-written file is ensured by writing under a hidden temporary name and renaming; the test checks that only complete files remain, not the intermediate state.
+
+### T-20 `$simple{...}` file-name expressions from Spring configuration
+- Class: `bridge.SmbFileNameIT.simpleExpressionsInSpringConfigurationAreEvaluatedByCamel`
+- Route: RabbitMQ `omb.fn.dated` → SMB `test:/fn-dated`, `file-name: report-$simple{date:now:yyyy}-$simple{header.CamelSpringRabbitmqMessageId}.txt`.
+- Steps: publish `annual report` with id `r7`.
+- Expected: exactly one file `report-<current year>-r7.txt` with that content.
+
+### T-21 Invalid SMB file name: message parked, not lost
+- Class: `bridge.SmbFileNameIT.invalidFileNameIsRejectedAndMessageParkedInsteadOfLost`
+- Route: RabbitMQ `omb.fn.bad` → SMB `test:/fn-bad`, `file-name: bad:name.txt`, 1 retry, dead letter RabbitMQ `omb.fn.dlq`.
+- Expected: the message arrives in `omb.fn.dlq`; `fn-bad` contains no file.
+- Background: found in the live check. `${date:now:...}` in Spring configuration became `now:...`; the colon made SMB write the content into an alternate data stream of an empty file, the message was acknowledged and the data was effectively lost. Before the fix this test failed.
+
+### T-22 SMB file-name validation (unit test)
+- Class: `bridge.SmbFileNameValidationTest` (15 cases)
+- Expected: names like `order-1.xml`, `Lieferschein 5001.txt`, `sub/dir/file.txt` are accepted; names containing `: * ? " < > | \`, a tab, or blank names are rejected.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -161,6 +199,19 @@ Run against `docker compose up -d` (now including PostgreSQL) with `config/examp
 | `SELECT * FROM CAMEL_MESSAGEPROCESSED` | rows `rabbit-to-mq / order-4711` and `order-4712` | Passed |
 | Restart the bridge, publish id `order-4711` again | consumed from `omb.in`, not delivered (`DEV.QUEUE.2` depth stays 2) | Passed |
 
+## Manual live checks (step 3, SMB)
+
+Run against `docker compose up -d` with `config/example-routes.yml` (`files-to-rabbit`: `local:/outbox` →
+`omb.files`; `rabbit-to-files`: `omb.to.files` → `local:/inbox`, `file-name: delivery-$simple{date:now:yyyyMMdd-HHmmssSSS}.txt`):
+
+| Check | Expected | Result 2026-12-09 |
+|---|---|---|
+| First attempt with `file-name: delivery-${date:now:...}.txt` | — | **Failed**: messages acknowledged, only an empty hidden temp file in `inbox` (content in an alternate data stream). Fixed by name validation (T-21, T-22) and `$simple{...}` in docs and example |
+| Upload `rechnung-2001.xml`, `rechnung-2002.xml` to `outbox` with `smbclient` | both in `omb.files` in order; `outbox` empty except `.done`; both files in `outbox/.done` | Passed (screenshot 11) |
+| Publish `Lieferschein 6001`, `Lieferschein 6002` to `omb.to.files` | two files `delivery-<timestamp>.txt` in `inbox` with that content, no temp files | Passed |
+| Put `nach caching umbau` to `DEV.QUEUE.1` after switching IBM MQ to a cached connection | `NACH CACHING UMBAU` in `omb.out` | Passed |
+| Application log | no WARN or ERROR | Passed |
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -168,3 +219,5 @@ Run against `docker compose up -d` (now including PostgreSQL) with `config/examp
 | 2026-12-09 | eff554e | `mvn verify` | 4 run, 0 failures, 0 errors, 0 skipped |
 | 2026-12-09 | step 2 branch | `mvn verify` | 7 unit + 9 integration run, 0 failures, 0 errors, 0 skipped |
 | 2026-12-09 | MQSTR/dedup branch | `mvn verify` | 9 unit + 14 integration run, 0 failures, 0 errors, 0 skipped |
+| 2026-12-09 | SMB branch, before caching fix | `mvn verify` | 28 unit + 19 integration run, 1 failure, 1 error: `IbmMqToRabbitMqBridgeIT` hit a `NullPointerException` in the IBM MQ client (`JmsConnectionKeepAliveThread`) while connections were opened and closed per operation; the second failure was a consequence (leftover messages) |
+| 2026-12-09 | SMB branch, with cached IBM MQ connection | `mvn verify` twice | 28 unit + 19 integration run, 0 failures, 0 errors, 0 skipped (both runs) |

@@ -1,6 +1,6 @@
 # Open Message Bridge (OMB)
 
-Bridges messages between SMB (Samba) file shares, IBM MQ and RabbitMQ, with
+Bridges messages between SMB (Samba / Windows) file shares, IBM MQ and RabbitMQ, with
 configurable filters and transformers. Built with Java 21, Apache Camel and
 Spring Boot. See [ADR 0001](docs/adr/0001-technology-stack.md) for the stack decision and [ADR 0002](docs/adr/0002-duplicate-detection-and-mq-format.md) for duplicate detection and the IBM MQ message format.
 
@@ -50,17 +50,40 @@ java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file
 |---|---|
 | `id` | Unique route id |
 | `source`, `target` | `type: ibmmq` with `queue`, or `type: rabbitmq` with `queue` (or, as target, `exchange` + `routing-key`) |
+| `type: smb` | `connection` (name under `omb.smb`) and `directory`; see below |
 | `target.message-format` | IBM MQ only: `mqstr` (default, plain string without RFH2 header, readable by any MQ application) or `jms` (JMS message with RFH2 header) |
 | `filter` | Optional [Camel Simple](https://camel.apache.org/components/latest/languages/simple-language.html) predicate; non-matching messages are consumed and dropped |
 | `transform` | Optional Camel Simple expression for the new body |
 | `redelivery` | `max-redeliveries` (default `-1` = forever), `initial-delay` (1s), `max-delay` (1m), exponential back-off |
 | `dead-letter` | Endpoint for messages that still fail after the last retry; required when `max-redeliveries` is finite |
 
+Write Camel expressions as `$simple{...}` (for example `$simple{body}`, `$simple{date:now:yyyyMMdd}`).
+Spring resolves `${...}` in configuration itself and would change expressions such as `${date:now:yyyy}`.
+
 Delivery is at-least-once and ordered per route: a source message is only acknowledged after the
 target confirmed it (RabbitMQ publisher confirms with `mandatory`, IBM MQ transacted sessions) or
 it was moved to the dead-letter endpoint. RabbitMQ queues and exchanges are not created by the bridge.
 
-Duplicates are filtered by source message id (IBM MQ `MsgId`, RabbitMQ `message_id`). Processed
+### SMB shares
+
+Shares are defined once under `omb.smb.<name>` (`host`, `port` default 445, `share`, `username`,
+`password`, optional `domain`) and referenced by endpoints with `connection: <name>`. Pass the
+password via an environment variable, e.g. `password: ${OMB_SMB_PASSWORD}`.
+
+- **As source**, every file in `directory` becomes one message (body = file content), oldest first.
+  A file is only read once it has not changed for 1 second. Hidden files (name starting with `.`)
+  are ignored, so uploaders should write to a hidden or temporary name and rename when done; a
+  sender that pauses longer than 1 second mid-upload could otherwise be read early. Delivered files
+  are moved to `directory/.done` (`after-read: move`, default) or deleted (`after-read: delete`).
+- **As target**, every message becomes one file in `directory`. The name comes from `file-name`
+  (Camel Simple expression), otherwise the source file name, otherwise `<timestamp>-<id>.msg`.
+  Files are written under a hidden temporary name and renamed when complete; an existing file with
+  the same name is replaced. Names containing `: * ? " < > | \` or control characters are rejected
+  (the message is retried or parked in the dead-letter endpoint), because SMB would otherwise store
+  the content in an alternate data stream that normal readers do not see.
+
+Duplicates are filtered by source message id (IBM MQ `MsgId`, RabbitMQ `message_id`, for files
+name + modification time + size). Processed
 ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-up) and deleted after
 `omb.idempotency.retention` (default `7d`). Messages without an id are never treated as duplicates.
 

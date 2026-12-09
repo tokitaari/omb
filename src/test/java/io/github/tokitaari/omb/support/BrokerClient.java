@@ -20,6 +20,7 @@ import org.springframework.jms.core.JmsTemplate;
 public final class BrokerClient implements AutoCloseable {
 
     private final JmsTemplate jms;
+    private final org.springframework.jms.connection.CachingConnectionFactory jmsConnections;
     private final CachingConnectionFactory rabbitConnections;
     private final RabbitTemplate rabbit;
     private final RabbitAdmin rabbitAdmin;
@@ -35,7 +36,9 @@ public final class BrokerClient implements AutoCloseable {
             factory.setBooleanProperty(WMQConstants.USER_AUTHENTICATION_MQCSP, true);
             factory.setStringProperty(WMQConstants.USERID, "app");
             factory.setStringProperty(WMQConstants.PASSWORD, TestInfrastructure.MQ_APP_PASSWORD);
-            jms = new JmsTemplate(factory);
+            // One cached connection, like the bridge itself, instead of a new connection per operation.
+            jmsConnections = new org.springframework.jms.connection.CachingConnectionFactory(factory);
+            jms = new JmsTemplate(jmsConnections);
             jms.setReceiveTimeout(500);
         } catch (JMSException e) {
             throw new IllegalStateException(e);
@@ -102,6 +105,67 @@ public final class BrokerClient implements AutoCloseable {
         rabbit.send("", queue, new Message(body.getBytes(java.nio.charset.StandardCharsets.UTF_8), properties));
     }
 
+    /** Writes a file to the test SMB share, creating the directory if needed. */
+    public void writeSmbFile(String directory, String name, String content) {
+        withShare(share -> {
+            if (!share.folderExists(directory)) {
+                share.mkdir(directory);
+            }
+            try (com.hierynomus.smbj.share.File file = share.openFile(directory + "\\" + name,
+                    java.util.EnumSet.of(com.hierynomus.msdtyp.AccessMask.GENERIC_WRITE), null,
+                    com.hierynomus.mssmb2.SMB2ShareAccess.ALL,
+                    com.hierynomus.mssmb2.SMB2CreateDisposition.FILE_OVERWRITE_IF, null)) {
+                file.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8), 0);
+            }
+            return null;
+        });
+    }
+
+    /** Names of regular files in a directory of the test SMB share, sorted; empty if it does not exist. */
+    public List<String> listSmbFiles(String directory) {
+        return withShare(share -> {
+            if (!share.folderExists(directory)) {
+                return List.<String>of();
+            }
+            return share.list(directory).stream()
+                    .filter(f -> (f.getFileAttributes()
+                            & com.hierynomus.msfscc.FileAttributes.FILE_ATTRIBUTE_DIRECTORY.getValue()) == 0)
+                    .map(com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation::getFileName)
+                    .sorted()
+                    .toList();
+        });
+    }
+
+    public String readSmbFile(String directory, String name) {
+        return withShare(share -> {
+            try (com.hierynomus.smbj.share.File file = share.openFile(directory + "\\" + name,
+                    java.util.EnumSet.of(com.hierynomus.msdtyp.AccessMask.GENERIC_READ), null,
+                    com.hierynomus.mssmb2.SMB2ShareAccess.ALL,
+                    com.hierynomus.mssmb2.SMB2CreateDisposition.FILE_OPEN, null);
+                    java.io.InputStream in = file.getInputStream()) {
+                return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        });
+    }
+
+    private <T> T withShare(java.util.function.Function<com.hierynomus.smbj.share.DiskShare, T> action) {
+        try (com.hierynomus.smbj.SMBClient client = new com.hierynomus.smbj.SMBClient();
+                com.hierynomus.smbj.connection.Connection connection = client.connect(
+                        TestInfrastructure.SAMBA.getHost(), TestInfrastructure.SAMBA.getMappedPort(445))) {
+            com.hierynomus.smbj.session.Session session = connection.authenticate(
+                    new com.hierynomus.smbj.auth.AuthenticationContext(TestInfrastructure.SMB_USER,
+                            TestInfrastructure.SMB_PASSWORD.toCharArray(), null));
+            try (com.hierynomus.smbj.share.DiskShare share =
+                    (com.hierynomus.smbj.share.DiskShare) session.connectShare(TestInfrastructure.SMB_SHARE)) {
+                return action.apply(share);
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     public void drainMq(String queue) {
         while (jms.receiveAndConvert(queue) != null) {
             // discard leftovers
@@ -136,5 +200,6 @@ public final class BrokerClient implements AutoCloseable {
     @Override
     public void close() {
         rabbitConnections.destroy();
+        jmsConnections.destroy();
     }
 }
