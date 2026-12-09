@@ -1,0 +1,73 @@
+package io.github.tokitaari.omb.support;
+
+import java.time.Duration;
+
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.rabbitmq.RabbitMQContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * Starts the same broker and share images as docker-compose.yml once per JVM
+ * and exposes their coordinates as Spring properties.
+ */
+public final class TestInfrastructure {
+
+    public static final String SMB_SHARE = "Shared";
+    public static final String SMB_USER = "omb";
+    public static final String SMB_PASSWORD = "omb-secret";
+    public static final String MQ_APP_PASSWORD = "omb-secret";
+
+    public static final RabbitMQContainer RABBITMQ =
+            new RabbitMQContainer(DockerImageName.parse("rabbitmq:4.4.1-management"));
+
+    @SuppressWarnings("resource")
+    public static final GenericContainer<?> IBM_MQ =
+            new GenericContainer<>(DockerImageName.parse("icr.io/ibm-messaging/mq:10.0.1.0-r2"))
+                    .withEnv("LICENSE", "accept")
+                    .withEnv("MQ_QMGR_NAME", "QM1")
+                    .withEnv("MQ_APP_USER", "app")
+                    .withEnv("MQ_APP_PASSWORD", MQ_APP_PASSWORD)
+                    .withEnv("MQ_ADMIN_PASSWORD", "omb-admin")
+                    .withExposedPorts(1414)
+                    .waitingFor(Wait.forLogMessage(".*Started web server.*", 1)
+                            .withStartupTimeout(Duration.ofMinutes(3)));
+
+    @SuppressWarnings("resource")
+    public static final GenericContainer<?> SAMBA =
+            new GenericContainer<>(DockerImageName.parse("dockurr/samba:4.23.10"))
+                    .withEnv("NAME", SMB_SHARE)
+                    .withEnv("USER", SMB_USER)
+                    .withEnv("PASS", SMB_PASSWORD)
+                    .withExposedPorts(445)
+                    .waitingFor(Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(1)));
+
+    static {
+        RABBITMQ.start();
+        IBM_MQ.start();
+        SAMBA.start();
+    }
+
+    private TestInfrastructure() {
+    }
+
+    public static void register(DynamicPropertyRegistry registry) {
+        registry.add("spring.rabbitmq.host", RABBITMQ::getHost);
+        registry.add("spring.rabbitmq.port", RABBITMQ::getAmqpPort);
+        registry.add("spring.rabbitmq.username", RABBITMQ::getAdminUsername);
+        registry.add("spring.rabbitmq.password", RABBITMQ::getAdminPassword);
+
+        registry.add("omb.ibmmq.queue-manager", () -> "QM1");
+        registry.add("omb.ibmmq.channel", () -> "DEV.APP.SVRCONN");
+        registry.add("omb.ibmmq.conn-name",
+                () -> IBM_MQ.getHost() + "(" + IBM_MQ.getMappedPort(1414) + ")");
+        registry.add("omb.ibmmq.user", () -> "app");
+        registry.add("omb.ibmmq.password", () -> MQ_APP_PASSWORD);
+    }
+
+    public static String smbUri(String directory) {
+        return "smb:" + SAMBA.getHost() + ":" + SAMBA.getMappedPort(445) + "/" + SMB_SHARE + "/" + directory
+                + "?username=" + SMB_USER + "&password=" + SMB_PASSWORD;
+    }
+}

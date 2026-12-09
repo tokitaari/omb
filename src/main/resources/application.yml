@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: omb
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:omb}
+    password: ${RABBITMQ_PASSWORD:omb-secret}
+
+omb:
+  ibmmq:
+    queue-manager: ${IBMMQ_QMGR:QM1}
+    channel: ${IBMMQ_CHANNEL:DEV.APP.SVRCONN}
+    conn-name: ${IBMMQ_CONN_NAME:localhost(1414)}
+    user: ${IBMMQ_USER:app}
+    password: ${IBMMQ_PASSWORD:omb-secret}
+
+camel:
+  main:
+    name: omb
+
+management:
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info

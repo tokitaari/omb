@@ -1,0 +1,50 @@
+# Local development infrastructure for Open Message Bridge.
+# Same images and versions as the integration tests (src/test/.../TestInfrastructure.java).
+# Credentials are for local development only.
+name: omb-dev
+
+services:
+  rabbitmq:
+    image: rabbitmq:4.4.1-management
+    environment:
+      RABBITMQ_DEFAULT_USER: omb
+      RABBITMQ_DEFAULT_PASS: omb-secret
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # Management UI: http://localhost:15672
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  ibmmq:
+    image: icr.io/ibm-messaging/mq:10.0.1.0-r2
+    environment:
+      LICENSE: accept             # IBM MQ Advanced for Developers licence, not for production
+      MQ_QMGR_NAME: QM1
+      MQ_APP_USER: app
+      MQ_APP_PASSWORD: omb-secret
+      MQ_ADMIN_PASSWORD: omb-admin
+    ports:
+      - "1414:1414"     # MQ listener
+      - "9443:9443"     # Web console: https://localhost:9443/ibmmq/console (admin / omb-admin)
+    healthcheck:
+      test: ["CMD", "chkmqhealthy"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+
+  samba:
+    image: dockurr/samba:4.23.10
+    environment:
+      NAME: Shared
+      USER: omb
+      PASS: omb-secret
+    ports:
+      - "1445:445"      # SMB, mapped to 1445 to avoid clashing with a host SMB service
+    healthcheck:
+      test: ["CMD-SHELL", "smbclient -L localhost -U omb%omb-secret -m SMB3 >/dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
