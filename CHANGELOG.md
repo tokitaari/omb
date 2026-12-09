@@ -12,6 +12,24 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Web UI on the bridge's HTTP port (#8). *Overview* (role `viewer`): routes with source,
+  target, status and counters, and the state of the RabbitMQ, IBM MQ, database and SMB
+  connections, refreshed every 5 seconds. *Stop* and *Start* per route (role `operator`); a
+  stopped route stays stopped after a restart (table `OMB_ROUTE_STATE`). *Dead letters* per route
+  (role `operator`) with failure details and content, each with *Resend* and *Delete*. *Audit
+  log* (role `admin`) with logins, failed logins and every change (table `OMB_AUDIT_LOG`).
+- Login for the web UI (#8): local users under `omb.ui.users` with password hashes, and OIDC
+  (Keycloak, Microsoft Entra ID, ...) through `spring.security.oauth2.client.*`, with roles read
+  from a claim (`omb.ui.oidc.roles-claim`, default `roles`). Roles include the lower ones
+  (`admin` > `operator` > `viewer`). Probes and `/actuator/prometheus` stay open.
+- Resending dead letters (#8) writes the message back to the route's source, where it is
+  processed again behind the messages already waiting, and removes it from the dead-letter
+  endpoint only after the source accepted it. New headers `ombDeadLetterId` and, for files,
+  `ombDeadLetterFileName` identify the message and keep the original file name.
+- Helm chart: `ui.usersSecret` (local users from a Secret) and `ui.oidc.*` (identity provider,
+  client secret from the Secret) (#8).
+- Health check `smb` for the configured SMB shares (#8), shown in the web UI and at
+  `/actuator/health`; it does not affect readiness.
 - Failure details on dead letters (#6): every message moved to a dead-letter endpoint carries
   `ombDeadLetterRoute`, `ombDeadLetterSource`, `ombDeadLetterReason`, `ombDeadLetterFailedAt` and
   `ombDeadLetterAttempts`, as RabbitMQ headers or IBM MQ message properties. On an SMB
