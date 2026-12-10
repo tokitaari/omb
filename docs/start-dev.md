@@ -189,6 +189,44 @@ system is not seen over SMB until the next SMB write.
 
 The overview at http://localhost:8080 counts delivered and failed messages per route.
 
+### Named RabbitMQ and IBM MQ connections
+
+The local stack has one RabbitMQ broker and one queue manager; they are the connections named
+`default`. To try a named connection, define one that points to the same local broker or queue
+manager and reference it from a route in `routes.local.yml` (see section 7 for why a file of your
+own is needed):
+
+```yaml
+omb:
+  rabbitmq:
+    connections:
+      local2:
+        host: localhost
+        username: omb
+        password: ${OMB_RABBITMQ_LOCAL2_PASSWORD}
+  ibmmq:
+    connections:
+      qm1-again:
+        queue-manager: QM1
+        channel: DEV.APP.SVRCONN
+        conn-name: localhost(1414)
+        user: app
+        password: ${OMB_IBMMQ_QM1_AGAIN_PASSWORD}
+  routes:
+    - id: named-mq-to-rabbit
+      source: {type: ibmmq, connection: qm1-again, queue: DEV.QUEUE.3}
+      target: {type: rabbitmq, connection: local2, queue: omb.out}
+```
+
+Set both variables to `omb-secret` before you start the bridge:
+
+```sh
+export OMB_RABBITMQ_LOCAL2_PASSWORD=omb-secret OMB_IBMMQ_QM1_AGAIN_PASSWORD=omb-secret
+```
+
+The overview lists the named connections under *Connections* (`rabbitmq:local2`,
+`ibmmq:qm1-again`), and the routes show them in their endpoints, e.g. `ibmmq:qm1-again:DEV.QUEUE.3`.
+
 ## 7. Azure Service Bus emulator (optional)
 
 Start the emulator, which needs about 2 GB more memory:

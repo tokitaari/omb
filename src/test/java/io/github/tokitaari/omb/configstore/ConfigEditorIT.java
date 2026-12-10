@@ -32,7 +32,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 /**
  * The configuration editor in the web UI (database mode): forms change the draft, validation
  * shows errors and the diff, the connection test finds missing queues, applying stores a version,
- * and versions can be viewed and restored. See docs/testing/test-catalog.md (T-65 to T-70).
+ * and versions can be viewed and restored. See docs/testing/test-catalog.md (T-65 to T-70, T-84).
  */
 @SpringBootTest(properties = {
         "omb.config.source=database",
@@ -176,6 +176,61 @@ class ConfigEditorIT {
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM OMB_CONFIG_VERSION", Integer.class)).isEqualTo(1);
         assertThat(camel.getRoute("ed-two")).isNull();
+    }
+
+    @Test
+    @Order(2)
+    void namedRabbitMqAndIbmMqConnectionsCanBeEditedWithTheForms() throws Exception {
+        String page = html(get("/config"));
+        assertThat(page).contains("RabbitMQ connections", "IBM MQ connections", "Add RabbitMQ connection",
+                "Add IBM MQ connection", "from the deployment settings");
+
+        String rabbit = html(draft("/config/draft/rabbitmq", SEED).param("originalId", "")
+                .param("rabbitmq.name", "partner").param("rabbitmq.host", "rmq.partner.local")
+                .param("rabbitmq.port", "").param("rabbitmq.virtual-host", "orders")
+                .param("rabbitmq.username", "omb").param("rabbitmq.password", "plain-secret"));
+        assertThat(rabbit).contains("partner:", "host: rmq.partner.local", "virtual-host: orders",
+                "<code>rmq.partner.local:5672/orders</code>");
+        String draft = textOf(rabbit);
+
+        String mq = html(draft("/config/draft/ibmmq", draft).param("originalId", "")
+                .param("ibmmq.name", "central").param("ibmmq.queue-manager", "QM2")
+                .param("ibmmq.channel", "DEV.APP.SVRCONN").param("ibmmq.conn-name", "mq2(1414)")
+                .param("ibmmq.user", "app").param("ibmmq.password", "${OMB_IBMMQ_CENTRAL_PASSWORD}"));
+        assertThat(mq).contains("central:", "queue-manager: QM2", "<code>QM2 at mq2(1414)</code>");
+        draft = textOf(mq);
+
+        String form = html(draft("/config/draft/route-form", draft));
+        assertThat(form).contains("<option value=\"partner\">partner</option>",
+                "<option value=\"central\">central</option>", "<option value=\"\">default</option>");
+
+        String added = html(draft("/config/draft/route", draft).param("originalId", "")
+                .param("route.id", "ed-named")
+                .param("route.source.type", "ibmmq").param("route.source.connection", "central")
+                .param("route.source.queue", "IN")
+                .param("route.target.type", "rabbitmq").param("route.target.connection", "partner")
+                .param("route.target.queue", "out")
+                .param("route.dead-letter.type", ""));
+        assertThat(added).contains("id: ed-named", "connection: central", "connection: partner",
+                "<code>ibmmq:central:IN</code>", "<code>rabbitmq:partner:out</code>");
+
+        String connectionForm = html(draft("/config/draft/rabbitmq-form", draft).param("name", "partner"));
+        assertThat(connectionForm).contains("name=\"rabbitmq.host\"", "value=\"rmq.partner.local\"");
+
+        // The plain password is refused when validating.
+        String validation = html(post("/config/validate").header("HX-Request", "true")
+                .param("draft", textOf(added)).param("format", "yaml"));
+        assertThat(validation).contains("omb.rabbitmq.connections.partner.password: write a reference such as"
+                + " ${OMB_RABBITMQ_PARTNER_PASSWORD}");
+
+        String removed = html(draft("/config/draft/ibmmq/remove", draft).param("name", "central"));
+        assertThat(textOf(removed)).doesNotContain("central");
+    }
+
+    private static String textOf(String html) {
+        return html.substring(html.indexOf("spellcheck=\"false\">") + 19, html.indexOf("</textarea>"))
+                .replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&amp;", "&");
     }
 
     @Test

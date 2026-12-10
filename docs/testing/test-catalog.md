@@ -26,6 +26,11 @@ of different classes never compete for the same queue.
 The test SMB share is registered as connection `test` (`omb.smb.test.*`). `BrokerClient` writes,
 lists and reads files on it with its own smbj client.
 
+Tests of named RabbitMQ and IBM MQ connections also use `support/SecondBrokers.java`: a second
+RabbitMQ broker and a second IBM MQ queue manager `QM2` (same images), with the QM2 queues
+`DEV.OMB.NC.OUT`, `DEV.OMB.NC.POISON`, `DEV.OMB.NC.DLQ` and `DEV.OMB.NC.RELOAD`. `BrokerClient`
+can be created for them, so tests check on which broker a message arrived.
+
 Tests of the Azure Service Bus connector use `support/ServiceBusInfrastructure.java`, which starts the
 official emulator `mcr.microsoft.com/azure-messaging/servicebus-emulator:latest` with SQL Server
 `mcr.microsoft.com/mssql/server:2022-latest` once per test JVM, only when such a test runs. The emulator
@@ -357,6 +362,26 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: the configuration has exactly the six routes `DPCU1-smb-to-ibm` (`smb_to_DPCU1` → `ibm_to_DPCU1`), `DPCU1-ibm-to-smb` (`ibm_from_DPCU1` → `smb_from_DPCU1`), `DPCU2-smb-to-rabbit` (→ exchange `rabbit_to_DPCU2`), `DPCU2-rabbit-to-smb` (`rabbit_from_DPCU2` →), `DPCU3-smb-to-asb` (→ topic `asb_to_DPCU3`) and `DPCU3-asb-to-smb` (subscription `asb_from_DPCU3` →); each route has its own dead-letter queue on the system of its pair and 3 redeliveries, so failed messages reach it; each SMB endpoint uses its own SMB connection to the share of the same name on `localhost:1445`; the configuration passes the editor rules (so `PUT /api/config` accepts it). The dry run appends a share section for each of the six shares and reloads Samba, defines `ibm_to_DPCU1`, the alias `ibm_from_DPCU1` and both IBM MQ dead-letter queues with authority for `app`, declares the RabbitMQ queues, the fanout exchange and its binding; `dev/servicebus-emulator.json` defines the topic, the subscription and both Service Bus dead-letter queues. An unknown option exits with 2 and prints the usage. The script uses no bash feature that the bash 3.2 of macOS lacks (associative arrays, negative array indexes, case conversion, `mapfile`/`readarray`, `|&`, `&>>`) and no GNU `date +%N`. Started with `sh` (dash on Linux) it runs itself again with bash and prints the same dry run; a pasted `# comment` (`#` as first argument) exits with 2 and explains the zsh behaviour; the dry run waits for the RabbitMQ management API (`GET /api/overview`) before the first queue.
 - All tests failed before the files existed; the redelivery test failed while the routes used the default (retry forever, so the dead-letter queues would never be used); the IBM MQ test failed while the script granted authority to the group `mqclient`, which the developer image does not have; the bash 3.2 test failed on the negative array index, the associative array and `%N` that broke the script on a MacBook Air.
 
+
+### T-83 Named RabbitMQ and IBM MQ connections in the configuration (unit test)
+- Class: `config.NamedConnectionConfigTest` (15 tests).
+- Expected: a RabbitMQ connection needs `host` and `username` (port defaults to 5672, virtual host to `/`, port 1 to 65535), an IBM MQ connection needs `queue-manager`, `channel` and `conn-name`; neither prints its password. An endpoint without `connection` (or with `connection: default`) uses `default`; a route that names an undefined connection is refused with the path to define it, and a RabbitMQ connection does not count for an IBM MQ endpoint. The name `default` is reserved, names allow letters, digits, `-` and `_`. A configuration without named connections reads as before. YAML and JSON round-trip unchanged and leave out defaults; unknown connection settings and the deployment settings `omb.ibmmq.queue-manager` are reported with their path; seeding from a Spring file takes `omb.rabbitmq.connections` and `omb.ibmmq.connections` but not the default connection's settings. In database mode passwords must be `${VAR}` references to set variables, `${...}` is refused in all other connection settings, references are resolved for the running bridge and plain passwords are masked on export. The JSON schema accepts the example and the canonical output and refuses missing, unknown and invalid settings, invalid names and the deployment settings under `omb.ibmmq`; `config.ConfigSchemaTest` checks that `rabbitmqConnection` and `ibmmqConnection` list exactly the settings of the model.
+- Written before the configuration model existed.
+
+### T-84 Named connections in routes, route changes and the editor (unit tests and web UI)
+- Classes: `bridge.NamedConnectionRoutesTest` (3 tests, no broker needed), `configstore.RouteChangesTest#aChangedRabbitMqOrIbmMqConnectionChangesOnlyTheRoutesThatUseIt`, `configstore.DraftEditorTest` (2 new tests), `configstore.ConfigEditorIT#namedRabbitMqAndIbmMqConnectionsCanBeEditedWithTheForms`.
+- Expected: endpoints without connection keep the URIs `ibmmq:queue:...` and `spring-rabbitmq:default?...` and open no named connection; a named connection gets its own Camel component (`ibmmq-central-1`, `spring-rabbitmq-partner-2`), shared by all routes that use it, with a transacted JMS configuration over a cached connection factory, or a RabbitMQ factory with the configured host, port and virtual host and with publisher confirms and returns. Changed settings get a new component while the old one stays until `retain` is called with the new configuration; then the old one is removed, and with no route left all named components are removed. A changed RabbitMQ or IBM MQ connection changes only the routes that use it, and so does moving an endpoint to another connection. The editor adds, changes, renames and removes both kinds of connection, keeps the `connection` of RabbitMQ and IBM MQ endpoints (empty means default), refuses to remove a connection in use and the name `default`; the web page lists the default connections as read-only rows, shows the address of named ones, offers them in the route form, shows endpoints as `ibmmq:central:IN`, and validation refuses a plain password.
+- Mutation check: when every IBM MQ endpoint is given the default component, two tests of `NamedConnectionRoutesTest` fail.
+
+### T-85 Routes across two RabbitMQ brokers and two IBM MQ queue managers
+- Class: `bridge.NamedConnectionsIT` (5 tests), file mode, routes `qm1-to-partner` (default QM1 `DEV.OMB.NC.IN` → RabbitMQ `partner` = second broker, `nc.out`), `partner-to-central` (second broker `nc.in` → IBM MQ `central` = QM2, `DEV.OMB.NC.OUT`) and `central-poison` (QM2 → `partner` queue `nc.late`, missing at first; 1 redelivery; dead letters to QM2 `DEV.OMB.NC.DLQ`). Passwords are `${...}` references.
+- Expected: each message arrives on the broker or queue manager that the target names (the queues exist only there); the poison message is parked on QM2 with `ombDeadLetterSource` `ibmmq:central:DEV.OMB.NC.POISON`, listed through the named connection, resent through it once `nc.late` exists, and arrives there. The connection test passes for every endpoint (`DEV.OMB.NC.OUT` exists only on QM2) and, with a wrong password for `central`, fails for every `central` endpoint with MQ reason 2035, without opening a connection for the running routes. Readiness is UP and lists `rabbitConnections.partner` and `ibmmqConnections.central` as UP.
+
+### T-86 Named connections changed at runtime (database mode)
+- Class: `configstore.NamedConnectionsReloadIT` (4 tests, in order), route `reload` from RabbitMQ `partner` to IBM MQ `central` (QM2).
+- Expected: a plain RabbitMQ password is refused and opens no connection; adding the route with `partner` on the first broker carries a message at once; moving `partner` to the second broker reports `changed: reload`, the message then comes from the second broker, a message on the first broker stays there, and only one RabbitMQ component for `partner` is left; removing the route closes both named connections and removes their components. Four versions are stored and the export keeps the password reference.
+- Mutation check: without closing unused connections after applying (`MessagingConnections.retain`), the last two tests fail.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -613,3 +638,21 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-10 | loopback-setup branch, after the test fix | `ServiceBusBridgeIT` alone | 7 run, 0 failures, 0 errors, 0 skipped |
 | 2026-12-10 | loopback-macos branch | `mvn test -Dtest=LoopbackSetupTest,DevSetupTest` | 14 run, 0 failures (the bash 3.2 test and the platform test failed before the fix); no other code changed |
 | 2026-12-10 | loopback-zsh branch | `mvn test -Dtest=LoopbackSetupTest,DevSetupTest` | 17 run, 0 failures (the zsh guide test, the sh restart test, the comment test and the RabbitMQ wait test failed before the fix); then again with bash 3.2.57: setup exit 0, `--verify` PASS for all three pairs |
+
+## Manual live checks (named RabbitMQ and IBM MQ connections)
+
+Run against `docker compose up -d`, a second RabbitMQ broker (`localhost:5682`, user `omb`) and a
+second IBM MQ queue manager `QM2` (`localhost(1424)`), bridge in database mode with
+`config/dev-local.yml` and `OMB_RABBITMQ_PARTNER_PASSWORD` / `OMB_IBMMQ_CENTRAL_PASSWORD` set:
+
+| Check | Expected | Result 2026-12-10 |
+|---|---|---|
+| Add RabbitMQ connection `partner` and IBM MQ connection `central` with the editor forms | Both listed next to the read-only `default` rows | Passed |
+| Add route `qm1-to-partner` with the form, choosing connection `partner` for the target | Draft has `connection: partner`; endpoint shown as `rabbitmq:partner:partner.in` | Passed |
+| *Test connections* with three routes | Every endpoint OK through its connection; `partner.late` (not yet created on the second broker) reported missing | Passed |
+| Apply | Version 2 active, three routes added; overview shows `rabbitmq:partner UP` and `ibmmq:central UP`; readiness UP with `rabbitConnections.partner` and `ibmmqConnections.central` | Passed |
+| Put a message on QM1 `DEV.QUEUE.3` | Arrives in `partner.in` on the second broker | Passed |
+| Publish to `partner.orders` on the second broker | Arrives in `DEV.QUEUE.1` on QM2 | Passed |
+| Put a message on QM2 `DEV.QUEUE.2` while `partner.late` is missing | Parked in `DEV.DEAD.LETTER.QUEUE` on QM2, listed in the web UI | Passed |
+| Create `partner.late`, *Resend* | Message arrives in `partner.late`; QM2 dead-letter queue empty | Passed |
+| Restart the bridge | Version 2 starts with both named connections | Passed |

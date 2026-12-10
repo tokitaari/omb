@@ -10,11 +10,12 @@ import java.util.stream.Stream;
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
 import io.github.tokitaari.omb.config.EndpointDefinition;
 import io.github.tokitaari.omb.config.EndpointType;
+import io.github.tokitaari.omb.config.NamedConnections;
 import io.github.tokitaari.omb.config.OmbProperties;
 
 /**
- * The routes that differ between two configurations. A route also counts as changed when an SMB
- * connection it uses changed (host, share, credentials).
+ * The routes that differ between two configurations. A route also counts as changed when a named
+ * connection it uses changed (SMB, Service Bus, RabbitMQ or IBM MQ: address, credentials).
  */
 public record RouteChanges(List<String> added, List<String> changed, List<String> removed) {
 
@@ -68,10 +69,14 @@ public record RouteChanges(List<String> added, List<String> changed, List<String
     private static List<Object> connectionsOf(BridgeRouteDefinition route, OmbProperties config) {
         return Stream.of(route.source(), route.target(), route.deadLetter())
                 .filter(Objects::nonNull)
-                .filter(endpoint -> endpoint.type() == EndpointType.SMB || endpoint.type() == EndpointType.SERVICEBUS)
-                .map(endpoint -> (Object) List.of(endpoint.type(), endpoint.connection(),
-                        endpoint.type() == EndpointType.SMB ? config.smb().get(endpoint.connection())
-                                : config.servicebus().get(endpoint.connection())))
+                .filter(endpoint -> endpoint.type() != EndpointType.IBMMQ && endpoint.type() != EndpointType.RABBITMQ
+                        || !NamedConnections.usesDefault(endpoint))
+                .map(endpoint -> (Object) List.of(endpoint.type(), endpoint.connection(), switch (endpoint.type()) {
+                    case SMB -> config.smb().get(endpoint.connection());
+                    case SERVICEBUS -> config.servicebus().get(endpoint.connection());
+                    case RABBITMQ -> config.rabbitmq().connections().get(endpoint.connection());
+                    case IBMMQ -> config.ibmmq().connections().get(endpoint.connection());
+                }))
                 .toList();
     }
 }

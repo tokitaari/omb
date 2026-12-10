@@ -12,8 +12,8 @@ import io.github.tokitaari.omb.config.ConfigFormat;
 import org.junit.jupiter.api.Test;
 
 /**
- * Form editing in the web UI changes the draft text: add, change and remove routes, SMB and
- * Service Bus connections. See docs/testing/test-catalog.md (T-63).
+ * Form editing in the web UI changes the draft text: add, change and remove routes, SMB,
+ * Service Bus, RabbitMQ and IBM MQ connections. See docs/testing/test-catalog.md (T-63, T-84).
  */
 class DraftEditorTest {
 
@@ -165,5 +165,54 @@ class DraftEditorTest {
                 "dead-letter.type", "", "dead-letter.message-format", "mqstr", "dead-letter.after-read", "move"));
         assertThat(edit.errors()).isEmpty();
         assertThat(edit.text()).doesNotContain("ignored").doesNotContain("dead-letter");
+    }
+
+    @Test
+    void editsNamedRabbitMqAndIbmMqConnectionsAndRoutesThatUseThem() {
+        DraftEditor.Edit rabbit = editor.putRabbitMq(DRAFT, ConfigFormat.YAML, "", fields(
+                "name", "partner", "host", "rmq", "port", "", "virtual-host", "", "username", "omb",
+                "password", "${OMB_RABBITMQ_PARTNER_PASSWORD}"));
+        assertThat(rabbit.errors()).isEmpty();
+        assertThat(rabbit.text()).contains("rabbitmq:", "connections:", "partner:", "host: rmq");
+        DraftEditor.Edit mq = editor.putIbmMq(rabbit.text(), ConfigFormat.YAML, "", fields(
+                "name", "central", "queue-manager", "QM2", "channel", "DEV.APP.SVRCONN", "conn-name", "mq2(1414)",
+                "user", "app", "password", "${OMB_IBMMQ_CENTRAL_PASSWORD}"));
+        assertThat(mq.errors()).isEmpty();
+        assertThat(editor.rabbitMqFields(mq.text(), ConfigFormat.YAML, "partner"))
+                .containsEntry("name", "partner").containsEntry("host", "rmq").containsEntry("username", "omb");
+        assertThat(editor.ibmMqFields(mq.text(), ConfigFormat.YAML, "central"))
+                .containsEntry("name", "central").containsEntry("conn-name", "mq2(1414)");
+
+        // The connection field of RabbitMQ and IBM MQ endpoints is kept; empty means the default connection.
+        DraftEditor.Edit route = editor.putRoute(mq.text(), ConfigFormat.YAML, "", fields(
+                "id", "named", "source.type", "ibmmq", "source.connection", "central", "source.queue", "IN",
+                "target.type", "rabbitmq", "target.connection", "partner", "target.queue", "out",
+                "redelivery.max-redeliveries", "3",
+                "dead-letter.type", "rabbitmq", "dead-letter.connection", "", "dead-letter.queue", "dlq"));
+        assertThat(route.errors()).isEmpty();
+        assertThat(editor.routeFields(route.text(), ConfigFormat.YAML, "named"))
+                .containsEntry("source.connection", "central").containsEntry("target.connection", "partner")
+                .doesNotContainKey("dead-letter.connection");
+
+        // Renaming keeps the other connection; removing one in use is refused.
+        DraftEditor.Edit renamed = editor.putRabbitMq(mq.text(), ConfigFormat.YAML, "partner", fields(
+                "name", "partner2", "host", "rmq", "username", "omb"));
+        assertThat(renamed.errors()).isEmpty();
+        assertThat(renamed.text()).contains("partner2:").doesNotContain("partner:");
+        DraftEditor.Edit inUse = editor.removeIbmMq(route.text(), ConfigFormat.YAML, "central");
+        assertThat(inUse.errors()).anySatisfy(e -> assertThat(e).contains("unknown ibmmq connection 'central'"));
+        assertThat(inUse.text()).isEqualTo(route.text());
+        DraftEditor.Edit removed = editor.removeRabbitMq(editor.removeIbmMq(mq.text(), ConfigFormat.YAML, "central")
+                .text(), ConfigFormat.YAML, "partner");
+        assertThat(removed.errors()).isEmpty();
+        assertThat(removed.text()).doesNotContain("partner", "central", "connections");
+    }
+
+    @Test
+    void refusesTheReservedNameDefault() {
+        DraftEditor.Edit edit = editor.putRabbitMq(DRAFT, ConfigFormat.YAML, "", fields(
+                "name", "default", "host", "rmq", "username", "omb"));
+        assertThat(edit.errors()).anySatisfy(e -> assertThat(e).contains("the name 'default' is reserved"));
+        assertThat(edit.text()).isEqualTo(DRAFT);
     }
 }
