@@ -12,6 +12,12 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- A DPCU loopback test setup for the local stack: `dev/loopback-setup.sh` creates six SMB shares
+  and, for three loopback pairs, an IBM MQ queue with an alias queue, a RabbitMQ fanout exchange
+  bound to a queue and (in the Service Bus emulator) a topic with a subscription, each route with
+  its own dead-letter queue. `config/loopback-test.yml` holds the six routes. With `--verify` the
+  script sends a file through each pair and checks that it comes back; `--api` loads the routes
+  into a bridge in database mode and `--dry-run` only prints what would be done.
 - A development guide `docs/start-dev.md` (#16): prerequisites and ports, building and running
   single tests, starting the local stack and the bridge (also with Maven and from the IDE), the
   dev logins, test messages for every example route, the Service Bus emulator, stopping and
@@ -149,3 +155,8 @@ made the change.
   messages.
 - IBM MQ connections are cached and shared (#4) instead of opened per message; opening and
   closing many connections made the IBM MQ client fail with a `NullPointerException`.
+
+### Fixed
+- The Service Bus integration test waits for the source message to be completed instead of
+  checking at once: the bridge completes it after the exchange has finished, which can be just
+  after the target has the copy, so the test failed now and then.

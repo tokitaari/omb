@@ -253,7 +253,51 @@ its SQL Server and may restart once while SQL Server is not ready yet; wait unti
 `docker compose logs servicebus` shows `Emulator Service is Successfully Up!` before you start
 the bridge.
 
-## 8. Stop and reset
+## 8. DPCU loopback test setup (optional)
+
+`dev/loopback-setup.sh` creates a test setup in which every message dropped into one SMB share
+comes back into another, once through each messaging system:
+
+| Pair | Out | Through | Back |
+|---|---|---|---|
+| DPCU1 | share `smb_to_DPCU1` | IBM MQ local queue `ibm_to_DPCU1`, read through its alias queue `ibm_from_DPCU1` | share `smb_from_DPCU1` |
+| DPCU2 | share `smb_to_DPCU2` | RabbitMQ fanout exchange `rabbit_to_DPCU2`, bound to the queue `rabbit_from_DPCU2` | share `smb_from_DPCU2` |
+| DPCU3 | share `smb_to_DPCU3` | Service Bus topic `asb_to_DPCU3`, read through its subscription `asb_from_DPCU3` | share `smb_from_DPCU3` |
+
+RabbitMQ and Service Bus have no queue aliases, so an exchange and a topic stand in for them. The
+six routes are in [config/loopback-test.yml](../config/loopback-test.yml). Each route has its own
+dead-letter queue on the messaging system of its pair (`ibm_dlq_to_DPCU1`, `ibm_dlq_from_DPCU1`,
+`rabbit_dlq_to_DPCU2`, ... ), where a message goes after 3 failed redeliveries.
+
+```sh
+docker compose --profile servicebus up -d      # wait for "Emulator Service is Successfully Up!"
+dev/loopback-setup.sh                          # shares, queues, alias, exchange; prints the next steps
+export OMB_LOOPBACK_SMB_PASSWORD='omb-secret'
+export OMB_LOOPBACK_SB_CONNECTION='Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;'
+SPRING_CONFIG_ADDITIONALLOCATION=file:config/loopback-test.yml,file:config/dev-local.yml \
+  java -jar target/omb-0.1.0-SNAPSHOT.jar
+dev/loopback-setup.sh --verify                 # in a second terminal: one file per pair, PASS or FAIL
+```
+
+`--verify` drops a file into each `smb_to_DPCUn` share and waits up to 90 seconds
+(`VERIFY_TIMEOUT`) until a file with the same content is in `smb_from_DPCUn`; it exits with 1 if
+one does not arrive. The file name changes on the way (`<timestamp>-<id>.msg`), because IBM MQ
+messages in MQSTR format do not carry the original name.
+
+Other options:
+
+- `--dry-run` prints what the script would do and needs no running containers.
+- `--api http://localhost:8080` loads `config/loopback-test.yml` into a bridge that keeps its
+  configuration in the database (`--omb.config.source=database`), as a new version that replaces
+  all routes. The bridge needs the two `OMB_LOOPBACK_*` variables in its environment. User and
+  password come from `OMB_API_USER` and `OMB_API_PASSWORD` (default `ada` / `ada-pass`).
+
+The script is idempotent. The Samba shares exist only as long as the samba container, and the IBM
+MQ and RabbitMQ objects only until `docker compose down`, so run it again after the containers were
+recreated. The Service Bus entities come from `dev/servicebus-emulator.json`, because the emulator
+cannot create entities at runtime.
+
+## 9. Stop and reset
 
 ```sh
 # stop the bridge with Ctrl+C
@@ -265,7 +309,7 @@ The data lives in the containers: route state (a route stopped in the web UI sta
 restarts), dead letters, the audit log and the configuration versions survive `stop` but not
 `down`.
 
-## 9. Troubleshooting
+## 10. Troubleshooting
 
 | Problem | Cause and fix |
 |---|---|

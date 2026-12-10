@@ -73,6 +73,34 @@
               "ForwardDeadLetteredMessagesTo": "",
               "ForwardTo": ""
             }
+          },
+          {
+            "Name": "asb_dlq_to_DPCU3",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT5M",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
+            "Name": "asb_dlq_from_DPCU3",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": false,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT5M",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
           }
         ],
         "Topics": [
@@ -86,6 +114,29 @@
             "Subscriptions": [
               {
                 "Name": "omb",
+                "Properties": {
+                  "LockDuration": "PT1M",
+                  "MaxDeliveryCount": 10,
+                  "RequiresSession": false,
+                  "DeadLetteringOnMessageExpiration": false,
+                  "DefaultMessageTimeToLive": "PT1H",
+                  "ForwardDeadLetteredMessagesTo": "",
+                  "ForwardTo": ""
+                },
+                "Rules": []
+              }
+            ]
+          },
+          {
+            "Name": "asb_to_DPCU3",
+            "Properties": {
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT5M",
+              "RequiresDuplicateDetection": false
+            },
+            "Subscriptions": [
+              {
+                "Name": "asb_from_DPCU3",
                 "Properties": {
                   "LockDuration": "PT1M",
                   "MaxDeliveryCount": 10,
