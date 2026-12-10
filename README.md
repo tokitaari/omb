@@ -87,7 +87,7 @@ java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file
 | Key | Meaning |
 |---|---|
 | `id` | Unique route id |
-| `source`, `target` | `type: ibmmq` with `queue`, or `type: rabbitmq` with `queue` (or, as target, `exchange` + `routing-key`) |
+| `source`, `target` | `type: ibmmq` with `queue`, or `type: rabbitmq` with `queue` (or, as target, `exchange` + `routing-key`); optional `connection` (named connection, see below) |
 | `type: smb` | `connection` (name under `omb.smb`) and `directory`; see below |
 | `type: servicebus` | `connection` (name under `omb.servicebus`) and `queue`, or `topic` (as source with `subscription`); optional `sessions: true`; see below |
 | `target.message-format` | IBM MQ only: `mqstr` (default, plain string without RFH2 header, readable by any MQ application) or `jms` (JMS message with RFH2 header) |
@@ -153,6 +153,51 @@ timestamp, SMB file time); dead letters without either are kept. Each run checks
 letters per route; more follow in the next run. Deletions are written to the audit log (user
 `system`, action `dead-letter.expire`) and counted in `omb_dead_letters_expired_total{route="..."}`;
 the web UI shows when each dead letter expires.
+
+### Several RabbitMQ brokers and IBM MQ queue managers
+
+The broker in `spring.rabbitmq.*` and the queue manager in `omb.ibmmq.*` (environment variables
+`RABBITMQ_*` and `IBMMQ_*`, Helm values `rabbitmq` and `ibmmq`) are the connection named
+`default`; endpoints without `connection` use it, so existing configurations work unchanged.
+Further brokers and queue managers are defined under `omb.rabbitmq.connections.<name>` and
+`omb.ibmmq.connections.<name>` and referenced by endpoints (source, target and dead letter) with
+`connection: <name>`:
+
+```yaml
+omb:
+  rabbitmq:
+    connections:
+      partner:
+        host: rmq.partner.local
+        port: 5672              # default
+        virtual-host: /         # default
+        username: omb
+        password: ${OMB_RABBITMQ_PARTNER_PASSWORD}
+  ibmmq:
+    connections:
+      central:
+        queue-manager: QM2
+        channel: DEV.APP.SVRCONN
+        conn-name: mq2(1414)
+        user: app
+        password: ${OMB_IBMMQ_CENTRAL_PASSWORD}
+  routes:
+    - id: central-to-partner
+      source: {type: ibmmq, connection: central, queue: ORDERS.OUT}
+      target: {type: rabbitmq, connection: partner, queue: orders}
+      redelivery: {max-redeliveries: 5}
+      dead-letter: {type: ibmmq, connection: central, queue: ORDERS.DLQ}
+```
+
+Names use letters, digits, `-` and `_`; `default` is reserved. Each named connection is set up
+like the default one: IBM MQ with one cached connection and transacted sessions, RabbitMQ with
+publisher confirms. Dead letters are listed, resent and deleted through the connection of the
+dead-letter endpoint, and resending writes to the source through the source's connection.
+`ombDeadLetterSource` and the web UI name the connection, e.g. `ibmmq:central:ORDERS.OUT`;
+endpoints on the default connection are shown as before. Readiness checks the named connections
+that routes use (health components `rabbitConnections` and `ibmmqConnections`), so the pod is not
+ready while one of them is down. TLS is not supported yet, neither for the default nor for named
+connections.
 
 ### SMB shares
 
@@ -232,26 +277,30 @@ ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-u
 
 ### Configuration source: files or database
 
-`omb.config.source` decides where the routes and SMB connections come from:
+`omb.config.source` decides where the routes and the named connections (SMB, Service Bus, RabbitMQ,
+IBM MQ) come from; the default RabbitMQ and IBM MQ connections always come from the deployment
+settings:
 
 - `file` (default): from the configuration files as above, for example the Helm value `config`
   kept in Git. Changes are rolled out like any other configuration change; at runtime the
   configuration can be exported and validated, but not changed.
 - `database`: stored as versions in PostgreSQL (table `OMB_CONFIG_VERSION`). Admins change it at
   runtime through the API (and, later, the web UI). On the first start, when the table holds no
-  version yet, the `omb.routes` and `omb.smb` of `omb.config.seed-file` (for example
+  version yet, the `omb.routes` and named connections of `omb.config.seed-file` (for example
   `file:/config/application.yml`) become version 1; afterwards the files are ignored.
 
 A change in database mode is validated first (unknown keys, wrong values, plain-text passwords)
 and then applied without a restart: only added, changed and removed routes are stopped (messages in
-progress are finished), rebuilt and started; a route also counts as changed when an SMB or Service
-Bus connection it uses changed. All other routes keep running. If a route cannot start, the previous routes are put
+progress are finished), rebuilt and started; a route also counts as changed when a named
+connection it uses changed (it then runs on a new connection, and the old one is closed once no
+route uses it). All other routes keep running. If a route cannot start, the previous routes are put
 back and the change is refused with HTTP 409. Every applied change becomes a new version with user,
 time, comment and diff, and is written to the audit log; any earlier version can be restored as a
 new version.
 
-Stored configurations are not resolved by Spring. `${...}` is only allowed for SMB passwords and
-Service Bus connection strings and must name a variable from the Kubernetes Secret, e.g.
+Stored configurations are not resolved by Spring. `${...}` is only allowed for the passwords of SMB,
+RabbitMQ and IBM MQ connections and for Service Bus connection strings and must name a variable from
+the Kubernetes Secret, e.g.
 `password: ${OMB_SMB_NAS_PASSWORD}`; plain passwords, plain connection strings and defaults such as `${OMB_SMB_PASSWORD:omb-secret}` are refused. Camel expressions in
 `filter`, `transform` and `file-name` can be written as `${...}` or `$simple{...}`.
 
@@ -352,7 +401,7 @@ helm install omb deploy/helm/omb \
   -f my-values.yaml
 ```
 
-- Bridge routes, SMB and Service Bus connections go into `config` in the values (see
+- Bridge routes and named connections (SMB, Service Bus, RabbitMQ, IBM MQ) go into `config` in the values (see
   `e2e/values-e2e.yaml`). Passwords and connection strings stay in the Secret: list extra keys under
   `secrets.extraEnv` and reference them as `${KEY}` in `config`.
 - Azure workload identity (Service Bus with `namespace`): set `serviceAccountName` to a service
@@ -361,7 +410,8 @@ helm install omb deploy/helm/omb \
 - Exactly one replica with the `Recreate` strategy: each route has a single consumer to keep order,
   so the chart refuses `replicaCount` other than 1.
 - Probes: liveness `/actuator/health/liveness` (does not depend on brokers), readiness
-  `/actuator/health/readiness` (RabbitMQ, IBM MQ and database must be reachable).
+  `/actuator/health/readiness` (RabbitMQ, IBM MQ, the named connections that routes use and the
+  database must be reachable).
 - Metrics: `/actuator/prometheus` (per-route counters such as `camel_exchanges_succeeded_total`);
   the Service has Prometheus scrape annotations, `metrics.serviceMonitor.enabled=true` adds a ServiceMonitor.
 - Alerting: `metrics.prometheusRule.enabled=true` adds a PrometheusRule with alert `OmbDeadLetters`

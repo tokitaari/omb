@@ -2,7 +2,9 @@ package io.github.tokitaari.omb.configstore;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import com.hierynomus.smbj.SMBClient;
@@ -19,7 +21,9 @@ import com.azure.messaging.servicebus.ServiceBusClientBuilder;
 import com.azure.messaging.servicebus.ServiceBusReceiverClient;
 import com.azure.messaging.servicebus.ServiceBusSenderClient;
 import com.azure.messaging.servicebus.ServiceBusSessionReceiverClient;
+import io.github.tokitaari.omb.bridge.MessagingConnections;
 import io.github.tokitaari.omb.bridge.ServiceBusSender;
+import io.github.tokitaari.omb.config.NamedConnections;
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
 import io.github.tokitaari.omb.config.ServiceBusConnection;
 import io.github.tokitaari.omb.config.EndpointDefinition;
@@ -43,35 +47,73 @@ public class ConnectionTester {
     public record Check(String route, String role, String endpoint, boolean ok, String detail) {
     }
 
-    private final jakarta.jms.ConnectionFactory ibmMq;
-    private final org.springframework.amqp.rabbit.connection.ConnectionFactory rabbitMq;
+    private final MessagingConnections connections;
     private final SmbConfig smbConfig = SmbConfig.builder().withTimeout(5, TimeUnit.SECONDS).build();
 
-    public ConnectionTester(jakarta.jms.ConnectionFactory ibmMq,
-            org.springframework.amqp.rabbit.connection.ConnectionFactory rabbitMq) {
-        this.ibmMq = ibmMq;
-        this.rabbitMq = rabbitMq;
+    public ConnectionTester(MessagingConnections connections) {
+        this.connections = connections;
+    }
+
+    /**
+     * The connection factories of one test. Named connections of the draft get their own factories,
+     * closed after the test, so testing never touches the connections of the running routes.
+     */
+    private final class Factories implements AutoCloseable {
+
+        private final OmbProperties config;
+        private final Map<String, org.springframework.amqp.rabbit.connection.ConnectionFactory> rabbit = new HashMap<>();
+        private final Map<String, jakarta.jms.ConnectionFactory> ibmMq = new HashMap<>();
+
+        Factories(OmbProperties config) {
+            this.config = config;
+        }
+
+        org.springframework.amqp.rabbit.connection.ConnectionFactory rabbit(EndpointDefinition endpoint) {
+            String name = NamedConnections.nameOf(endpoint);
+            if (NamedConnections.DEFAULT.equals(name)) {
+                return connections.rabbit(name, null).factory();
+            }
+            return rabbit.computeIfAbsent(name, n -> MessagingConnections.newRabbitFactory(n + "-test",
+                    config.rabbitmq().connections().get(n)));
+        }
+
+        jakarta.jms.ConnectionFactory ibmMq(EndpointDefinition endpoint) {
+            String name = NamedConnections.nameOf(endpoint);
+            if (NamedConnections.DEFAULT.equals(name)) {
+                return connections.ibmMq(name, null).factory();
+            }
+            return ibmMq.computeIfAbsent(name, n -> MessagingConnections.newIbmMqFactory(
+                    config.ibmmq().connections().get(n)));
+        }
+
+        @Override
+        public void close() {
+            rabbit.values().forEach(f -> ((org.springframework.amqp.rabbit.connection.CachingConnectionFactory) f).destroy());
+        }
     }
 
     /** Checks every endpoint of the (resolved) configuration, in route order: source, target, dead letter. */
     public List<Check> test(OmbProperties config) {
         List<Check> checks = new ArrayList<>();
-        for (BridgeRouteDefinition route : config.routes()) {
-            checks.add(check(route.id(), "source", route.source(), true, config));
-            checks.add(check(route.id(), "target", route.target(), false, config));
-            if (route.deadLetter() != null) {
-                checks.add(check(route.id(), "dead-letter", route.deadLetter(), false, config));
+        try (Factories factories = new Factories(config)) {
+            for (BridgeRouteDefinition route : config.routes()) {
+                checks.add(check(route.id(), "source", route.source(), true, config, factories));
+                checks.add(check(route.id(), "target", route.target(), false, config, factories));
+                if (route.deadLetter() != null) {
+                    checks.add(check(route.id(), "dead-letter", route.deadLetter(), false, config, factories));
+                }
             }
         }
         return checks;
     }
 
-    private Check check(String route, String role, EndpointDefinition endpoint, boolean source, OmbProperties config) {
+    private Check check(String route, String role, EndpointDefinition endpoint, boolean source, OmbProperties config,
+            Factories factories) {
         String description = RouteOverview.describe(endpoint);
         try {
             String detail = switch (endpoint.type()) {
-                case RABBITMQ -> rabbit(endpoint, source);
-                case IBMMQ -> ibmMq(endpoint.queue(), source);
+                case RABBITMQ -> rabbit(factories.rabbit(endpoint), endpoint, source);
+                case IBMMQ -> ibmMq(factories.ibmMq(endpoint), endpoint.queue(), source);
                 case SMB -> smb(config.smb().get(endpoint.connection()), endpoint.directory());
                 case SERVICEBUS -> serviceBus(config.servicebus().get(endpoint.connection()), endpoint, source);
             };
@@ -81,7 +123,8 @@ public class ConnectionTester {
         }
     }
 
-    private String rabbit(EndpointDefinition endpoint, boolean source) throws Exception {
+    private String rabbit(org.springframework.amqp.rabbit.connection.ConnectionFactory rabbitMq,
+            EndpointDefinition endpoint, boolean source) throws Exception {
         boolean exchange = !source && endpoint.exchange() != null && !endpoint.exchange().isEmpty();
         // A failed passive declaration closes the channel, so every check uses its own.
         try (org.springframework.amqp.rabbit.connection.Connection connection = rabbitMq.createConnection();
@@ -100,7 +143,7 @@ public class ConnectionTester {
         }
     }
 
-    private String ibmMq(String queue, boolean source) throws JMSException {
+    private String ibmMq(jakarta.jms.ConnectionFactory ibmMq, String queue, boolean source) throws JMSException {
         try (jakarta.jms.Connection connection = ibmMq.createConnection();
                 Session session = connection.createSession(false, Session.AUTO_ACKNOWLEDGE)) {
             jakarta.jms.Queue destination = session.createQueue("queue:///" + queue);

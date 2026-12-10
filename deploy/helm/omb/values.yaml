@@ -17,7 +17,9 @@ podLabels: {}
 # consume the same queues in parallel. The Recreate strategy also avoids overlap during upgrades.
 replicaCount: 1
 
-# Connection settings (non-secret). Passwords come from the Secret below.
+# Connection settings (non-secret) of the default RabbitMQ broker and IBM MQ queue manager, used by
+# endpoints without "connection". Passwords come from the Secret below. Further brokers and queue
+# managers are named connections in "config" (omb.rabbitmq.connections, omb.ibmmq.connections).
 rabbitmq:
   host: rabbitmq
   port: 5672
@@ -43,7 +45,8 @@ secrets:
   oidcClientSecret: ""
   # Additional Secret keys exposed as environment variables of the same name, e.g. OMB_SMB_NAS_PASSWORD
   # for "password: ${OMB_SMB_NAS_PASSWORD}" or OMB_SERVICEBUS_AZURE_CONNECTION_STRING for
-  # "connection-string: ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}" in the bridge configuration.
+  # "connection-string: ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}" in the bridge configuration, or
+  # OMB_RABBITMQ_PARTNER_PASSWORD / OMB_IBMMQ_CENTRAL_PASSWORD for named RabbitMQ / IBM MQ connections.
   extraEnv: []
 
 # Web UI on the service port: overview for viewers, route control and dead letters for operators,
@@ -75,7 +78,8 @@ ui:
     operatorRole: omb-operator
     adminRole: omb-admin
 
-# Bridge configuration (omb.smb, omb.servicebus and omb.routes), mounted as /config/application.yml.
+# Bridge configuration (omb.smb, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections and
+# omb.routes), mounted as /config/application.yml.
 # Do not put passwords here; reference environment variables from the Secret instead.
 # Write Camel expressions as $simple{...}.
 config: |

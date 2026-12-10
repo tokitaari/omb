@@ -91,7 +91,11 @@ public final class DeadLetterDetails {
 
     static String describe(EndpointDefinition endpoint) {
         return switch (endpoint.type()) {
-            case IBMMQ, RABBITMQ -> endpoint.type().name().toLowerCase() + ":" + endpoint.queue();
+            // A named connection is part of the source, e.g. ibmmq:central:IN; the default connection is not.
+            case IBMMQ, RABBITMQ -> endpoint.type().name().toLowerCase() + ":"
+                    + (io.github.tokitaari.omb.config.NamedConnections.usesDefault(endpoint) ? ""
+                            : io.github.tokitaari.omb.config.NamedConnections.nameOf(endpoint) + ":")
+                    + endpoint.queue();
             case SMB -> "smb:" + endpoint.connection() + ":" + endpoint.directory();
             case SERVICEBUS -> "servicebus:" + endpoint.connection() + ":" + (endpoint.queue() != null
                     ? endpoint.queue()

@@ -25,29 +25,41 @@ public class IbmMqConfiguration {
      */
     @Bean
     CachingConnectionFactory ibmMqConnectionFactory(IbmMqProperties properties) throws JMSException {
-        CachingConnectionFactory caching = new CachingConnectionFactory(mqConnectionFactory(properties));
+        return cachingConnectionFactory(mqConnectionFactory(properties.queueManager(), properties.channel(),
+                properties.connName(), properties.user(), properties.password()));
+    }
+
+    /** The cached connection factory the bridge uses for a queue manager (also for named connections). */
+    public static CachingConnectionFactory cachingConnectionFactory(jakarta.jms.ConnectionFactory target) {
+        CachingConnectionFactory caching = new CachingConnectionFactory(target);
         caching.setSessionCacheSize(10);
         caching.setReconnectOnException(true);
         return caching;
     }
 
-    private static MQConnectionFactory mqConnectionFactory(IbmMqProperties properties) throws JMSException {
+    /** An uncached client-mode connection factory; it connects only when a connection is created. */
+    public static MQConnectionFactory mqConnectionFactory(String queueManager, String channel, String connName,
+            String user, String password) throws JMSException {
         MQConnectionFactory factory = new MQConnectionFactory();
         factory.setTransportType(WMQConstants.WMQ_CM_CLIENT);
-        factory.setQueueManager(properties.queueManager());
-        factory.setChannel(properties.channel());
-        factory.setConnectionNameList(properties.connName());
-        if (properties.user() != null && !properties.user().isBlank()) {
+        factory.setQueueManager(queueManager);
+        factory.setChannel(channel);
+        factory.setConnectionNameList(connName);
+        if (user != null && !user.isBlank()) {
             factory.setBooleanProperty(WMQConstants.USER_AUTHENTICATION_MQCSP, true);
-            factory.setStringProperty(WMQConstants.USERID, properties.user());
-            factory.setStringProperty(WMQConstants.PASSWORD, properties.password());
+            factory.setStringProperty(WMQConstants.USERID, user);
+            factory.setStringProperty(WMQConstants.PASSWORD, password == null ? "" : password);
         }
         return factory;
     }
 
     @Bean("ibmmq")
     JmsComponent ibmMqComponent(CachingConnectionFactory ibmMqConnectionFactory) {
-        // Transacted sessions: a message is only removed from MQ when the route completes.
-        return JmsComponent.jmsComponentTransacted(ibmMqConnectionFactory);
+        return transactedComponent(ibmMqConnectionFactory);
+    }
+
+    /** Transacted sessions: a message is only removed from MQ when the route completes. */
+    public static JmsComponent transactedComponent(jakarta.jms.ConnectionFactory connectionFactory) {
+        return JmsComponent.jmsComponentTransacted(connectionFactory);
     }
 }

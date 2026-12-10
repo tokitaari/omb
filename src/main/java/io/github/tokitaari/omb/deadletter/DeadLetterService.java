@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 
 import io.github.tokitaari.omb.bridge.BridgeRoutes;
 import io.github.tokitaari.omb.bridge.DeadLetterDetails;
+import io.github.tokitaari.omb.bridge.MessagingConnections;
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
 import io.github.tokitaari.omb.config.EndpointDefinition;
 import io.github.tokitaari.omb.config.OmbProperties;
@@ -33,16 +34,14 @@ public class DeadLetterService {
 
     private final Supplier<OmbProperties> configuration;
     private final ProducerTemplate producer;
-    private final jakarta.jms.ConnectionFactory ibmMq;
-    private final org.springframework.amqp.rabbit.connection.ConnectionFactory rabbitMq;
+    private final MessagingConnections connections;
     private volatile Stores stores;
 
     public DeadLetterService(Supplier<OmbProperties> configuration, ProducerTemplate producer,
-            jakarta.jms.ConnectionFactory ibmMq, org.springframework.amqp.rabbit.connection.ConnectionFactory rabbitMq) {
+            MessagingConnections connections) {
         this.configuration = configuration;
         this.producer = producer;
-        this.ibmMq = ibmMq;
-        this.rabbitMq = rabbitMq;
+        this.connections = connections;
     }
 
     private Map<String, DeadLetterStore> stores() {
@@ -58,8 +57,11 @@ public class DeadLetterService {
                 continue;
             }
             byRoute.put(route.id(), switch (deadLetter.type()) {
-                case IBMMQ -> new IbmMqDeadLetterStore(ibmMq, deadLetter.queue());
-                case RABBITMQ -> new RabbitMqDeadLetterStore(rabbitMq, deadLetter.queue());
+                // The connection the dead-letter endpoint names: the default one or a named one.
+                case IBMMQ -> new IbmMqDeadLetterStore(connections.ibmMq(deadLetter, properties).factory(),
+                        deadLetter.queue());
+                case RABBITMQ -> new RabbitMqDeadLetterStore(connections.rabbit(deadLetter, properties).factory(),
+                        deadLetter.queue());
                 case SMB -> new SmbDeadLetterStore(properties.smb().get(deadLetter.connection()), deadLetter.directory());
                 case SERVICEBUS -> new ServiceBusDeadLetterStore(properties.servicebus().get(deadLetter.connection()),
                         deadLetter.queue());

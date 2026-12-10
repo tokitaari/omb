@@ -17,7 +17,8 @@
   </div>
   <p class="hint" th:if="${editable}">Change the draft with the forms or directly as text, validate it, then apply it.
     Only routes that change are restarted; if one cannot start, the previous configuration stays active.
-    Passwords are written as references to the Kubernetes Secret, e.g. <code>${OMB_SMB_NAS_PASSWORD}</code>.</p>
+    Passwords are written as references to the Kubernetes Secret, e.g. <code>${OMB_SMB_NAS_PASSWORD}</code>.
+    The RabbitMQ and IBM MQ connections named <code>default</code> come from the deployment settings.</p>
   <p class="hint" th:unless="${editable}">The configuration comes from files (<code>omb.config.source=file</code>),
     e.g. the Helm value <code>config</code> in Git. You can prepare and validate a change here, then export it and
     roll it out through Git; applying it here needs <code>omb.config.source=database</code>.</p>
@@ -57,6 +58,29 @@
                 th:attr="hx-post=@{/config/draft/route-form}">Add route</button>
       </section>
       <div class="cfg-connections">
+      <section th:each="sys : ${ {'rabbitmq', 'ibmmq'} }">
+        <h3 th:text="${sys == 'rabbitmq'} ? 'RabbitMQ connections' : 'IBM MQ connections'">RabbitMQ connections</h3>
+        <table>
+          <thead><tr><th>Name</th><th>Address</th><th>User</th><th></th></tr></thead>
+          <tbody>
+          <tr th:each="c : ${sys == 'rabbitmq' ? rabbitmq : ibmmq}">
+            <td th:text="${c.name}">partner</td>
+            <td><code th:text="${c.address}">host</code></td>
+            <td th:text="${c.user}">user</td>
+            <td class="actions" th:if="${c.deployment}"><span class="hint" title="from the deployment settings">deployment</span></td>
+            <td class="actions" th:unless="${c.deployment}">
+              <button type="button" class="button small" name="name" th:value="${c.name}"
+                      th:attr="hx-post=@{'/config/draft/' + ${sys} + '-form'}">Edit</button>
+              <button type="button" class="button small danger" name="name" th:value="${c.name}"
+                      th:attr="hx-post=@{'/config/draft/' + ${sys} + '/remove'}">Remove</button>
+            </td>
+          </tr>
+          </tbody>
+        </table>
+        <button type="button" class="button small" th:if="${draftErrors == null}"
+                th:attr="hx-post=@{'/config/draft/' + ${sys} + '-form'}"
+                th:text="${sys == 'rabbitmq'} ? 'Add RabbitMQ connection' : 'Add IBM MQ connection'">Add</button>
+      </section>
       <section>
         <h3>SMB connections</h3>
         <table>
@@ -131,6 +155,20 @@
                       th:selected="${fields[role + '.connection'] == n}">azure</option>
             </select>
           </label>
+          <label data-types="rabbitmq">Connection
+            <select th:name="'route.' + ${role} + '.connection'">
+              <option value="">default</option>
+              <option th:each="n : ${rabbitMqNames}" th:value="${n}" th:text="${n}"
+                      th:selected="${fields[role + '.connection'] == n}">partner</option>
+            </select>
+          </label>
+          <label data-types="ibmmq">Connection
+            <select th:name="'route.' + ${role} + '.connection'">
+              <option value="">default</option>
+              <option th:each="n : ${ibmMqNames}" th:value="${n}" th:text="${n}"
+                      th:selected="${fields[role + '.connection'] == n}">central</option>
+            </select>
+          </label>
           <label data-types="rabbitmq ibmmq servicebus">Queue <input th:name="'route.' + ${role} + '.queue'" th:value="${fields[role + '.queue']}"></label>
           <label data-types="rabbitmq" th:if="${role != 'source'}">Exchange <input th:name="'route.' + ${role} + '.exchange'" th:value="${fields[role + '.exchange']}"></label>
           <label data-types="rabbitmq" th:if="${role != 'source'}">Routing key <input th:name="'route.' + ${role} + '.routing-key'" th:value="${fields[role + '.routing-key']}"></label>
@@ -172,6 +210,46 @@
       </div>
       <div class="actions">
         <button type="button" class="button" th:attr="hx-post=@{/config/draft/route}">Save to draft</button>
+        <button type="button" class="button secondary" th:attr="hx-post=@{/config/draft/cancel}">Cancel</button>
+      </div>
+    </div>
+
+    <div class="card" th:if="${form == 'rabbitmq'}">
+      <h3 th:text="${formOriginal.isEmpty()} ? 'New RabbitMQ connection' : 'RabbitMQ connection ' + ${formOriginal}">RabbitMQ</h3>
+      <input type="hidden" name="originalId" th:value="${formOriginal}">
+      <div class="form-grid">
+        <label>Name <input name="rabbitmq.name" th:value="${fields['name']}" required></label>
+        <label>Host <input name="rabbitmq.host" th:value="${fields['host']}"></label>
+        <label>Port <input name="rabbitmq.port" th:value="${fields['port']}" placeholder="5672"></label>
+        <label>Virtual host <input name="rabbitmq.virtual-host" th:value="${fields['virtual-host']}" placeholder="/"></label>
+        <label>User <input name="rabbitmq.username" th:value="${fields['username']}"></label>
+        <label>Password reference <input name="rabbitmq.password" th:value="${fields['password']}"
+               placeholder="${OMB_RABBITMQ_PARTNER_PASSWORD}"></label>
+      </div>
+      <p class="hint">Put the password into the Kubernetes Secret and write only the variable here. Endpoints
+        without a connection use <code>default</code>, the broker of the deployment settings.</p>
+      <div class="actions">
+        <button type="button" class="button" th:attr="hx-post=@{/config/draft/rabbitmq}">Save to draft</button>
+        <button type="button" class="button secondary" th:attr="hx-post=@{/config/draft/cancel}">Cancel</button>
+      </div>
+    </div>
+
+    <div class="card" th:if="${form == 'ibmmq'}">
+      <h3 th:text="${formOriginal.isEmpty()} ? 'New IBM MQ connection' : 'IBM MQ connection ' + ${formOriginal}">IBM MQ</h3>
+      <input type="hidden" name="originalId" th:value="${formOriginal}">
+      <div class="form-grid">
+        <label>Name <input name="ibmmq.name" th:value="${fields['name']}" required></label>
+        <label>Queue manager <input name="ibmmq.queue-manager" th:value="${fields['queue-manager']}" placeholder="QM2"></label>
+        <label>Channel <input name="ibmmq.channel" th:value="${fields['channel']}" placeholder="DEV.APP.SVRCONN"></label>
+        <label>Connection name <input name="ibmmq.conn-name" th:value="${fields['conn-name']}" placeholder="mq-host(1414)"></label>
+        <label>User <input name="ibmmq.user" th:value="${fields['user']}"></label>
+        <label>Password reference <input name="ibmmq.password" th:value="${fields['password']}"
+               placeholder="${OMB_IBMMQ_CENTRAL_PASSWORD}"></label>
+      </div>
+      <p class="hint">Put the password into the Kubernetes Secret and write only the variable here. Endpoints
+        without a connection use <code>default</code>, the queue manager of the deployment settings.</p>
+      <div class="actions">
+        <button type="button" class="button" th:attr="hx-post=@{/config/draft/ibmmq}">Save to draft</button>
         <button type="button" class="button secondary" th:attr="hx-post=@{/config/draft/cancel}">Cancel</button>
       </div>
     </div>

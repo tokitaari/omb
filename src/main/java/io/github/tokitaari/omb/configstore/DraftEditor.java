@@ -91,6 +91,76 @@ public class DraftEditor {
         });
     }
 
+    /** Adds or replaces a RabbitMQ connection; the field {@code name} is its key under {@code omb.rabbitmq.connections}. */
+    public Edit putRabbitMq(String draft, ConfigFormat format, String originalName, Map<String, String> fields) {
+        return putNamed(draft, format, "rabbitmq", originalName, fields);
+    }
+
+    public Edit removeRabbitMq(String draft, ConfigFormat format, String name) {
+        return removeNamed(draft, format, "rabbitmq", name);
+    }
+
+    public Map<String, String> rabbitMqFields(String draft, ConfigFormat format, String name) {
+        return namedFields(draft, format, "rabbitmq", name);
+    }
+
+    /** Adds or replaces an IBM MQ connection; the field {@code name} is its key under {@code omb.ibmmq.connections}. */
+    public Edit putIbmMq(String draft, ConfigFormat format, String originalName, Map<String, String> fields) {
+        return putNamed(draft, format, "ibmmq", originalName, fields);
+    }
+
+    public Edit removeIbmMq(String draft, ConfigFormat format, String name) {
+        return removeNamed(draft, format, "ibmmq", name);
+    }
+
+    public Map<String, String> ibmMqFields(String draft, ConfigFormat format, String name) {
+        return namedFields(draft, format, "ibmmq", name);
+    }
+
+    private Edit putNamed(String draft, ConfigFormat format, String system, String originalName,
+            Map<String, String> fields) {
+        return change(draft, format, tree -> {
+            Map<String, Object> connection = nest(fields);
+            Object name = connection.remove("name");
+            Map<String, Object> connections = connections(tree, system);
+            if (originalName != null && !originalName.isBlank()) {
+                connections.remove(originalName);
+            }
+            connections.put(name == null ? "" : name.toString(), connection);
+        });
+    }
+
+    private Edit removeNamed(String draft, ConfigFormat format, String system, String name) {
+        return change(draft, format, tree -> {
+            connections(tree, system).remove(name);
+            if (connections(tree, system).isEmpty()) {
+                tree.remove(system);
+            }
+        });
+    }
+
+    private Map<String, String> namedFields(String draft, ConfigFormat format, String system, String name) {
+        ConfigCodec.Result read = codec.read(draft, format);
+        if (!read.valid()) {
+            return Map.of();
+        }
+        Object connection = connections(codec.tree(read.config()), system).get(name);
+        if (connection == null) {
+            return Map.of();
+        }
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("name", name);
+        fields.putAll(flatten(connection));
+        return fields;
+    }
+
+    /** The named connections of RabbitMQ or IBM MQ: {@code omb.<system>.connections}. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> connections(Map<String, Object> tree, String system) {
+        Map<String, Object> settings = (Map<String, Object>) tree.computeIfAbsent(system, key -> new LinkedHashMap<>());
+        return (Map<String, Object>) settings.computeIfAbsent("connections", key -> new LinkedHashMap<>());
+    }
+
     public Map<String, String> serviceBusFields(String draft, ConfigFormat format, String name) {
         ConfigCodec.Result read = codec.read(draft, format);
         if (!read.valid() || !read.config().servicebus().containsKey(name)) {
@@ -174,8 +244,8 @@ public class DraftEditor {
 
     /** The settings each endpoint type has; the form sends all of them. */
     private static final Map<String, List<String>> ENDPOINT_SETTINGS = Map.of(
-            "rabbitmq", List.of("type", "queue", "exchange", "routing-key", "retention"),
-            "ibmmq", List.of("type", "queue", "message-format", "retention"),
+            "rabbitmq", List.of("type", "connection", "queue", "exchange", "routing-key", "retention"),
+            "ibmmq", List.of("type", "connection", "queue", "message-format", "retention"),
             "smb", List.of("type", "connection", "directory", "file-name", "after-read", "stable-for", "retention"),
             "servicebus", List.of("type", "connection", "queue", "topic", "subscription", "sessions", "retention"));
 

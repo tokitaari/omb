@@ -47,7 +47,8 @@ h3 { margin: 20px 0 8px; }
 .button.secondary { background:#e4e9f1; color:var(--fg); }
 .button.small { padding:3px 10px; font-size:13px; }
 .errors { background:#fbe3e1; color:var(--bad); padding:10px 14px 10px 30px; border-radius:4px; }
-.cfg-tables { display:grid; grid-template-columns: 3fr 2fr; gap:24px; }
+.cfg-tables { display:grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap:24px; }
+.cfg-tables table code { overflow-wrap:anywhere; }
 .cfg-tables .button.small { margin-top:8px; }
 .form-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap:10px 16px; margin:10px 0; }
 .form-grid label, .endpoint label { display:block; font-size:13px; color:var(--muted); }

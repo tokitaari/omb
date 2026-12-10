@@ -23,8 +23,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads and writes the route configuration ({@code omb.routes}, {@code omb.smb} and {@code omb.servicebus}) as YAML or
- * JSON. Reading binds with the same rules as the configuration files at start-up, and also
+ * Reads and writes the route configuration ({@code omb.routes} and the named connections under
+ * {@code omb.smb}, {@code omb.servicebus}, {@code omb.rabbitmq.connections} and {@code omb.ibmmq.connections}) as
+ * YAML or JSON. Reading binds with the same rules as the configuration files at start-up, and also
  * reports keys that do not exist, which Spring would silently ignore.
  */
 public class ConfigCodec {
@@ -74,6 +75,12 @@ public class ConfigCodec {
                 routesAndSmb.put(key, omb.get(key));
             }
         }
+        // Only the named connections: the other settings under omb.rabbitmq and omb.ibmmq belong to the deployment.
+        for (String key : List.of("rabbitmq", "ibmmq")) {
+            if (omb.get(key) instanceof Map<?, ?> settings && settings.get("connections") != null) {
+                routesAndSmb.put(key, Map.of("connections", settings.get("connections")));
+            }
+        }
         return bind(routesAndSmb);
     }
 
@@ -87,7 +94,7 @@ public class ConfigCodec {
 
     private Result bind(Object omb) {
         if (omb != null && !(omb instanceof Map<?, ?>)) {
-            return error("omb must be a map with 'routes' and 'smb'");
+            return error("omb must be a map with 'routes' and connections");
         }
         List<String> errors = new ArrayList<>();
         checkKeys("omb", omb, OmbProperties.class, errors);
@@ -255,6 +262,38 @@ public class ConfigCodec {
                 servicebus.put(e.getKey(), node);
             });
             omb.put("servicebus", servicebus);
+        }
+        if (!config.rabbitmq().connections().isEmpty()) {
+            Map<String, Object> connections = new LinkedHashMap<>();
+            config.rabbitmq().connections().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+                RabbitMqConnection c = e.getValue();
+                Map<String, Object> node = new LinkedHashMap<>();
+                node.put("host", c.host());
+                if (c.port() != 5672) {
+                    node.put("port", c.port());
+                }
+                if (!"/".equals(c.virtualHost())) {
+                    node.put("virtual-host", c.virtualHost());
+                }
+                node.put("username", c.username());
+                putIfSet(node, "password", c.password());
+                connections.put(e.getKey(), node);
+            });
+            omb.put("rabbitmq", new LinkedHashMap<>(Map.of("connections", connections)));
+        }
+        if (!config.ibmmq().connections().isEmpty()) {
+            Map<String, Object> connections = new LinkedHashMap<>();
+            config.ibmmq().connections().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+                IbmMqConnection c = e.getValue();
+                Map<String, Object> node = new LinkedHashMap<>();
+                node.put("queue-manager", c.queueManager());
+                node.put("channel", c.channel());
+                node.put("conn-name", c.connName());
+                putIfSet(node, "user", c.user());
+                putIfSet(node, "password", c.password());
+                connections.put(e.getKey(), node);
+            });
+            omb.put("ibmmq", new LinkedHashMap<>(Map.of("connections", connections)));
         }
         List<Object> routes = new ArrayList<>();
         for (BridgeRouteDefinition route : config.routes()) {

@@ -4,6 +4,7 @@ import java.util.List;
 
 import com.github.difflib.DiffUtils;
 import com.github.difflib.UnifiedDiffUtils;
+import io.github.tokitaari.omb.bridge.MessagingConnections;
 import io.github.tokitaari.omb.config.ActiveConfiguration;
 import io.github.tokitaari.omb.config.ConfigCodec;
 import io.github.tokitaari.omb.config.ConfigFormat;
@@ -35,10 +36,13 @@ public class ConfigService {
     private final ConfigRules rules;
     private final AuditLog audit;
     private final ConnectionTester connections;
+    private final MessagingConnections messagingConnections;
 
     public ConfigService(ConfigSource source, ActiveConfiguration active, ConfigStore store, RouteManager routes,
-            ConfigCodec codec, ConfigRules rules, AuditLog audit, ConnectionTester connections) {
+            ConfigCodec codec, ConfigRules rules, AuditLog audit, ConnectionTester connections,
+            MessagingConnections messagingConnections) {
         this.connections = connections;
+        this.messagingConnections = messagingConnections;
         this.source = source;
         this.active = active;
         this.store = store;
@@ -113,6 +117,7 @@ public class ConfigService {
         try {
             changes = routes.apply(before.resolved(), resolved);
         } catch (ConfigApplyException e) {
+            retain(before.resolved());
             audit.record(user, action, null, null, false, e.getMessage());
             throw e;
         }
@@ -121,13 +126,22 @@ public class ConfigService {
             version = store.save(codec.write(raw, ConfigFormat.YAML), user, comment, validation.diff());
         } catch (RuntimeException e) {
             routes.apply(resolved, before.resolved());
+            retain(before.resolved());
             audit.record(user, action, null, null, false, "storing the version failed: " + e.getMessage());
             throw e;
         }
         active.set(new ActiveConfiguration.Snapshot(raw, resolved, version));
+        retain(resolved);
         audit.record(user, action, null, "version " + version, true,
                 (comment == null || comment.isBlank() ? "" : comment + "; ") + String.join(", ", changes.describe()));
         return new Applied(version, changes.describe());
+    }
+
+    /** Closes the named RabbitMQ and IBM MQ connections that the running configuration no longer uses. */
+    private void retain(OmbProperties running) {
+        if (messagingConnections != null) {
+            messagingConnections.retain(running);
+        }
     }
 
     /**
