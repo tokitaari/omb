@@ -15,10 +15,14 @@ Build, test and run the bridge locally with the dev users (local development onl
 step-by-step guide with test messages, the Service Bus emulator and troubleshooting is
 [docs/start-dev.md](docs/start-dev.md).
 
+Run all tests (Docker must be running), start PostgreSQL, RabbitMQ, IBM MQ, Samba and Keycloak,
+wait until `docker compose ps` shows every service as "healthy" or "running", then start the
+bridge:
+
 ```sh
-mvn verify                                    # all tests; Docker must be running
-docker compose --profile keycloak up -d       # PostgreSQL, RabbitMQ, IBM MQ, Samba, Keycloak
-docker compose ps                             # wait until all services are "healthy" or "running"
+mvn verify
+docker compose --profile keycloak up -d
+docker compose ps
 java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=\
 file:config/example-routes.yml,file:config/dev-local.yml,file:config/dev-oidc.yml
 ```
@@ -38,11 +42,12 @@ to `omb.in` in the RabbitMQ management UI and watch `DEV.QUEUE.2` in the IBM MQ 
 
 ## Local development
 
-Start the local infrastructure:
+Start the local infrastructure and wait until `docker compose ps` shows every service as
+"healthy":
 
 ```sh
 docker compose up -d
-docker compose ps   # wait until all services are "healthy"
+docker compose ps
 ```
 
 | Service | Address | Credentials |
@@ -264,9 +269,13 @@ local user (`omb.ui.users`):
 | `POST /api/config/versions/{n}/restore` | Apply version `n` again as a new version |
 | `POST /api/config/test` | Connection test for a configuration: one result per endpoint (queue, exchange or share exists) |
 
+Export the configuration, edit `omb.yaml`, then validate and apply it:
+
 ```sh
 curl -u ada:$PASSWORD http://localhost:8080/api/config > omb.yaml
-# edit omb.yaml
+```
+
+```sh
 curl -u ada:$PASSWORD -H 'Content-Type: application/yaml' --data-binary @omb.yaml \
      http://localhost:8080/api/config/validate
 curl -u ada:$PASSWORD -X PUT -H 'Content-Type: application/yaml' --data-binary @omb.yaml \

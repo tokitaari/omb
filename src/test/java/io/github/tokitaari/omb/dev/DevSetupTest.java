@@ -79,6 +79,35 @@ class DevSetupTest {
         assertThat(service("servicebus-sql").get("platform")).isEqualTo("linux/amd64");
     }
 
+    @Test
+    void shellCommandsInTheGuidesCanBePastedIntoZsh() throws IOException {
+        // zsh, the default shell on macOS, does not treat # as a comment on the command line: it
+        // passes "# ..." to the command as arguments, so commands in sh blocks carry no comments.
+        List<String> commented = new ArrayList<>();
+        for (Path guide : List.of(Path.of("README.md"), Path.of("docs/start-dev.md"))) {
+            List<String> lines = Files.readAllLines(guide);
+            boolean inShellBlock = false;
+            boolean inOtherBlock = false;
+            for (int i = 0; i < lines.size(); i++) {
+                String line = lines.get(i);
+                if (line.startsWith("```")) {
+                    if (inShellBlock || inOtherBlock) {
+                        inShellBlock = false;
+                        inOtherBlock = false;
+                    } else if (List.of("```sh", "```bash", "```shell").contains(line.trim())) {
+                        inShellBlock = true;
+                    } else {
+                        inOtherBlock = true;
+                    }
+                } else if (inShellBlock && Pattern.compile("(^|\\s)#").matcher(line).find()) {
+                    commented.add(guide + ":" + (i + 1) + ": " + line.trim());
+                }
+            }
+        }
+
+        assertThat(commented).isEmpty();
+    }
+
     private static List<String> rabbitQueuesOfExampleRoutes() throws IOException {
         String routes = Files.readString(Path.of("config/example-routes.yml"));
         Matcher matcher = Pattern.compile("type: rabbitmq\\s+queue: (\\S+)").matcher(routes);
