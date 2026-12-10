@@ -34,6 +34,11 @@ The stack uses these ports on `localhost`; stop anything else that uses them:
 The IBM MQ image is pulled from `icr.io`, Keycloak from `mirror.gcr.io` and the Service Bus
 emulator from `mcr.microsoft.com`; a company proxy must allow these registries.
 
+**Mac with Apple silicon (M1 and later):** IBM MQ and SQL Server (for the Service Bus emulator)
+have no arm64 image, so `docker-compose.yml` runs them as `linux/amd64`. In Docker Desktop, turn
+on *Settings > General > Use Rosetta for x86_64/amd64 emulation on Apple Silicon*; without it
+they start slowly or not at all. The scripts in `dev/` run with the bash 3.2 that macOS ships.
+
 ## 2. Build and test
 
 ```sh
@@ -318,6 +323,8 @@ restarts), dead letters, the audit log and the configuration versions survive `s
 | A route shows *Stopped* right after the start | It was stopped in the web UI earlier; the state is kept in PostgreSQL. Start it again in the overview, or reset with `docker compose down`. |
 | Messages stay in `omb.in`, the route counts *Failed* | The target is missing or down: check the connections at the top of the overview and the bridge log. Messages are retried; with a dead-letter endpoint they end there after the last retry. |
 | Queues `omb.in` and so on are missing in RabbitMQ | The RabbitMQ container was created before the definitions existed. Recreate it: `docker compose up -d --force-recreate rabbitmq`. |
+| On a Mac with Apple silicon: `no matching manifest for linux/arm64` for IBM MQ, or IBM MQ or SQL Server keep restarting | Use the current `docker-compose.yml` (it sets `platform: linux/amd64`) and turn on Rosetta emulation in Docker Desktop (section 1). |
+| `dev/loopback-setup.sh` stops with `bad array subscript` or `declare: -A: invalid option` | An older version of the script needed bash 4; the current one runs with the bash 3.2 of macOS. |
 | `toomanyrequests` while pulling images | Docker Hub rate limit. Log in with `docker login`, or wait and retry. |
 | `mvn verify` fails in integration tests with Docker errors | Docker is not running, or Testcontainers cannot reach it; check `docker ps`. |
 | Logged in as `nora`, page shows 403 | Expected: `nora` has no bridge role. |

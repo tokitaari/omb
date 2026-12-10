@@ -38,6 +38,8 @@ services:
 
   ibmmq:
     image: icr.io/ibm-messaging/mq:10.0.1.0-r2
+    # IBM publishes no arm64 image: on Apple silicon Docker runs it in emulation (Rosetta).
+    platform: linux/amd64
     environment:
       LICENSE: accept             # IBM MQ Advanced for Developers licence, not for production
       MQ_QMGR_NAME: QM1
@@ -72,6 +74,7 @@ services:
   # it allows at most 1 hour time-to-live and 5 minutes duplicate detection).
   servicebus-sql:
     image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64         # amd64 only, emulated on Apple silicon
     profiles: ["servicebus"]
     environment:
       ACCEPT_EULA: "Y"            # SQL Server Developer licence, not for production
