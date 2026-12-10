@@ -157,6 +157,9 @@ made the change.
   closing many connections made the IBM MQ client fail with a `NullPointerException`.
 
 ### Fixed
+- `dev/loopback-setup.sh` prints the commands in its hints on a line of their own and without
+  quotes. Copied from the end of a sentence together with the closing quote, a command left zsh
+  waiting at `quote>`.
 - The commands in `README.md` and `docs/start-dev.md` can be pasted into zsh, the default shell
   on macOS: zsh passed the `# comments` after them to the command as arguments, so
   `dev/loopback-setup.sh` stopped with `unknown option: #`. The script now explains that error,

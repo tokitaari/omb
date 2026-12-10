@@ -53,8 +53,11 @@ while [[ $# -gt 0 ]]; do
         -h | --help) usage; exit 0 ;;
         \#*)
             echo "unknown option: $1" >&2
-            echo "zsh passes a pasted '# comment' to the command: run the command without the comment," >&2
-            echo "or enable comments with 'setopt interactivecomments'." >&2
+            echo "zsh passes a pasted # comment to the command: run the command without the comment," >&2
+            echo "or enable comments in zsh with:" >&2
+            echo >&2
+            echo "    setopt interactivecomments" >&2
+            echo >&2
             exit 2
             ;;
         *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -123,7 +126,11 @@ require_services() {
     running=$(docker compose ps --status running --services)
     for service in "$@"; do
         if ! grep -qx "$service" <<<"$running"; then
-            echo "service $service is not running: start it with 'docker compose --profile servicebus up -d'" >&2
+            # Commands go on a line of their own and without quotes, so they can be copied as they are.
+            echo "service $service is not running; start the stack with:" >&2
+            echo >&2
+            echo "    docker compose --profile servicebus up -d" >&2
+            echo >&2
             exit 1
         fi
     done
