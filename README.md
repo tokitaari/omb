@@ -11,7 +11,9 @@ Spring Boot. See [ADR 0001](docs/adr/0001-technology-stack.md) for the stack dec
 
 ## Quick start
 
-Build, test and run the bridge locally with the dev users (local development only):
+Build, test and run the bridge locally with the dev users (local development only). The
+step-by-step guide with test messages, the Service Bus emulator and troubleshooting is
+[docs/start-dev.md](docs/start-dev.md).
 
 ```sh
 mvn verify                                    # all tests; Docker must be running

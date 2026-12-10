@@ -543,6 +543,21 @@ Commands of the README *Quick start* on a fresh RabbitMQ container: `docker comp
 | `nora` is authenticated by Keycloak and refused by the bridge with 403 | OK |
 | A message published to `omb.in` arrives in IBM MQ `DEV.QUEUE.2` (route `rabbit-to-mq`) | OK |
 
+## Manual live checks (development guide)
+
+Every command of `docs/start-dev.md` run as written on a stack reset with `docker compose down`, profiles `keycloak` and `servicebus`.
+
+| Check | Result |
+|---|---|
+| Stack and Keycloak start; `http://localhost:8180/realms/omb` answers | OK |
+| Bridge starts with `java -jar` and with `SPRING_CONFIG_ADDITIONALLOCATION=... mvn spring-boot:run`, all example routes started, health UP | OK |
+| RabbitMQ `omb.in` to IBM MQ `DEV.QUEUE.2` (read with `amqsget`) | OK |
+| IBM MQ `DEV.QUEUE.1` (`amqsput`) to RabbitMQ `omb.out`, upper-cased | OK |
+| SMB upload to `outbox` arrives in `omb.files`, file moved to `outbox/.done` | OK |
+| RabbitMQ `omb.to.files` becomes `inbox/delivery-<timestamp>.txt` | OK |
+| `routes.local.yml` with the Service Bus route: five routes start; the Python snippet sends to `omb.in` and the message arrives in `omb.out` | OK |
+| Found while checking the first draft: a second file with `omb.routes` replaced the example routes instead of adding to them (guide now copies the example routes); `-Dspring-boot.run.arguments` splits the file list at commas (guide now uses the environment variable); `mkdir outbox` fails because the bridge already created it (removed) | fixed in the guide |
+
 ## Results
 
 | Date | Commit | Command | Result |
