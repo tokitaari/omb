@@ -49,7 +49,19 @@ mvn verify
 
 `mvn verify` runs all unit tests and integration tests (`*IT`). The integration tests start their
 own containers with Testcontainers, so Docker must be running, but `docker compose` is not needed
-for them. A full run takes 10 to 15 minutes; the first run takes longer because the images are
+for them. If the integration tests fail with `Could not find a valid Docker environment` (seen on a
+Mac, where `docker` may use a socket of its own context that Testcontainers does not look for),
+point Testcontainers to the Docker that `docker` uses, in the same terminal, and run `mvn verify`
+again:
+
+```sh
+export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+```
+
+Instead, Docker Desktop can provide the default socket: *Settings > Advanced > Allow the default
+Docker socket to be used*.
+
+A full run takes 10 to 15 minutes; the first run takes longer because the images are
 pulled.
 
 Faster variants, in this order: only build `target/omb-0.1.0-SNAPSHOT.jar`, unit tests only (no
@@ -352,6 +364,7 @@ restarts), dead letters, the audit log and the configuration versions survive `s
 | `dev/loopback-setup.sh` stops with `bad array subscript` or `declare: -A: invalid option` | An older version of the script needed bash 4; the current one runs with the bash 3.2 of macOS. |
 | `toomanyrequests` while pulling images | Docker Hub rate limit. Log in with `docker login`, or wait and retry. |
 | `mvn verify` fails in integration tests with Docker errors | Docker is not running, or Testcontainers cannot reach it; check `docker ps`. |
+| `mvn verify`: `Could not find a valid Docker environment` while `docker ps` works | Testcontainers does not find the socket of the current Docker context. Export `DOCKER_HOST` as shown in section 2, or allow the default Docker socket in Docker Desktop. |
 | Logged in as `nora`, page shows 403 | Expected: `nora` has no bridge role. |
 
 ## Further reading

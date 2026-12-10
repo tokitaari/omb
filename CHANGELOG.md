@@ -157,6 +157,10 @@ made the change.
   closing many connections made the IBM MQ client fail with a `NullPointerException`.
 
 ### Fixed
+- `docs/start-dev.md` explains how `mvn verify` finds Docker when Testcontainers reports
+  `Could not find a valid Docker environment`, as on a Mac whose `docker` uses the socket of its
+  own context: export `DOCKER_HOST` from that context, or allow the default Docker socket in
+  Docker Desktop.
 - `dev/loopback-setup.sh` prints the commands in its hints on a line of their own and without
   quotes. Copied from the end of a sentence together with the closing quote, a command left zsh
   waiting at `quote>`.

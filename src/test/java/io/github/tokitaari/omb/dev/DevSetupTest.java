@@ -108,6 +108,17 @@ class DevSetupTest {
         assertThat(commented).isEmpty();
     }
 
+    @Test
+    void guideTellsHowTestcontainersFindsTheDockerOfTheCurrentContext() throws IOException {
+        // On a Mac, docker may use a context socket that Testcontainers does not look for:
+        // mvn verify then fails with "Could not find a valid Docker environment".
+        String guide = Files.readString(Path.of("docs/start-dev.md"));
+
+        assertThat(guide).contains(
+                "export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')",
+                "Could not find a valid Docker environment");
+    }
+
     private static List<String> rabbitQueuesOfExampleRoutes() throws IOException {
         String routes = Files.readString(Path.of("config/example-routes.yml"));
         Matcher matcher = Pattern.compile("type: rabbitmq\\s+queue: (\\S+)").matcher(routes);
