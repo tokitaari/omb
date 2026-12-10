@@ -1,0 +1,94 @@
+# DPCU loopback test setup: three pairs of SMB shares, each looped through one messaging system.
+#
+#   smb_to_DPCU1 -> IBM MQ queue ibm_to_DPCU1, read through its alias ibm_from_DPCU1     -> smb_from_DPCU1
+#   smb_to_DPCU2 -> RabbitMQ fanout exchange rabbit_to_DPCU2 -> queue rabbit_from_DPCU2 -> smb_from_DPCU2
+#   smb_to_DPCU3 -> Service Bus topic asb_to_DPCU3 -> subscription asb_from_DPCU3      -> smb_from_DPCU3
+#
+# Every route has its own dead-letter queue on the messaging system of its pair; a message goes
+# there after 3 failed redeliveries (about 7 seconds). The shares, queues, alias and exchange are
+# created by dev/loopback-setup.sh; the Service Bus entities come from dev/servicebus-emulator.json.
+# See docs/start-dev.md, section "DPCU loopback test setup".
+#
+# Run with (OMB_LOOPBACK_* variables as printed by dev/loopback-setup.sh):
+#   SPRING_CONFIG_ADDITIONALLOCATION=file:config/loopback-test.yml,file:config/dev-local.yml \
+#     java -jar target/omb-*.jar
+# Only the key omb is used, so the file can also be loaded with PUT /api/config (database mode).
+omb:
+  smb:
+    smb_to_DPCU1:
+      host: localhost
+      port: 1445
+      share: smb_to_DPCU1
+      username: omb
+      password: ${OMB_LOOPBACK_SMB_PASSWORD}
+    smb_from_DPCU1:
+      host: localhost
+      port: 1445
+      share: smb_from_DPCU1
+      username: omb
+      password: ${OMB_LOOPBACK_SMB_PASSWORD}
+    smb_to_DPCU2:
+      host: localhost
+      port: 1445
+      share: smb_to_DPCU2
+      username: omb
+      password: ${OMB_LOOPBACK_SMB_PASSWORD}
+    smb_from_DPCU2:
+      host: localhost
+      port: 1445
+      share: smb_from_DPCU2
+      username: omb
+      password: ${OMB_LOOPBACK_SMB_PASSWORD}
+    smb_to_DPCU3:
+      host: localhost
+      port: 1445
+      share: smb_to_DPCU3
+      username: omb
+      password: ${OMB_LOOPBACK_SMB_PASSWORD}
+    smb_from_DPCU3:
+      host: localhost
+      port: 1445
+      share: smb_from_DPCU3
+      username: omb
+      password: ${OMB_LOOPBACK_SMB_PASSWORD}
+  servicebus:
+    emulator:
+      connection-string: ${OMB_LOOPBACK_SB_CONNECTION}
+  routes:
+    # Pair 1: IBM MQ. ibm_from_DPCU1 is an alias queue of ibm_to_DPCU1.
+    - id: DPCU1-smb-to-ibm
+      source: {type: smb, connection: smb_to_DPCU1, directory: /}
+      target: {type: ibmmq, queue: ibm_to_DPCU1}
+      redelivery: {max-redeliveries: 3, initial-delay: 1s, max-delay: 10s}
+      dead-letter: {type: ibmmq, queue: ibm_dlq_to_DPCU1}
+    - id: DPCU1-ibm-to-smb
+      source: {type: ibmmq, queue: ibm_from_DPCU1}
+      target: {type: smb, connection: smb_from_DPCU1, directory: /}
+      redelivery: {max-redeliveries: 3, initial-delay: 1s, max-delay: 10s}
+      dead-letter: {type: ibmmq, queue: ibm_dlq_from_DPCU1}
+
+    # Pair 2: RabbitMQ. RabbitMQ has no queue aliases: the bridge publishes to the fanout exchange
+    # rabbit_to_DPCU2, which routes every message into the queue rabbit_from_DPCU2.
+    - id: DPCU2-smb-to-rabbit
+      source: {type: smb, connection: smb_to_DPCU2, directory: /}
+      target: {type: rabbitmq, exchange: rabbit_to_DPCU2, routing-key: DPCU2}
+      redelivery: {max-redeliveries: 3, initial-delay: 1s, max-delay: 10s}
+      dead-letter: {type: rabbitmq, queue: rabbit_dlq_to_DPCU2}
+    - id: DPCU2-rabbit-to-smb
+      source: {type: rabbitmq, queue: rabbit_from_DPCU2}
+      target: {type: smb, connection: smb_from_DPCU2, directory: /}
+      redelivery: {max-redeliveries: 3, initial-delay: 1s, max-delay: 10s}
+      dead-letter: {type: rabbitmq, queue: rabbit_dlq_from_DPCU2}
+
+    # Pair 3: Azure Service Bus. Service Bus has no queue aliases: the bridge sends to the topic
+    # asb_to_DPCU3 and reads it back through its subscription asb_from_DPCU3.
+    - id: DPCU3-smb-to-asb
+      source: {type: smb, connection: smb_to_DPCU3, directory: /}
+      target: {type: servicebus, connection: emulator, topic: asb_to_DPCU3}
+      redelivery: {max-redeliveries: 3, initial-delay: 1s, max-delay: 10s}
+      dead-letter: {type: servicebus, connection: emulator, queue: asb_dlq_to_DPCU3}
+    - id: DPCU3-asb-to-smb
+      source: {type: servicebus, connection: emulator, topic: asb_to_DPCU3, subscription: asb_from_DPCU3}
+      target: {type: smb, connection: smb_from_DPCU3, directory: /}
+      redelivery: {max-redeliveries: 3, initial-delay: 1s, max-delay: 10s}
+      dead-letter: {type: servicebus, connection: emulator, queue: asb_dlq_from_DPCU3}

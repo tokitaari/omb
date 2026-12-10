@@ -1,0 +1,277 @@
+#!/usr/bin/env bash
+# Creates the DPCU loopback test setup in the local docker compose stack:
+#
+#   SMB shares   smb_to_DPCU1..3 and smb_from_DPCU1..3 (one share each, user omb)
+#   IBM MQ       local queue ibm_to_DPCU1, alias queue ibm_from_DPCU1 -> ibm_to_DPCU1,
+#                dead-letter queues ibm_dlq_to_DPCU1 and ibm_dlq_from_DPCU1
+#   RabbitMQ     fanout exchange rabbit_to_DPCU2 bound to queue rabbit_from_DPCU2,
+#                dead-letter queues rabbit_dlq_to_DPCU2 and rabbit_dlq_from_DPCU2
+#   Service Bus  topic asb_to_DPCU3 with subscription asb_from_DPCU3 and dead-letter queues
+#                asb_dlq_to_DPCU3 and asb_dlq_from_DPCU3: the emulator cannot create entities at
+#                runtime, so they come from dev/servicebus-emulator.json
+#
+# The routes are in config/loopback-test.yml. The script is idempotent: run it again after the
+# containers were recreated (the Samba shares live only as long as the samba container).
+# Development only: the credentials are those of docker-compose.yml.
+set -Eeuo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: dev/loopback-setup.sh [--dry-run] [--api URL] [--verify]
+
+  (no option)  Create the SMB shares, IBM MQ queues and RabbitMQ objects of the loopback setup.
+  --dry-run    Print what would be done; change nothing and need no running containers.
+  --api URL    Also load config/loopback-test.yml into a bridge in database mode at URL
+               (e.g. http://localhost:8080) with PUT /api/config. User and password from
+               OMB_API_USER and OMB_API_PASSWORD (default: ada / ada-pass of config/dev-local.yml).
+  --verify     After the setup, drop a test file into each smb_to_DPCUn share and wait until it
+               arrives in smb_from_DPCUn (needs the running bridge). Exit code 1 if one does not.
+  -h, --help   Show this help.
+EOF
+}
+
+DRY_RUN=false
+VERIFY=false
+API_URL=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dry-run) DRY_RUN=true ;;
+        --verify) VERIFY=true ;;
+        --api)
+            [[ $# -ge 2 ]] || { echo "--api needs a URL" >&2; usage >&2; exit 2; }
+            API_URL="${2%/}"
+            shift
+            ;;
+        -h | --help) usage; exit 0 ;;
+        *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+    shift
+done
+if $DRY_RUN && $VERIFY; then
+    echo "--verify cannot be combined with --dry-run" >&2
+    exit 2
+fi
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+PAIRS=(DPCU1 DPCU2 DPCU3)
+SMB_USER=omb
+SMB_PASSWORD=omb-secret                    # PASS of the samba service in docker-compose.yml
+QMGR=QM1
+MQ_APP_USER=app                            # MQ_APP_USER of the ibmmq service
+RABBIT_API="${RABBITMQ_API:-http://localhost:15672/api}"
+RABBIT_AUTH="omb:omb-secret"
+SB_CONNECTION='Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;'
+VERIFY_TIMEOUT="${VERIFY_TIMEOUT:-90}"
+
+if $DRY_RUN; then
+    echo "# dry run: nothing is changed"
+fi
+
+step() {
+    echo
+    echo "== $*"
+}
+
+# Runs a command inside a compose service, feeding it the given input; prints both in a dry run.
+in_service() {
+    local service="$1" input="$2"
+    shift 2
+    if $DRY_RUN; then
+        echo "docker compose exec -T $service $*  <<EOF"
+        printf '%s\n' "$input"
+        echo "EOF"
+    else
+        printf '%s\n' "$input" | docker compose exec -T "$service" "$@"
+    fi
+}
+
+# Calls the RabbitMQ management API: rabbit METHOD PATH [JSON].
+rabbit() {
+    local method="$1" path="$2" body="${3:-}"
+    if $DRY_RUN; then
+        echo "$method /api$path${body:+ $body}"
+        return
+    fi
+    local status
+    status=$(curl -sS -o /tmp/omb-loopback-rabbit.out -w '%{http_code}' -u "$RABBIT_AUTH" -X "$method" \
+        -H 'content-type: application/json' ${body:+--data "$body"} "$RABBIT_API$path")
+    if [[ "$status" != 2* ]]; then
+        echo "RabbitMQ API $method $path failed with HTTP $status: $(cat /tmp/omb-loopback-rabbit.out)" >&2
+        exit 1
+    fi
+    echo "$method /api$path -> HTTP $status"
+}
+
+require_services() {
+    $DRY_RUN && return
+    local running
+    running=$(docker compose ps --status running --services)
+    for service in "$@"; do
+        if ! grep -qx "$service" <<<"$running"; then
+            echo "service $service is not running: start it with 'docker compose --profile servicebus up -d'" >&2
+            exit 1
+        fi
+    done
+}
+
+create_smb_shares() {
+    step "Samba: shares smb_to_DPCUn and smb_from_DPCUn"
+    local script="set -e"$'\n'
+    for pair in "${PAIRS[@]}"; do
+        for share in "smb_to_$pair" "smb_from_$pair"; do
+            # /etc/samba.conf links to the configuration that smbd runs with.
+            script+="mkdir -p /loopback/$share
+chown $SMB_USER:smb /loopback/$share
+chmod 0770 /loopback/$share
+grep -qxF '[$share]' /etc/samba.conf || cat >> /etc/samba.conf <<'SHARE'
+
+[$share]
+    path = /loopback/$share
+    browseable = yes
+    writable = yes
+    read only = no
+    force user = $SMB_USER
+    force group = smb
+SHARE
+"
+        done
+    done
+    script+="smbcontrol smbd reload-config"
+    in_service samba "$script" sh
+    if ! $DRY_RUN; then
+        # smbd needs a moment to load the new shares.
+        for _ in $(seq 1 10); do
+            if docker compose exec -T samba smbclient -L localhost -U "$SMB_USER%$SMB_PASSWORD" -m SMB3 2>/dev/null \
+                    | grep -q "smb_from_${PAIRS[-1]}"; then
+                echo "6 shares available"
+                return
+            fi
+            sleep 1
+        done
+        echo "Samba does not list the new shares" >&2
+        exit 1
+    fi
+}
+
+create_ibm_mq_objects() {
+    step "IBM MQ: ibm_to_DPCU1, alias ibm_from_DPCU1 and dead-letter queues"
+    local mqsc="" queue
+    mqsc+="DEFINE QLOCAL('ibm_to_DPCU1') DEFPSIST(YES) REPLACE"$'\n'
+    mqsc+="DEFINE QALIAS('ibm_from_DPCU1') TARGET('ibm_to_DPCU1') DEFPSIST(YES) REPLACE"$'\n'
+    mqsc+="DEFINE QLOCAL('ibm_dlq_to_DPCU1') DEFPSIST(YES) REPLACE"$'\n'
+    mqsc+="DEFINE QLOCAL('ibm_dlq_from_DPCU1') DEFPSIST(YES) REPLACE"$'\n'
+    # The developer image grants its app user (MQ_APP_USER) access only to DEV.** queues.
+    for queue in ibm_to_DPCU1 ibm_from_DPCU1 ibm_dlq_to_DPCU1 ibm_dlq_from_DPCU1; do
+        mqsc+="SET AUTHREC PROFILE('$queue') OBJTYPE(QUEUE) PRINCIPAL('$MQ_APP_USER') AUTHADD(BROWSE,GET,INQ,PUT)"$'\n'
+    done
+    if $DRY_RUN; then
+        in_service ibmmq "$mqsc" runmqsc "$QMGR"
+        return
+    fi
+    local output
+    output=$(in_service ibmmq "$mqsc" runmqsc "$QMGR") || {
+        echo "$output" >&2
+        echo "runmqsc reported errors" >&2
+        exit 1
+    }
+    grep -E "AMQ[0-9]+[IE]?:|commands? (read|have)" <<<"$output" || true
+}
+
+create_rabbitmq_objects() {
+    step "RabbitMQ: exchange rabbit_to_DPCU2 -> queue rabbit_from_DPCU2, dead-letter queues"
+    local queue
+    for queue in rabbit_from_DPCU2 rabbit_dlq_to_DPCU2 rabbit_dlq_from_DPCU2; do
+        rabbit PUT "/queues/%2F/$queue" '{"durable":true}'
+    done
+    rabbit PUT "/exchanges/%2F/rabbit_to_DPCU2" '{"type":"fanout","durable":true}'
+    # A binding that exists already is not duplicated.
+    rabbit POST "/bindings/%2F/e/rabbit_to_DPCU2/q/rabbit_from_DPCU2" '{"routing_key":""}'
+}
+
+check_service_bus() {
+    step "Service Bus emulator: topic asb_to_DPCU3, subscription asb_from_DPCU3, dead-letter queues"
+    local entity
+    for entity in asb_to_DPCU3 asb_from_DPCU3 asb_dlq_to_DPCU3 asb_dlq_from_DPCU3; do
+        if ! grep -q "\"Name\": \"$entity\"" dev/servicebus-emulator.json; then
+            echo "dev/servicebus-emulator.json does not define $entity" >&2
+            exit 1
+        fi
+    done
+    echo "defined in dev/servicebus-emulator.json (restart the servicebus service after changing it)"
+}
+
+load_config_through_api() {
+    step "Bridge: PUT $API_URL/api/config with config/loopback-test.yml"
+    local user="${OMB_API_USER:-ada}" password="${OMB_API_PASSWORD:-ada-pass}"
+    if $DRY_RUN; then
+        echo "PUT $API_URL/api/config?comment=loopback-setup (user $user)"
+        return
+    fi
+    local status
+    status=$(curl -sS -o /tmp/omb-loopback-api.out -w '%{http_code}' -u "$user:$password" -X PUT \
+        -H 'content-type: application/yaml' --data-binary @config/loopback-test.yml \
+        "$API_URL/api/config?comment=loopback-setup")
+    if [[ "$status" != 200 ]]; then
+        echo "PUT /api/config failed with HTTP $status: $(cat /tmp/omb-loopback-api.out)" >&2
+        exit 1
+    fi
+    echo "applied: $(cat /tmp/omb-loopback-api.out)"
+}
+
+# Drops one file per pair into smb_to_DPCUn and waits until a file with the same content shows up
+# in smb_from_DPCUn. The file name may change on the way, so the content is compared.
+verify_loopback() {
+    step "Verify: smb_to_DPCUn -> smb_from_DPCUn"
+    local pair token failed=0
+    declare -A tokens
+    for pair in "${PAIRS[@]}"; do
+        token="loopback-$pair-$(date +%s%N)"
+        tokens[$pair]=$token
+        docker compose exec -T samba sh -c "printf '%s\n' '$token' > /tmp/$token.txt && \
+            smbclient //localhost/smb_to_$pair -U '$SMB_USER%$SMB_PASSWORD' -m SMB3 \
+                -c 'put /tmp/$token.txt $token.txt' 2>/dev/null >/dev/null && rm /tmp/$token.txt"
+        echo "sent $token.txt to smb_to_$pair"
+    done
+    for pair in "${PAIRS[@]}"; do
+        token=${tokens[$pair]}
+        local deadline=$((SECONDS + VERIFY_TIMEOUT)) found=""
+        while ((SECONDS < deadline)); do
+            found=$(docker compose exec -T samba sh -c "grep -rlxF '$token' /loopback/smb_from_$pair 2>/dev/null" || true)
+            [[ -n "$found" ]] && break
+            sleep 1
+        done
+        if [[ -n "$found" ]]; then
+            echo "PASS $pair: arrived in smb_from_$pair as ${found#/loopback/smb_from_$pair/}"
+        else
+            echo "FAIL $pair: nothing arrived in smb_from_$pair within ${VERIFY_TIMEOUT}s" >&2
+            failed=1
+        fi
+    done
+    return $failed
+}
+
+require_services samba ibmmq rabbitmq
+create_smb_shares
+create_ibm_mq_objects
+create_rabbitmq_objects
+check_service_bus
+if [[ -n "$API_URL" ]]; then
+    load_config_through_api
+fi
+
+step "Done"
+cat <<EOF
+Start the bridge with the loopback routes (file mode):
+
+  export OMB_LOOPBACK_SMB_PASSWORD='$SMB_PASSWORD'
+  export OMB_LOOPBACK_SB_CONNECTION='$SB_CONNECTION'
+  SPRING_CONFIG_ADDITIONALLOCATION=file:config/loopback-test.yml,file:config/dev-local.yml \\
+    java -jar target/omb-0.1.0-SNAPSHOT.jar
+
+then check the loopback with: dev/loopback-setup.sh --verify
+EOF
+
+if $VERIFY; then
+    verify_loopback
+fi

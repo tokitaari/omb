@@ -352,6 +352,11 @@ No mocks are used: every test talks to a real broker or share.
 - Class: `dev.DevSetupTest` (2 tests).
 - Expected: the `keycloak` service of `docker-compose.yml` runs only with profile `keycloak`, imports `dev/keycloak/omb-realm.json` (which exists) with `start-dev --import-realm`, and listens on port 8180, which is the port of the issuer in `config/dev-oidc.yml`; the `rabbitmq` service mounts `dev/rabbitmq/`, whose definitions declare every RabbitMQ queue of `config/example-routes.yml` as durable and bring the `omb` user with full permissions on `/` (definitions loaded at boot replace the default user). Both tests failed before the files existed.
 
+### T-82 DPCU loopback test setup fits together
+- Class: `dev.LoopbackSetupTest` (10 tests), reads `config/loopback-test.yml` with the configuration editor's codec and runs `dev/loopback-setup.sh --dry-run`.
+- Expected: the configuration has exactly the six routes `DPCU1-smb-to-ibm` (`smb_to_DPCU1` → `ibm_to_DPCU1`), `DPCU1-ibm-to-smb` (`ibm_from_DPCU1` → `smb_from_DPCU1`), `DPCU2-smb-to-rabbit` (→ exchange `rabbit_to_DPCU2`), `DPCU2-rabbit-to-smb` (`rabbit_from_DPCU2` →), `DPCU3-smb-to-asb` (→ topic `asb_to_DPCU3`) and `DPCU3-asb-to-smb` (subscription `asb_from_DPCU3` →); each route has its own dead-letter queue on the system of its pair and 3 redeliveries, so failed messages reach it; each SMB endpoint uses its own SMB connection to the share of the same name on `localhost:1445`; the configuration passes the editor rules (so `PUT /api/config` accepts it). The dry run appends a share section for each of the six shares and reloads Samba, defines `ibm_to_DPCU1`, the alias `ibm_from_DPCU1` and both IBM MQ dead-letter queues with authority for `app`, declares the RabbitMQ queues, the fanout exchange and its binding; `dev/servicebus-emulator.json` defines the topic, the subscription and both Service Bus dead-letter queues. An unknown option exits with 2 and prints the usage.
+- All tests failed before the files existed; the redelivery test failed while the routes used the default (retry forever, so the dead-letter queues would never be used); the IBM MQ test failed while the script granted authority to the group `mqclient`, which the developer image does not have.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -558,6 +563,21 @@ Every command of `docs/start-dev.md` run as written on a stack reset with `docke
 | `routes.local.yml` with the Service Bus route: five routes start; the Python snippet sends to `omb.in` and the message arrives in `omb.out` | OK |
 | Found while checking the first draft: a second file with `omb.routes` replaced the example routes instead of adding to them (guide now copies the example routes); `-Dspring-boot.run.arguments` splits the file list at commas (guide now uses the environment variable); `mkdir outbox` fails because the bridge already created it (removed) | fixed in the guide |
 
+## Manual live checks (DPCU loopback test setup)
+
+Run against `docker compose --profile servicebus up -d` with the commands of `docs/start-dev.md`, section 8. Screenshots in the project files (`omb/loopback-setup/`).
+
+| Check | Result |
+|---|---|
+| `dev/loopback-setup.sh` creates the six shares (listed by `smbclient -L`), the IBM MQ queues, alias and authority records, the RabbitMQ queues, exchange and binding; exit code 0 | OK |
+| Running it a second and third time changes nothing and exits with 0 | OK |
+| Bridge started with `config/loopback-test.yml` starts the six routes; all connections UP | OK |
+| `--verify`: one file per pair arrives in `smb_from_DPCU1`, `smb_from_DPCU2` and `smb_from_DPCU3`; the source files move to `.done` | OK (three runs) |
+| `--verify` with the bridge stopped and `VERIFY_TIMEOUT=5`: FAIL for each pair, exit code 1 | OK |
+| Share `smb_from_DPCU2` made unusable: the message is parked in `rabbit_dlq_from_DPCU2` after 4 attempts and shown only for route `DPCU2-rabbit-to-smb`; after repairing the share and *Resend* it arrives in `smb_from_DPCU2` | OK |
+| Dead-letter page of `DPCU1-ibm-to-smb` browses `ibm_dlq_from_DPCU1` without an authority error | OK |
+| Bridge in database mode: `--api http://localhost:8080 --verify` stores version 2 with the six added routes, then PASS for all three pairs | OK |
+
 ## Results
 
 | Date | Commit | Command | Result |
@@ -584,3 +604,5 @@ Every command of `docs/start-dev.md` run as written on a stack reset with `docke
 | 2026-12-09 | azure-service-bus branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 17 run, all passed (T-78 failed before the chart change) |
 | 2026-12-09 | service-bus-dead-letters branch | `mvn verify` | 152 run (84 unit + 68 integration), 0 failures, 0 errors, 0 skipped (T-79 did not compile before the store existed) |
 | 2026-12-09 | dev-quickstart branch | `mvn verify` | 163 run (86 unit + 77 integration), 0 failures, 0 errors, 0 skipped (T-81 failed before the files existed; T-80 fails when `ada` is not admin in `config/dev-local.yml`) |
+| 2026-12-10 | loopback-setup branch | `mvn verify` | 173 run (96 unit + 77 integration), 1 failure: `ServiceBusBridgeIT.queueMessagesAreForwardedInOrderAndCompleted` peeked `sb.in` right after the 30th message reached RabbitMQ and found it not yet completed (failed again in 2 of 2 single runs, passed once without the branch changes, which do not touch it). The bridge completes the Service Bus message after the exchange has finished, so the test now waits up to 10 s for the queue to be empty |
+| 2026-12-10 | loopback-setup branch, after the test fix | `ServiceBusBridgeIT` alone | 7 run, 0 failures, 0 errors, 0 skipped |

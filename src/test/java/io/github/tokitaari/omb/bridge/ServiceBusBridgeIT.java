@@ -1,6 +1,7 @@
 package io.github.tokitaari.omb.bridge;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -127,7 +128,10 @@ class ServiceBusBridgeIT {
         }
 
         assertThat(brokers.receiveFromRabbit("omb.sb.from-queue", 30, 30_000)).containsExactlyElementsOf(sent);
-        assertThat(peek("sb.in")).as("completed, not left in the queue").isEmpty();
+        // The source message is completed after the exchange has finished, which can be just after
+        // RabbitMQ has the copy: wait briefly instead of peeking at once.
+        await().atMost(Duration.ofSeconds(10))
+                .untilAsserted(() -> assertThat(peek("sb.in")).as("completed, not left in the queue").isEmpty());
     }
 
     @Test
