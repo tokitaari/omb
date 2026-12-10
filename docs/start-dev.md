@@ -1,0 +1,286 @@
+# Starting Open Message Bridge for development
+
+This guide takes you from a fresh clone to a running bridge with a web UI login, test messages
+and the test suite. Everything here is for local development only: the users, passwords and
+connection strings below must never be used anywhere else.
+
+The short version is the *Quick start* in the [README](../README.md#quick-start); this guide explains
+each step, the variants and what to do when something does not work.
+
+## 1. Prerequisites
+
+| Tool | Version | Check |
+|---|---|---|
+| Java (JDK) | 21 | `java -version` |
+| Maven | 3.9 or newer | `mvn -version` |
+| Docker with Compose | Compose v2 (`docker compose`, not `docker-compose`) | `docker compose version` |
+
+Memory: the base stack (PostgreSQL, RabbitMQ, IBM MQ, Samba) needs about 2 GB, Keycloak about
+1 GB more and the Azure Service Bus emulator about 2 GB more. Give Docker Desktop at least 6 GB if
+you want everything at once.
+
+The stack uses these ports on `localhost`; stop anything else that uses them:
+
+| Port | Service |
+|---|---|
+| 8080 | the bridge (web UI, API, actuator) |
+| 5432 | PostgreSQL |
+| 5672, 15672 | RabbitMQ (AMQP, management UI) |
+| 1414, 9443 | IBM MQ (listener, web console) |
+| 1445 | Samba (SMB) |
+| 8180 | Keycloak (profile `keycloak`) |
+| 5673 | Azure Service Bus emulator (profile `servicebus`) |
+
+The IBM MQ image is pulled from `icr.io`, Keycloak from `mirror.gcr.io` and the Service Bus
+emulator from `mcr.microsoft.com`; a company proxy must allow these registries.
+
+## 2. Build and test
+
+```sh
+git clone https://github.com/tokitaari/omb.git
+cd omb
+mvn verify
+```
+
+`mvn verify` runs all unit tests and integration tests (`*IT`). The integration tests start their
+own containers with Testcontainers, so Docker must be running, but `docker compose` is not needed
+for them. A full run takes 10 to 15 minutes; the first run takes longer because the images are
+pulled.
+
+Faster variants:
+
+```sh
+mvn package -DskipTests                       # only build target/omb-0.1.0-SNAPSHOT.jar
+mvn test                                      # unit tests only (no Docker needed)
+mvn test -Dtest=ConfigCodecTest               # one unit test class
+mvn verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=WebUiIT
+                                              # one integration test class
+```
+
+What each test proves is described in [docs/testing/test-catalog.md](testing/test-catalog.md).
+
+## 3. Start the local infrastructure
+
+```sh
+docker compose --profile keycloak up -d
+docker compose ps
+```
+
+Wait until PostgreSQL, RabbitMQ, IBM MQ and Samba show `healthy` and Keycloak shows `Up`; IBM MQ
+needs up to a minute, Keycloak about 30 seconds after that. Keycloak is ready when
+http://localhost:8180/realms/omb answers.
+
+Profiles add optional services:
+
+| Command | Services |
+|---|---|
+| `docker compose up -d` | PostgreSQL, RabbitMQ, IBM MQ, Samba |
+| `docker compose --profile keycloak up -d` | the above and Keycloak |
+| `docker compose --profile keycloak --profile servicebus up -d` | the above and the Service Bus emulator |
+
+Addresses and logins of the services:
+
+| Service | Address | Login |
+|---|---|---|
+| RabbitMQ management UI | http://localhost:15672 | `omb` / `omb-secret` |
+| IBM MQ web console | https://localhost:9443/ibmmq/console (self-signed certificate) | `admin` / `omb-admin` |
+| IBM MQ for applications | `localhost(1414)`, queue manager `QM1`, channel `DEV.APP.SVRCONN` | `app` / `omb-secret` |
+| SMB share | `//localhost:1445/Shared` | `omb` / `omb-secret` |
+| PostgreSQL | `localhost:5432`, database `omb` | `omb` / `omb-secret` |
+| Keycloak admin console | http://localhost:8180 | `admin` / `admin` |
+
+RabbitMQ creates the user `omb` and the queues `omb.in`, `omb.out`, `omb.files` and
+`omb.to.files` at startup (`dev/rabbitmq/definitions.json`). IBM MQ already has `DEV.QUEUE.1`,
+`DEV.QUEUE.2`, `DEV.QUEUE.3` and `DEV.DEAD.LETTER.QUEUE`.
+
+## 4. Start the bridge
+
+```sh
+mvn package -DskipTests
+java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=\
+file:config/example-routes.yml,file:config/dev-local.yml,file:config/dev-oidc.yml
+```
+
+The three files add:
+
+| File | Content |
+|---|---|
+| [config/example-routes.yml](../config/example-routes.yml) | four example routes between IBM MQ, RabbitMQ and the SMB share |
+| [config/dev-local.yml](../config/dev-local.yml) | the local web UI users |
+| [config/dev-oidc.yml](../config/dev-oidc.yml) | login with the Keycloak of the profile `keycloak` |
+
+The bridge is up when `curl http://localhost:8080/actuator/health` reports `"status":"UP"`.
+
+Without Keycloak, start only `docker compose up -d` and leave out `file:config/dev-oidc.yml`. The
+bridge reads the Keycloak configuration at startup and does not start while Keycloak is down.
+
+From the IDE, run `io.github.tokitaari.omb.OmbApplication` with the same
+`--spring.config.additional-location=...` as program argument. With Maven:
+
+```sh
+SPRING_CONFIG_ADDITIONALLOCATION=file:config/example-routes.yml,file:config/dev-local.yml,file:config/dev-oidc.yml \
+  mvn spring-boot:run
+```
+
+(`-Dspring-boot.run.arguments` would split the list at its commas.)
+
+## 5. Log in to the web UI
+
+Open http://localhost:8080. Every password is `<name>-pass`.
+
+| User | How | Role | Can |
+|---|---|---|---|
+| `ada` | local form | admin | everything, including the configuration editor and the audit log |
+| `otto` | local form | operator | stop and start routes, resend and delete dead letters |
+| `vera` | local form | viewer | read the overview |
+| `kim` | "Log in with Keycloak" | admin | as `ada` |
+| `kate` | "Log in with Keycloak" | operator | as `otto` |
+| `vic` | "Log in with Keycloak" | viewer | as `vera` |
+| `nora` | "Log in with Keycloak" | none | Keycloak accepts her, the bridge refuses her with 403 |
+
+Logging out of the bridge does not end the Keycloak session, so the next "Log in with Keycloak"
+logs in the same user again. To switch Keycloak users, use a private browser window or sign out at
+http://localhost:8180/realms/omb/account first.
+
+## 6. Send test messages
+
+**RabbitMQ to IBM MQ** (route `rabbit-to-mq`): publish to `omb.in`, either in the RabbitMQ
+management UI (*Queues and Streams* > `omb.in` > *Publish message*) or with curl:
+
+```sh
+curl -u omb:omb-secret -H 'content-type: application/json' \
+  -X POST http://localhost:15672/api/exchanges/%2F/amq.default/publish \
+  -d '{"properties":{},"routing_key":"omb.in","payload":"hello","payload_encoding":"string"}'
+```
+
+Read it from IBM MQ `DEV.QUEUE.2`, in the web console or with the sample program in the container:
+
+```sh
+docker compose exec ibmmq /opt/mqm/samp/bin/amqsget DEV.QUEUE.2 QM1
+```
+
+**IBM MQ to RabbitMQ** (route `mq-to-rabbit`): put a message on `DEV.QUEUE.1` (the route upper-cases
+it and drops the body `skip`) and look at `omb.out` in the RabbitMQ management UI (*Get messages*):
+
+```sh
+echo hello | docker compose exec -T ibmmq /opt/mqm/samp/bin/amqsput DEV.QUEUE.1 QM1
+```
+
+**SMB to RabbitMQ** (route `files-to-rabbit`): upload a file into `outbox`; it arrives in `omb.files`
+and the file moves to `outbox/.done`:
+
+```sh
+echo hello > /tmp/hello.txt
+docker compose cp /tmp/hello.txt samba:/tmp/hello.txt
+docker compose exec samba smbclient //localhost/Shared -U omb%omb-secret -c 'cd outbox; put /tmp/hello.txt hello.txt'
+```
+
+The bridge creates `outbox` when the route starts. `smbclient` warns `Can't load /etc/samba/smb.conf`;
+that is harmless. Upload through SMB as shown: a file copied straight into the container's file
+system is not seen over SMB until the next SMB write.
+
+**RabbitMQ to SMB** (route `rabbit-to-files`): publish to `omb.to.files` as above; a file
+`delivery-<timestamp>.txt` appears in `inbox` (`smbclient ... -c 'ls inbox/*'`).
+
+The overview at http://localhost:8080 counts delivered and failed messages per route.
+
+## 7. Azure Service Bus emulator (optional)
+
+Start the emulator, which needs about 2 GB more memory:
+
+```sh
+docker compose --profile keycloak --profile servicebus up -d
+```
+
+Its entities come from [dev/servicebus-emulator.json](../dev/servicebus-emulator.json) (queues
+`omb.in`, `omb.out`, `omb.sessions`, `omb.dlq`, `omb.dlq.events`, topic `omb.events` with
+subscription `omb`); the emulator cannot create entities at runtime.
+
+Route lists are not merged across configuration files: the `omb.routes` of the last file replace
+all earlier ones. So copy the example routes into a file of your own (`*.local.yml` files are
+ignored by git):
+
+```sh
+cp config/example-routes.yml routes.local.yml
+```
+
+In `routes.local.yml`, add the emulator connection under `omb:` (next to `smb:`) and the route at
+the end of `routes:`:
+
+```yaml
+omb:
+  servicebus:
+    emulator:
+      connection-string: ${OMB_SB_CONNECTION}
+  # ... smb and the example routes stay as they are ...
+  routes:
+    # ...
+    - id: sb-to-rabbit
+      source:
+        type: servicebus
+        connection: emulator
+        queue: omb.in
+      target:
+        type: rabbitmq
+        queue: omb.out
+```
+
+Then start the bridge with `routes.local.yml` instead of `config/example-routes.yml` and with the
+connection string of the emulator:
+
+```sh
+export OMB_SB_CONNECTION='Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;'
+java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=\
+file:routes.local.yml,file:config/dev-local.yml,file:config/dev-oidc.yml
+```
+
+The overview then lists five routes. Send a test message to the emulator queue `omb.in`, for
+example with the Azure SDK for Python (`pip install azure-servicebus`), and it arrives in the
+RabbitMQ queue `omb.out`:
+
+```sh
+python3 -c "
+import os
+from azure.servicebus import ServiceBusClient, ServiceBusMessage
+with ServiceBusClient.from_connection_string(os.environ['OMB_SB_CONNECTION']) as client, \\
+        client.get_queue_sender('omb.in') as sender:
+    sender.send_messages(ServiceBusMessage('hello from Service Bus'))
+"
+```
+
+The emulator allows at most 1 hour time-to-live and 5 minutes duplicate detection. It starts after
+its SQL Server and may restart once while SQL Server is not ready yet; wait until
+`docker compose logs servicebus` shows `Emulator Service is Successfully Up!` before you start
+the bridge.
+
+## 8. Stop and reset
+
+```sh
+# stop the bridge with Ctrl+C
+docker compose --profile keycloak --profile servicebus stop     # keep the data
+docker compose --profile keycloak --profile servicebus down     # remove the containers and their data
+```
+
+The data lives in the containers: route state (a route stopped in the web UI stays stopped across
+restarts), dead letters, the audit log and the configuration versions survive `stop` but not
+`down`.
+
+## 9. Troubleshooting
+
+| Problem | Cause and fix |
+|---|---|
+| Bridge does not start, log says it cannot reach `http://localhost:8180/realms/omb` | Keycloak is not running or not ready yet. Start the profile `keycloak` and wait, or leave out `config/dev-oidc.yml`. |
+| `Port is already in use` / `address already in use` | Another program uses one of the ports in section 1. Stop it, or stop an older bridge (`lsof -i :8080`). |
+| A route shows *Stopped* right after the start | It was stopped in the web UI earlier; the state is kept in PostgreSQL. Start it again in the overview, or reset with `docker compose down`. |
+| Messages stay in `omb.in`, the route counts *Failed* | The target is missing or down: check the connections at the top of the overview and the bridge log. Messages are retried; with a dead-letter endpoint they end there after the last retry. |
+| Queues `omb.in` and so on are missing in RabbitMQ | The RabbitMQ container was created before the definitions existed. Recreate it: `docker compose up -d --force-recreate rabbitmq`. |
+| `toomanyrequests` while pulling images | Docker Hub rate limit. Log in with `docker login`, or wait and retry. |
+| `mvn verify` fails in integration tests with Docker errors | Docker is not running, or Testcontainers cannot reach it; check `docker ps`. |
+| Logged in as `nora`, page shows 403 | Expected: `nora` has no bridge role. |
+
+## Further reading
+
+- [README](../README.md): route configuration, dead letters, web UI, configuration in the database,
+  Kubernetes and Helm.
+- [docs/testing/test-catalog.md](testing/test-catalog.md): every test and live check.
+- [docs/adr](adr): architecture decisions.

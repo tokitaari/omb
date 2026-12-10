@@ -8,3 +8,6 @@ mqjms*.trc
 FFDC/
 __pycache__/
 *.pyc
+
+# Local configuration of developers (docs/start-dev.md)
+*.local.yml

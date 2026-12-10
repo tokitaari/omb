@@ -12,6 +12,11 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- A development guide `docs/start-dev.md` (#16): prerequisites and ports, building and running
+  single tests, starting the local stack and the bridge (also with Maven and from the IDE), the
+  dev logins, test messages for every example route, the Service Bus emulator, stopping and
+  resetting, and troubleshooting. Files named `*.local.yml` are ignored by git for local
+  configuration.
 - A local quick start (#15): `config/dev-local.yml` with the local dev users `ada`, `otto` and
   `vera`, `config/dev-oidc.yml` and a Keycloak in docker compose (profile `keycloak`, port 8180)
   whose realm has a user for each role and one without a bridge role. The README describes how to
