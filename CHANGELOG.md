@@ -157,6 +157,11 @@ made the change.
   closing many connections made the IBM MQ client fail with a `NullPointerException`.
 
 ### Fixed
+- The commands in `README.md` and `docs/start-dev.md` can be pasted into zsh, the default shell
+  on macOS: zsh passed the `# comments` after them to the command as arguments, so
+  `dev/loopback-setup.sh` stopped with `unknown option: #`. The script now explains that error,
+  runs itself again with bash when started with `zsh` or `sh`, and waits for the RabbitMQ
+  management API, which answers a few seconds after the container is healthy.
 - `dev/loopback-setup.sh` runs with the bash 3.2 of macOS: it stopped with
   `bad array subscript` because it used a negative array index and an associative array (bash 4).
 - docker compose runs IBM MQ and the SQL Server of the Service Bus emulator as `linux/amd64`, so

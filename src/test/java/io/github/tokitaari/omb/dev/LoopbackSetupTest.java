@@ -140,6 +140,9 @@ class LoopbackSetupTest {
 
     @Test
     void scriptCreatesTheRabbitMqExchangeBoundToTheQueueAndTheDeadLetterQueues() {
+        // The management API answers some seconds after the container reports healthy.
+        assertThat(dryRun.indexOf("wait for GET /api/overview")).isNotNegative()
+                .isLessThan(dryRun.indexOf("PUT /api/queues/"));
         assertThat(dryRun).contains(
                 "PUT /api/exchanges/%2F/rabbit_to_DPCU2 {\"type\":\"fanout\",\"durable\":true}",
                 "POST /api/bindings/%2F/e/rabbit_to_DPCU2/q/rabbit_from_DPCU2");
@@ -208,6 +211,29 @@ class LoopbackSetupTest {
         }
 
         assertThat(found).isEmpty();
+    }
+
+    @Test
+    void scriptStartedWithAnotherShellRunsItselfAgainWithBash() throws Exception {
+        // zsh (default on macOS) or sh started explicitly: the script must still run under bash.
+        Process process = new ProcessBuilder("sh", SCRIPT.toString(), "--dry-run").redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(process.exitValue()).as(output).isZero();
+        assertThat(output).isEqualTo(dryRun);
+    }
+
+    @Test
+    void commentPastedIntoZshIsExplainedInsteadOfJustRejected() throws Exception {
+        // zsh passes "# comment" on the command line to the command as arguments.
+        Process process = new ProcessBuilder("bash", SCRIPT.toString(), "#", "prints", "the", "next", "steps")
+                .redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(process.exitValue()).isEqualTo(2);
+        assertThat(output).contains("unknown option: #", "zsh", "without the comment");
     }
 
     private List<String> ibmQueues() {

@@ -52,14 +52,14 @@ own containers with Testcontainers, so Docker must be running, but `docker compo
 for them. A full run takes 10 to 15 minutes; the first run takes longer because the images are
 pulled.
 
-Faster variants:
+Faster variants, in this order: only build `target/omb-0.1.0-SNAPSHOT.jar`, unit tests only (no
+Docker needed), one unit test class, one integration test class:
 
 ```sh
-mvn package -DskipTests                       # only build target/omb-0.1.0-SNAPSHOT.jar
-mvn test                                      # unit tests only (no Docker needed)
-mvn test -Dtest=ConfigCodecTest               # one unit test class
+mvn package -DskipTests
+mvn test
+mvn test -Dtest=ConfigCodecTest
 mvn verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=WebUiIT
-                                              # one integration test class
 ```
 
 What each test proves is described in [docs/testing/test-catalog.md](testing/test-catalog.md).
@@ -274,15 +274,34 @@ six routes are in [config/loopback-test.yml](../config/loopback-test.yml). Each 
 dead-letter queue on the messaging system of its pair (`ibm_dlq_to_DPCU1`, `ibm_dlq_from_DPCU1`,
 `rabbit_dlq_to_DPCU2`, ... ), where a message goes after 3 failed redeliveries.
 
+Start the stack (`--wait` returns once IBM MQ, RabbitMQ, Samba and PostgreSQL are healthy), then
+create the shares, queues, alias and exchange; the script prints the next steps:
+
 ```sh
-docker compose --profile servicebus up -d      # wait for "Emulator Service is Successfully Up!"
-dev/loopback-setup.sh                          # shares, queues, alias, exchange; prints the next steps
+docker compose --profile servicebus up -d --wait
+dev/loopback-setup.sh
+```
+
+Before you start the bridge, wait until `docker compose logs servicebus` shows `Emulator Service
+is Successfully Up!`.
+
+Start the bridge with the loopback routes:
+
+```sh
 export OMB_LOOPBACK_SMB_PASSWORD='omb-secret'
 export OMB_LOOPBACK_SB_CONNECTION='Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;'
 SPRING_CONFIG_ADDITIONALLOCATION=file:config/loopback-test.yml,file:config/dev-local.yml \
   java -jar target/omb-0.1.0-SNAPSHOT.jar
-dev/loopback-setup.sh --verify                 # in a second terminal: one file per pair, PASS or FAIL
 ```
+
+In a second terminal, send one file per pair and see PASS or FAIL:
+
+```sh
+dev/loopback-setup.sh --verify
+```
+
+Start the script as shown or with `bash dev/loopback-setup.sh`, also from zsh (the default shell
+on macOS); `zsh dev/loopback-setup.sh` or `sh dev/loopback-setup.sh` start it again with bash.
 
 `--verify` drops a file into each `smb_to_DPCUn` share and waits up to 90 seconds
 (`VERIFY_TIMEOUT`) until a file with the same content is in `smb_from_DPCUn`; it exits with 1 if
@@ -304,10 +323,15 @@ cannot create entities at runtime.
 
 ## 9. Stop and reset
 
+Stop the bridge with Ctrl+C. Then either stop the containers and keep their data, or remove the
+containers and their data:
+
 ```sh
-# stop the bridge with Ctrl+C
-docker compose --profile keycloak --profile servicebus stop     # keep the data
-docker compose --profile keycloak --profile servicebus down     # remove the containers and their data
+docker compose --profile keycloak --profile servicebus stop
+```
+
+```sh
+docker compose --profile keycloak --profile servicebus down
 ```
 
 The data lives in the containers: route state (a route stopped in the web UI stays stopped across
@@ -324,6 +348,7 @@ restarts), dead letters, the audit log and the configuration versions survive `s
 | Messages stay in `omb.in`, the route counts *Failed* | The target is missing or down: check the connections at the top of the overview and the bridge log. Messages are retried; with a dead-letter endpoint they end there after the last retry. |
 | Queues `omb.in` and so on are missing in RabbitMQ | The RabbitMQ container was created before the definitions existed. Recreate it: `docker compose up -d --force-recreate rabbitmq`. |
 | On a Mac with Apple silicon: `no matching manifest for linux/arm64` for IBM MQ, or IBM MQ or SQL Server keep restarting | Use the current `docker-compose.yml` (it sets `platform: linux/amd64`) and turn on Rosetta emulation in Docker Desktop (section 1). |
+| `unknown option: #`, or `command not found` for a word after a command | zsh (default on macOS) does not treat `#` as a comment on the command line and passes it on. Paste the commands of this guide as they are (they carry no comments), or run `setopt interactivecomments`. |
 | `dev/loopback-setup.sh` stops with `bad array subscript` or `declare: -A: invalid option` | An older version of the script needed bash 4; the current one runs with the bash 3.2 of macOS. |
 | `toomanyrequests` while pulling images | Docker Hub rate limit. Log in with `docker login`, or wait and retry. |
 | `mvn verify` fails in integration tests with Docker errors | Docker is not running, or Testcontainers cannot reach it; check `docker ps`. |

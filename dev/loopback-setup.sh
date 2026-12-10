@@ -13,6 +13,14 @@
 # The routes are in config/loopback-test.yml. The script is idempotent: run it again after the
 # containers were recreated (the Samba shares live only as long as the samba container).
 # Development only: the credentials are those of docker-compose.yml. Runs with bash 3.2 (macOS).
+
+# Started with zsh (the default shell on macOS) or sh instead of bash: run again with bash.
+case "${ZSH_EVAL_CONTEXT:-}" in
+    *file*) echo "run dev/loopback-setup.sh as a command, do not source it" >&2; return 2 ;;
+esac
+if [ -z "${BASH_VERSION:-}" ]; then
+    exec bash "$0" "$@"
+fi
 set -Eeuo pipefail
 
 usage() {
@@ -43,6 +51,12 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         -h | --help) usage; exit 0 ;;
+        \#*)
+            echo "unknown option: $1" >&2
+            echo "zsh passes a pasted '# comment' to the command: run the command without the comment," >&2
+            echo "or enable comments with 'setopt interactivecomments'." >&2
+            exit 2
+            ;;
         *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
     shift
@@ -178,9 +192,27 @@ create_ibm_mq_objects() {
     grep -E "AMQ[0-9]+[IE]?:|commands? (read|have)" <<<"$output" || true
 }
 
+# The management API answers some seconds after the container reports healthy.
+wait_for_rabbit_api() {
+    if $DRY_RUN; then
+        echo "wait for GET /api/overview"
+        return
+    fi
+    local _
+    for _ in $(seq 1 60); do
+        if [[ "$(curl -s -o /dev/null -w '%{http_code}' -u "$RABBIT_AUTH" "$RABBIT_API/overview" || true)" == 200 ]]; then
+            return
+        fi
+        sleep 1
+    done
+    echo "RabbitMQ management API $RABBIT_API does not answer" >&2
+    exit 1
+}
+
 create_rabbitmq_objects() {
     step "RabbitMQ: exchange rabbit_to_DPCU2 -> queue rabbit_from_DPCU2, dead-letter queues"
     local queue
+    wait_for_rabbit_api
     for queue in rabbit_from_DPCU2 rabbit_dlq_to_DPCU2 rabbit_dlq_from_DPCU2; do
         rabbit PUT "/queues/%2F/$queue" '{"durable":true}'
     done
