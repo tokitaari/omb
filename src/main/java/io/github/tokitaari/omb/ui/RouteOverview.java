@@ -31,7 +31,8 @@ public class RouteOverview {
     }
 
     /** Health components that describe connections to other systems. */
-    private static final Set<String> CONNECTIONS = Set.of("rabbit", "jms", "db", "smb");
+    private static final Set<String> CONNECTIONS = Set.of("rabbit", "jms", "db", "smb", "rabbitConnections",
+            "ibmmqConnections");
 
     private final Supplier<OmbProperties> properties;
     private final CamelContext camel;
@@ -67,9 +68,19 @@ public class RouteOverview {
         Map<String, String> result = new LinkedHashMap<>();
         if (health.health() instanceof CompositeHealthDescriptor all) {
             all.getComponents().forEach((name, component) -> {
-                if (CONNECTIONS.contains(name) && !("smb".equals(name) && properties.get().smb().isEmpty())) {
-                    result.put(name, component.getStatus().getCode());
+                if (!CONNECTIONS.contains(name) || "smb".equals(name) && properties.get().smb().isEmpty()) {
+                    return;
                 }
+                if (name.endsWith("Connections")) {
+                    // One entry per named connection that routes use, e.g. rabbitmq:partner -> UP.
+                    String system = name.startsWith("rabbit") ? "rabbitmq:" : "ibmmq:";
+                    if (component instanceof org.springframework.boot.health.actuate.endpoint.IndicatedHealthDescriptor named) {
+                        named.getDetails().forEach((connection, status) -> result.put(system + connection,
+                                String.valueOf(status).startsWith("UP") ? "UP" : "DOWN"));
+                    }
+                    return;
+                }
+                result.put(name, component.getStatus().getCode());
             });
         }
         return result;
@@ -77,15 +88,21 @@ public class RouteOverview {
 
     public static String describe(EndpointDefinition endpoint) {
         return switch (endpoint.type()) {
-            case IBMMQ -> "ibmmq:" + endpoint.queue();
+            case IBMMQ -> "ibmmq:" + named(endpoint) + endpoint.queue();
             case RABBITMQ -> endpoint.exchange().isEmpty()
-                    ? "rabbitmq:" + endpoint.publishRoutingKey()
-                    : "rabbitmq:" + endpoint.exchange() + "/" + endpoint.publishRoutingKey();
+                    ? "rabbitmq:" + named(endpoint) + endpoint.publishRoutingKey()
+                    : "rabbitmq:" + named(endpoint) + endpoint.exchange() + "/" + endpoint.publishRoutingKey();
             case SMB -> "smb:" + endpoint.connection() + ":" + endpoint.directory();
             case SERVICEBUS -> "servicebus:" + endpoint.connection() + ":" + (endpoint.queue() != null
                     ? endpoint.queue()
                     : endpoint.topic() + (endpoint.subscription() == null ? "" : "/" + endpoint.subscription()));
         };
+    }
+
+    /** {@code partner:} for an endpoint on a named connection; nothing for the default connection. */
+    private static String named(EndpointDefinition endpoint) {
+        return io.github.tokitaari.omb.config.NamedConnections.usesDefault(endpoint)
+                ? "" : io.github.tokitaari.omb.config.NamedConnections.nameOf(endpoint) + ":";
     }
 
     private long count(String meter, String tag, String value) {

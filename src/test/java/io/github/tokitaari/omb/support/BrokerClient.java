@@ -26,13 +26,18 @@ public final class BrokerClient implements AutoCloseable {
     private final RabbitAdmin rabbitAdmin;
 
     public BrokerClient() {
+        this("QM1", TestInfrastructure.IBM_MQ, TestInfrastructure.RABBITMQ);
+    }
+
+    /** A client for another queue manager and RabbitMQ broker, e.g. those of {@link SecondBrokers}. */
+    public BrokerClient(String queueManager, org.testcontainers.containers.GenericContainer<?> ibmMq,
+            org.testcontainers.rabbitmq.RabbitMQContainer rabbitMq) {
         try {
             MQConnectionFactory factory = new MQConnectionFactory();
             factory.setTransportType(WMQConstants.WMQ_CM_CLIENT);
-            factory.setQueueManager("QM1");
+            factory.setQueueManager(queueManager);
             factory.setChannel("DEV.APP.SVRCONN");
-            factory.setConnectionNameList(TestInfrastructure.IBM_MQ.getHost() + "("
-                    + TestInfrastructure.IBM_MQ.getMappedPort(1414) + ")");
+            factory.setConnectionNameList(ibmMq.getHost() + "(" + ibmMq.getMappedPort(1414) + ")");
             factory.setBooleanProperty(WMQConstants.USER_AUTHENTICATION_MQCSP, true);
             factory.setStringProperty(WMQConstants.USERID, "app");
             factory.setStringProperty(WMQConstants.PASSWORD, TestInfrastructure.MQ_APP_PASSWORD);
@@ -43,10 +48,9 @@ public final class BrokerClient implements AutoCloseable {
         } catch (JMSException e) {
             throw new IllegalStateException(e);
         }
-        rabbitConnections = new CachingConnectionFactory(TestInfrastructure.RABBITMQ.getHost(),
-                TestInfrastructure.RABBITMQ.getAmqpPort());
-        rabbitConnections.setUsername(TestInfrastructure.RABBITMQ.getAdminUsername());
-        rabbitConnections.setPassword(TestInfrastructure.RABBITMQ.getAdminPassword());
+        rabbitConnections = new CachingConnectionFactory(rabbitMq.getHost(), rabbitMq.getAmqpPort());
+        rabbitConnections.setUsername(rabbitMq.getAdminUsername());
+        rabbitConnections.setPassword(rabbitMq.getAdminPassword());
         rabbit = new RabbitTemplate(rabbitConnections);
         rabbitAdmin = new RabbitAdmin(rabbitConnections);
     }

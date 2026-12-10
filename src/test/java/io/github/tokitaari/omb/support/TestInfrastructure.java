@@ -49,7 +49,7 @@ public final class TestInfrastructure {
     public static final List<String> MQ_TEST_QUEUES = List.of(
             "DEV.OMB.IN", "DEV.OMB.OUT", "DEV.OMB.LATE", "DEV.OMB.POISON", "DEV.OMB.DLQ",
             "DEV.OMB.MQSTR", "DEV.OMB.JMS", "DEV.OMB.DEDUP", "DEV.OMB.OBS", "DEV.OMB.DLQINFO", "DEV.OMB.RS.IN", "DEV.OMB.RS.DLQ",
-            "DEV.OMB.RT.DLQ");
+            "DEV.OMB.RT.DLQ", "DEV.OMB.NC.IN");
 
     public static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(DockerImageName.parse("postgres:18.7"))
@@ -66,10 +66,15 @@ public final class TestInfrastructure {
     }
 
     private static void defineMqQueues() {
+        defineMqQueues(IBM_MQ, "QM1", MQ_TEST_QUEUES);
+    }
+
+    /** Defines local queues on a queue manager of the IBM MQ developer image. */
+    public static void defineMqQueues(GenericContainer<?> container, String queueManager, List<String> queues) {
         StringBuilder mqsc = new StringBuilder();
-        MQ_TEST_QUEUES.forEach(q -> mqsc.append("DEFINE QLOCAL(").append(q).append(") REPLACE\n"));
+        queues.forEach(q -> mqsc.append("DEFINE QLOCAL(").append(q).append(") REPLACE\n"));
         try {
-            var result = IBM_MQ.execInContainer("bash", "-c", "printf '" + mqsc + "' | runmqsc QM1");
+            var result = container.execInContainer("bash", "-c", "printf '" + mqsc + "' | runmqsc " + queueManager);
             if (result.getExitCode() != 0) {
                 throw new IllegalStateException("runmqsc failed: " + result.getStdout() + result.getStderr());
             }

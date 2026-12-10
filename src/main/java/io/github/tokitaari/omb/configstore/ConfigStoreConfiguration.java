@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import io.github.tokitaari.omb.bridge.BridgeRoutesFactory;
+import io.github.tokitaari.omb.bridge.MessagingConnections;
 import io.github.tokitaari.omb.config.ActiveConfiguration;
 import io.github.tokitaari.omb.config.ConfigCodec;
 import io.github.tokitaari.omb.config.ConfigFormat;
@@ -85,11 +86,8 @@ public class ConfigStoreConfiguration {
     }
 
     @Bean
-    ConnectionTester connectionTester(
-            @org.springframework.beans.factory.annotation.Qualifier("ibmMqConnectionFactory")
-            jakarta.jms.ConnectionFactory ibmMq,
-            org.springframework.amqp.rabbit.connection.ConnectionFactory rabbitMq) {
-        return new ConnectionTester(ibmMq, rabbitMq);
+    ConnectionTester connectionTester(MessagingConnections messagingConnections) {
+        return new ConnectionTester(messagingConnections);
     }
 
     @Bean
@@ -100,9 +98,9 @@ public class ConfigStoreConfiguration {
     @Bean
     ConfigService configService(ConfigStoreProperties settings, ActiveConfiguration activeConfiguration,
             ConfigStore configStore, RouteManager routeManager, ConfigCodec configCodec, ConfigRules configRules,
-            AuditLog auditLog, ConnectionTester connectionTester) {
+            AuditLog auditLog, ConnectionTester connectionTester, MessagingConnections messagingConnections) {
         return new ConfigService(settings.source(), activeConfiguration, configStore, routeManager, configCodec,
-                configRules, auditLog, connectionTester);
+                configRules, auditLog, connectionTester, messagingConnections);
     }
 
     private static String seed(String location, ResourceLoader resources) throws IOException {

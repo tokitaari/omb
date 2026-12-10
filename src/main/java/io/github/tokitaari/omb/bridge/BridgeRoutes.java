@@ -40,19 +40,19 @@ import org.apache.camel.model.errorhandler.DefaultErrorHandlerDefinition;
 public class BridgeRoutes extends RouteBuilder {
 
     private final OmbProperties properties;
-    private final ReliableRabbitSender rabbitSender;
+    private final MessagingConnections connections;
     private final ServiceBusSender serviceBusSender;
     private final DataSource dataSource;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
     private final RouteStateRepository routeStates;
 
-    public BridgeRoutes(OmbProperties properties, ReliableRabbitSender rabbitSender, ServiceBusSender serviceBusSender,
+    public BridgeRoutes(OmbProperties properties, MessagingConnections connections, ServiceBusSender serviceBusSender,
             DataSource dataSource, MeterRegistry meterRegistry, Clock clock, RouteStateRepository routeStates) {
         this.routeStates = routeStates;
         this.serviceBusSender = serviceBusSender;
         this.properties = properties;
-        this.rabbitSender = rabbitSender;
+        this.connections = connections;
         this.dataSource = dataSource;
         this.meterRegistry = meterRegistry;
         this.clock = clock;
@@ -165,17 +165,20 @@ public class BridgeRoutes extends RouteBuilder {
     private void deliver(ProcessorDefinition<?> pipeline, EndpointDefinition target, String routeId) {
         switch (target.type()) {
             case IBMMQ -> {
+                String component = connections.ibmMq(target, properties).component();
                 if (target.messageFormat() == MessageFormat.MQSTR) {
                     // targetClient=1 (MQ) omits the RFH2 header; a text message is written as MQSTR.
                     pipeline.setHeader(JmsConstants.JMS_DESTINATION_NAME,
                                     constant("queue:///" + target.queue() + "?targetClient=1"))
-                            .to("ibmmq:queue:" + target.queue() + "?jmsMessageType=Text");
+                            .to(component + ":queue:" + target.queue() + "?jmsMessageType=Text");
                 } else {
-                    pipeline.to("ibmmq:queue:" + target.queue());
+                    pipeline.to(component + ":queue:" + target.queue());
                 }
             }
-            case RABBITMQ -> pipeline.process(exchange ->
-                    rabbitSender.send(exchange, target.exchange(), target.publishRoutingKey()));
+            case RABBITMQ -> {
+                ReliableRabbitSender sender = connections.rabbit(target, properties).sender();
+                pipeline.process(exchange -> sender.send(exchange, target.exchange(), target.publishRoutingKey()));
+            }
             case SMB -> {
                 if (target.fileName() != null && !target.fileName().isBlank()) {
                     pipeline = pipeline.setHeader(Exchange.FILE_NAME, simple(target.fileName()));
@@ -283,11 +286,11 @@ public class BridgeRoutes extends RouteBuilder {
     String sourceUri(EndpointDefinition source) {
         return switch (source.type()) {
             // Transacted session (see IbmMqConfiguration) with a single consumer keeps order.
-            case IBMMQ -> "ibmmq:queue:" + source.queue()
+            case IBMMQ -> connections.ibmMq(source, properties).component() + ":queue:" + source.queue()
                     + "?concurrentConsumers=1&maxConcurrentConsumers=1";
             // Auto acknowledge after successful processing; prefetch 1 and one consumer keep order.
             // Unhandled failures are requeued rather than dropped.
-            case RABBITMQ -> "spring-rabbitmq:default?queues=" + source.queue()
+            case RABBITMQ -> connections.rabbit(source, properties).component() + ":default?queues=" + source.queue()
                     + "&autoDeclare=false&concurrentConsumers=1&prefetchCount=1"
                     + "&acknowledgeMode=AUTO&rejectAndDontRequeue=false";
             // Only files unchanged for stable-for (default 1 s) are read (others may still be uploading);

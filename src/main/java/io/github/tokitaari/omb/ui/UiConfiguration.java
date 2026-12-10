@@ -41,4 +41,20 @@ public class UiConfiguration {
     SmbHealthIndicator smbHealthIndicator(ActiveConfiguration properties) {
         return new SmbHealthIndicator(() -> properties.get().smb());
     }
+
+    /** The named RabbitMQ connections that routes use; part of readiness. */
+    @Bean("rabbitConnections")
+    NamedConnectionsHealthIndicator rabbitConnectionsHealthIndicator(ActiveConfiguration properties,
+            io.github.tokitaari.omb.bridge.MessagingConnections messagingConnections) {
+        return new NamedConnectionsHealthIndicator(properties, messagingConnections,
+                io.github.tokitaari.omb.config.EndpointType.RABBITMQ);
+    }
+
+    /** The named IBM MQ connections that routes use; part of readiness. */
+    @Bean("ibmmqConnections")
+    NamedConnectionsHealthIndicator ibmMqConnectionsHealthIndicator(ActiveConfiguration properties,
+            io.github.tokitaari.omb.bridge.MessagingConnections messagingConnections) {
+        return new NamedConnectionsHealthIndicator(properties, messagingConnections,
+                io.github.tokitaari.omb.config.EndpointType.IBMMQ);
+    }
 }

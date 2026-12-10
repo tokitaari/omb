@@ -26,6 +26,46 @@
             "$ref": "#/$defs/serviceBusConnection"
           }
         },
+        "rabbitmq": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Named RabbitMQ brokers; the broker of the deployment (spring.rabbitmq.*) is the connection 'default'",
+          "properties": {
+            "connections": {
+              "type": "object",
+              "description": "RabbitMQ brokers by name, referenced by RabbitMQ endpoints as 'connection'",
+              "propertyNames": {
+                "pattern": "^[A-Za-z0-9_-]{1,50}$",
+                "not": {
+                  "const": "default"
+                }
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/rabbitmqConnection"
+              }
+            }
+          }
+        },
+        "ibmmq": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Named IBM MQ queue managers; the queue manager of the deployment (omb.ibmmq.*) is the connection 'default'",
+          "properties": {
+            "connections": {
+              "type": "object",
+              "description": "IBM MQ queue managers by name, referenced by IBM MQ endpoints as 'connection'",
+              "propertyNames": {
+                "pattern": "^[A-Za-z0-9_-]{1,50}$",
+                "not": {
+                  "const": "default"
+                }
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/ibmmqConnection"
+              }
+            }
+          }
+        },
         "routes": {
           "type": "array",
           "items": {
@@ -81,7 +121,7 @@
         },
         "connection": {
           "type": "string",
-          "description": "SMB: name of a connection under omb.smb; Service Bus: name of a connection under omb.servicebus"
+          "description": "SMB: name of a connection under omb.smb; Service Bus: under omb.servicebus; RabbitMQ: under omb.rabbitmq.connections and IBM MQ: under omb.ibmmq.connections, where absent or 'default' means the connection of the deployment"
         },
         "directory": {
           "type": "string",
@@ -253,6 +293,66 @@
         "namespace": {
           "type": "string",
           "description": "Fully qualified namespace, e.g. contoso.servicebus.windows.net; signs in with Microsoft Entra ID (workload or managed identity)"
+        }
+      }
+    },
+    "rabbitmqConnection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "username"
+      ],
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 5672
+        },
+        "virtual-host": {
+          "type": "string",
+          "default": "/"
+        },
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string",
+          "description": "Reference to a variable from the Secret, e.g. ${OMB_RABBITMQ_PARTNER_PASSWORD}; plain passwords are refused when the configuration is edited at runtime"
+        }
+      }
+    },
+    "ibmmqConnection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "queue-manager",
+        "channel",
+        "conn-name"
+      ],
+      "properties": {
+        "queue-manager": {
+          "type": "string",
+          "description": "Queue manager name, e.g. QM2"
+        },
+        "channel": {
+          "type": "string",
+          "description": "Server-connection channel, e.g. DEV.APP.SVRCONN"
+        },
+        "conn-name": {
+          "type": "string",
+          "description": "Connection name list in MQ syntax, e.g. mq-host(1414)"
+        },
+        "user": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string",
+          "description": "Reference to a variable from the Secret, e.g. ${OMB_IBMMQ_CENTRAL_PASSWORD}; plain passwords are refused when the configuration is edited at runtime"
         }
       }
     },

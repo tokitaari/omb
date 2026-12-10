@@ -67,4 +67,35 @@ class RouteChangesTest {
         assertThat(changes.toStop()).containsExactly("plain", "to-nas");
         assertThat(changes.toStart()).containsExactly("new", "plain");
     }
+
+    @Test
+    void aChangedRabbitMqOrIbmMqConnectionChangesOnlyTheRoutesThatUseIt() {
+        String base = """
+                omb:
+                  rabbitmq:
+                    connections:
+                      partner: {host: rmq, username: u, password: "${P}"}
+                  ibmmq:
+                    connections:
+                      central: {queue-manager: QM2, channel: CH, conn-name: "mq2(1414)"}
+                  routes:
+                    - id: to-partner
+                      source: {type: rabbitmq, queue: a}
+                      target: {type: rabbitmq, connection: partner, queue: b}
+                    - id: from-central
+                      source: {type: ibmmq, connection: central, queue: IN}
+                      target: {type: rabbitmq, queue: c}
+                    - id: default-only
+                      source: {type: ibmmq, queue: IN2}
+                      target: {type: rabbitmq, queue: d}
+                """;
+        // See docs/testing/test-catalog.md (T-84).
+        assertThat(RouteChanges.between(read(base), read(base.replace("host: rmq,", "host: rmq2,"))).changed())
+                .containsExactly("to-partner");
+        assertThat(RouteChanges.between(read(base), read(base.replace("QM2", "QM3"))).changed())
+                .containsExactly("from-central");
+        // Switching an endpoint to another connection changes the route as well.
+        assertThat(RouteChanges.between(read(base), read(base.replace("connection: partner, ", ""))).changed())
+                .containsExactly("to-partner");
+    }
 }

@@ -10,16 +10,16 @@ import io.micrometer.core.instrument.MeterRegistry;
 /** Builds the Camel routes for a (part of a) configuration, at start-up and when it changes. */
 public class BridgeRoutesFactory {
 
-    private final ReliableRabbitSender rabbitSender;
+    private final MessagingConnections connections;
     private final ServiceBusSender serviceBusSender;
     private final DataSource dataSource;
     private final MeterRegistry meterRegistry;
     private final Clock clock;
     private final RouteStateRepository routeStates;
 
-    public BridgeRoutesFactory(ReliableRabbitSender rabbitSender, ServiceBusSender serviceBusSender,
+    public BridgeRoutesFactory(MessagingConnections connections, ServiceBusSender serviceBusSender,
             DataSource dataSource, MeterRegistry meterRegistry, Clock clock, RouteStateRepository routeStates) {
-        this.rabbitSender = rabbitSender;
+        this.connections = connections;
         this.serviceBusSender = serviceBusSender;
         this.dataSource = dataSource;
         this.meterRegistry = meterRegistry;
@@ -28,6 +28,6 @@ public class BridgeRoutesFactory {
     }
 
     public BridgeRoutes create(OmbProperties properties) {
-        return new BridgeRoutes(properties, rabbitSender, serviceBusSender, dataSource, meterRegistry, clock, routeStates);
+        return new BridgeRoutes(properties, connections, serviceBusSender, dataSource, meterRegistry, clock, routeStates);
     }
 }

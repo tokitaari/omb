@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 import org.springframework.core.env.Environment;
 
 /**
- * Rules for configuration edited at runtime. Passwords and Service Bus connection strings are never
+ * Rules for configuration edited at runtime. Passwords (SMB, RabbitMQ, IBM MQ) and Service Bus connection strings are never
  * stored: the configuration holds a reference such as {@code ${OMB_SMB_NAS_PASSWORD}}, resolved from
  * the environment (the Kubernetes Secret) when the configuration is applied.
  */
@@ -55,6 +55,21 @@ public class ConfigRules {
                 errors.add("omb.servicebus." + name + ".connection-string: variable " + reference.group(1) + " is not set");
             }
         });
+        config.rabbitmq().connections().forEach((name, c) -> {
+            String path = "omb.rabbitmq.connections." + name;
+            password(errors, path, "OMB_RABBITMQ_" + variablePart(name) + "_PASSWORD", c.password());
+            noPlaceholder(errors, path + ".host", c.host());
+            noPlaceholder(errors, path + ".virtual-host", c.virtualHost());
+            noPlaceholder(errors, path + ".username", c.username());
+        });
+        config.ibmmq().connections().forEach((name, c) -> {
+            String path = "omb.ibmmq.connections." + name;
+            password(errors, path, "OMB_IBMMQ_" + variablePart(name) + "_PASSWORD", c.password());
+            noPlaceholder(errors, path + ".queue-manager", c.queueManager());
+            noPlaceholder(errors, path + ".channel", c.channel());
+            noPlaceholder(errors, path + ".conn-name", c.connName());
+            noPlaceholder(errors, path + ".user", c.user());
+        });
         config.smb().forEach((name, c) -> {
             noPlaceholder(errors, "omb.smb." + name + ".host", c.host());
             noPlaceholder(errors, "omb.smb." + name + ".share", c.share());
@@ -68,6 +83,24 @@ public class ConfigRules {
             endpoint(errors, "omb.routes[" + i + "].dead-letter", route.deadLetter());
         }
         return errors;
+    }
+
+    /** A password must be empty or a reference to a variable that is set. */
+    private void password(List<String> errors, String path, String example, String password) {
+        if (password.isEmpty()) {
+            return;
+        }
+        Matcher reference = REFERENCE.matcher(password);
+        if (!reference.matches()) {
+            errors.add(path + ".password: write a reference such as ${" + example
+                    + "} and put the password into the Kubernetes Secret, not the password itself");
+        } else if (!environment.containsProperty(reference.group(1))) {
+            errors.add(path + ".password: variable " + reference.group(1) + " is not set");
+        }
+    }
+
+    private static String variablePart(String name) {
+        return name.toUpperCase().replaceAll("[^A-Z0-9]", "_");
     }
 
     /** Camel expressions (filter, transform, file-name) may use ${...}; names and addresses may not. */
@@ -98,7 +131,14 @@ public class ConfigRules {
         Map<String, ServiceBusConnection> servicebus = new LinkedHashMap<>();
         config.servicebus().forEach((name, c) -> servicebus.put(name, c.usesEntraId() ? c
                 : new ServiceBusConnection(environment.resolveRequiredPlaceholders(c.connectionString()), null)));
-        return new OmbProperties(config.routes(), smb, servicebus);
+        Map<String, RabbitMqConnection> rabbitmq = new LinkedHashMap<>();
+        config.rabbitmq().connections().forEach((name, c) -> rabbitmq.put(name, new RabbitMqConnection(c.host(), c.port(),
+                c.virtualHost(), c.username(), environment.resolveRequiredPlaceholders(c.password()))));
+        Map<String, IbmMqConnection> ibmmq = new LinkedHashMap<>();
+        config.ibmmq().connections().forEach((name, c) -> ibmmq.put(name, new IbmMqConnection(c.queueManager(),
+                c.channel(), c.connName(), c.user(), environment.resolveRequiredPlaceholders(c.password()))));
+        return new OmbProperties(config.routes(), smb, servicebus, new RabbitMqConnections(rabbitmq),
+                new IbmMqConnections(ibmmq));
     }
 
     /** Hides passwords that are not references, e.g. from configuration files with plain values. */
@@ -111,6 +151,17 @@ public class ConfigRules {
         config.servicebus().forEach((name, c) -> servicebus.put(name,
                 c.usesEntraId() || REFERENCE.matcher(c.connectionString()).matches() ? c
                         : new ServiceBusConnection("******", null)));
-        return new OmbProperties(config.routes(), smb, servicebus);
+        Map<String, RabbitMqConnection> rabbitmq = new LinkedHashMap<>();
+        config.rabbitmq().connections().forEach((name, c) -> rabbitmq.put(name, new RabbitMqConnection(c.host(), c.port(),
+                c.virtualHost(), c.username(), mask(c.password()))));
+        Map<String, IbmMqConnection> ibmmq = new LinkedHashMap<>();
+        config.ibmmq().connections().forEach((name, c) -> ibmmq.put(name, new IbmMqConnection(c.queueManager(),
+                c.channel(), c.connName(), c.user(), mask(c.password()))));
+        return new OmbProperties(config.routes(), smb, servicebus, new RabbitMqConnections(rabbitmq),
+                new IbmMqConnections(ibmmq));
+    }
+
+    private static String mask(String password) {
+        return password.isEmpty() || REFERENCE.matcher(password).matches() ? password : "******";
     }
 }

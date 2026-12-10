@@ -9,8 +9,12 @@ import java.util.Map;
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
 import io.github.tokitaari.omb.config.ConfigCodec;
 import io.github.tokitaari.omb.config.ConfigFormat;
+import io.github.tokitaari.omb.config.IbmMqConnection;
+import io.github.tokitaari.omb.config.NamedConnections;
+import io.github.tokitaari.omb.config.RabbitMqConnection;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.ui.RouteOverview;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,6 +42,13 @@ public class ConfigEditorController {
     public record ServiceBusRow(String name, String signIn) {
     }
 
+    /**
+     * A RabbitMQ or IBM MQ connection as listed in the editor, without secrets. The connection
+     * {@code default} comes from the deployment settings and cannot be edited here.
+     */
+    public record NamedRow(String name, String address, String user, boolean deployment) {
+    }
+
     /** One line of a unified diff with its CSS class: add, del, hunk or context. */
     public record DiffLine(String css, String text) {
     }
@@ -48,11 +59,13 @@ public class ConfigEditorController {
     private final ConfigService config;
     private final DraftEditor editor;
     private final ConfigCodec codec;
+    private final Environment environment;
 
-    public ConfigEditorController(ConfigService config, DraftEditor editor, ConfigCodec codec) {
+    public ConfigEditorController(ConfigService config, DraftEditor editor, ConfigCodec codec, Environment environment) {
         this.config = config;
         this.editor = editor;
         this.codec = codec;
+        this.environment = environment;
     }
 
     @GetMapping("/config")
@@ -150,6 +163,56 @@ public class ConfigEditorController {
             Model model) {
         ConfigFormat f = ConfigFormat.of(format);
         return afterEdit(model, editor.removeServiceBus(draft, f, name), f, null, null, null);
+    }
+
+    @PostMapping("/config/draft/rabbitmq-form")
+    String rabbitMqForm(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(required = false) String name, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        workspace(model, draft, f);
+        openForm(model, "rabbitmq", name, name == null || name.isBlank() ? new LinkedHashMap<>()
+                : editor.rabbitMqFields(draft, f, name));
+        return WORKSPACE;
+    }
+
+    @PostMapping("/config/draft/rabbitmq")
+    String saveRabbitMq(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(defaultValue = "") String originalId, @RequestParam Map<String, String> params, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        Map<String, String> fields = fields(params, "rabbitmq.");
+        return afterEdit(model, editor.putRabbitMq(draft, f, originalId, fields), f, "rabbitmq", originalId, fields);
+    }
+
+    @PostMapping("/config/draft/rabbitmq/remove")
+    String removeRabbitMq(@RequestParam String draft, @RequestParam String format, @RequestParam String name,
+            Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        return afterEdit(model, editor.removeRabbitMq(draft, f, name), f, null, null, null);
+    }
+
+    @PostMapping("/config/draft/ibmmq-form")
+    String ibmMqForm(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(required = false) String name, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        workspace(model, draft, f);
+        openForm(model, "ibmmq", name, name == null || name.isBlank() ? new LinkedHashMap<>()
+                : editor.ibmMqFields(draft, f, name));
+        return WORKSPACE;
+    }
+
+    @PostMapping("/config/draft/ibmmq")
+    String saveIbmMq(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(defaultValue = "") String originalId, @RequestParam Map<String, String> params, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        Map<String, String> fields = fields(params, "ibmmq.");
+        return afterEdit(model, editor.putIbmMq(draft, f, originalId, fields), f, "ibmmq", originalId, fields);
+    }
+
+    @PostMapping("/config/draft/ibmmq/remove")
+    String removeIbmMq(@RequestParam String draft, @RequestParam String format, @RequestParam String name,
+            Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        return afterEdit(model, editor.removeIbmMq(draft, f, name), f, null, null, null);
     }
 
     @PostMapping("/config/draft/cancel")
@@ -250,6 +313,8 @@ public class ConfigEditorController {
         List<RouteRow> routes = new ArrayList<>();
         List<SmbRow> smb = new ArrayList<>();
         List<ServiceBusRow> servicebus = new ArrayList<>();
+        List<NamedRow> rabbitmq = new ArrayList<>(List.of(defaultRabbitMq()));
+        List<NamedRow> ibmmq = new ArrayList<>(List.of(defaultIbmMq()));
         if (read.valid()) {
             OmbProperties draftConfig = read.config();
             for (BridgeRouteDefinition route : draftConfig.routes()) {
@@ -266,14 +331,44 @@ public class ConfigEditorController {
                             ? "Entra ID, " + e.getValue().namespace()
                             : "connection string " + e.getValue().connectionString())));
             model.addAttribute("serviceBusNames", draftConfig.servicebus().keySet().stream().sorted().toList());
+            draftConfig.rabbitmq().connections().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+                RabbitMqConnection c = e.getValue();
+                rabbitmq.add(new NamedRow(e.getKey(), c.host() + ":" + c.port() + c.virtualHost()
+                        .replaceFirst("^(?!/)", "/"), c.username(), false));
+            });
+            model.addAttribute("rabbitMqNames", draftConfig.rabbitmq().connections().keySet().stream().sorted().toList());
+            draftConfig.ibmmq().connections().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+                IbmMqConnection c = e.getValue();
+                ibmmq.add(new NamedRow(e.getKey(), c.queueManager() + " at " + c.connName(), c.user(), false));
+            });
+            model.addAttribute("ibmMqNames", draftConfig.ibmmq().connections().keySet().stream().sorted().toList());
         } else {
             model.addAttribute("draftErrors", read.errors());
             model.addAttribute("smbNames", List.of());
             model.addAttribute("serviceBusNames", List.of());
+            model.addAttribute("rabbitMqNames", List.of());
+            model.addAttribute("ibmMqNames", List.of());
         }
+        model.addAttribute("rabbitmq", rabbitmq);
+        model.addAttribute("ibmmq", ibmmq);
         model.addAttribute("routes", routes);
         model.addAttribute("smb", smb);
         model.addAttribute("servicebus", servicebus);
+    }
+
+    /** The RabbitMQ broker of the deployment settings (spring.rabbitmq.*), shown read-only. */
+    private NamedRow defaultRabbitMq() {
+        String vhost = environment.getProperty("spring.rabbitmq.virtual-host", "/");
+        return new NamedRow(NamedConnections.DEFAULT, environment.getProperty("spring.rabbitmq.host", "localhost") + ":"
+                + environment.getProperty("spring.rabbitmq.port", "5672") + (vhost.startsWith("/") ? vhost : "/" + vhost),
+                environment.getProperty("spring.rabbitmq.username", "guest"), true);
+    }
+
+    /** The IBM MQ queue manager of the deployment settings (omb.ibmmq.*), shown read-only. */
+    private NamedRow defaultIbmMq() {
+        return new NamedRow(NamedConnections.DEFAULT, environment.getProperty("omb.ibmmq.queue-manager", "–") + " at "
+                + environment.getProperty("omb.ibmmq.conn-name", "–"), environment.getProperty("omb.ibmmq.user", ""),
+                true);
     }
 
     private static Map<String, String> fields(Map<String, String> params, String prefix) {

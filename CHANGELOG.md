@@ -12,6 +12,18 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Several RabbitMQ brokers and IBM MQ queue managers (#20): further connections are defined under
+  `omb.rabbitmq.connections.<name>` and `omb.ibmmq.connections.<name>` and referenced by source,
+  target and dead-letter endpoints with `connection: <name>`. Endpoints without a connection keep
+  using the broker and queue manager of the deployment settings, now named `default`, so existing
+  configurations work unchanged. Each named connection has its own connection factory and Camel
+  component, set up like the default one (cached, transacted IBM MQ sessions; RabbitMQ publisher
+  confirms). Passwords are references to the Kubernetes Secret such as
+  `${OMB_RABBITMQ_PARTNER_PASSWORD}`; plain passwords are refused in database mode. A changed
+  connection restarts only the routes that use it, and connections no route uses any more are
+  closed. The configuration editor has forms for both kinds of connection and lets each endpoint
+  choose one, the connection test uses the endpoint's connection, and readiness, the overview and
+  `ombDeadLetterSource` name the named connections (e.g. `ibmmq:central:ORDERS.OUT`).
 - A DPCU loopback test setup for the local stack: `dev/loopback-setup.sh` creates six SMB shares
   and, for three loopback pairs, an IBM MQ queue with an alias queue, a RabbitMQ fanout exchange
   bound to a queue and (in the Service Bus emulator) a topic with a subscription, each route with

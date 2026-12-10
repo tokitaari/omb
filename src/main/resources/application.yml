@@ -40,9 +40,10 @@ management:
         # Kubernetes restarts the pod when liveness fails: never because a broker is down.
         liveness:
           include: livenessState
-        # Kubernetes marks the pod not ready while a broker or the database is unreachable.
+        # Kubernetes marks the pod not ready while a broker or the database is unreachable,
+        # including the named RabbitMQ and IBM MQ connections that routes use.
         readiness:
-          include: readinessState,rabbit,jms,db
+          include: readinessState,rabbit,jms,db,rabbitConnections,ibmmqConnections
   endpoints:
     web:
       exposure:

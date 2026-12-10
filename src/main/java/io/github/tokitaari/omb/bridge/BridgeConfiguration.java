@@ -9,7 +9,9 @@ import io.github.tokitaari.omb.config.ActiveConfiguration;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.apache.camel.CamelContext;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -24,9 +26,17 @@ public class BridgeConfiguration {
     @Bean
     ReliableRabbitSender reliableRabbitSender(ConnectionFactory connectionFactory,
             @Value("${omb.rabbitmq.confirm-timeout:10s}") Duration confirmTimeout) {
-        RabbitTemplate template = new RabbitTemplate(connectionFactory);
-        template.setMandatory(true);
-        return new ReliableRabbitSender(template, confirmTimeout);
+        return MessagingConnections.sender(connectionFactory, confirmTimeout);
+    }
+
+    /** The default and the named RabbitMQ and IBM MQ connections. */
+    @Bean
+    MessagingConnections messagingConnections(CamelContext camelContext, ConnectionFactory connectionFactory,
+            ReliableRabbitSender reliableRabbitSender,
+            @Qualifier("ibmMqConnectionFactory") ObjectProvider<jakarta.jms.ConnectionFactory> ibmMqConnectionFactory,
+            @Value("${omb.rabbitmq.confirm-timeout:10s}") Duration confirmTimeout) {
+        return new MessagingConnections(camelContext, connectionFactory, reliableRabbitSender,
+                ibmMqConnectionFactory.getIfAvailable(), confirmTimeout);
     }
 
     @Bean(destroyMethod = "close")
@@ -35,9 +45,9 @@ public class BridgeConfiguration {
     }
 
     @Bean
-    BridgeRoutesFactory bridgeRoutesFactory(ReliableRabbitSender reliableRabbitSender, ServiceBusSender serviceBusSender,
+    BridgeRoutesFactory bridgeRoutesFactory(MessagingConnections messagingConnections, ServiceBusSender serviceBusSender,
             DataSource dataSource, MeterRegistry meterRegistry, RouteStateRepository routeStateRepository) {
-        return new BridgeRoutesFactory(reliableRabbitSender, serviceBusSender, dataSource, meterRegistry, Clock.systemUTC(),
+        return new BridgeRoutesFactory(messagingConnections, serviceBusSender, dataSource, meterRegistry, Clock.systemUTC(),
                 routeStateRepository);
     }
 
