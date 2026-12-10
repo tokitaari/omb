@@ -21,6 +21,7 @@ import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.config.SmbConnection;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.env.MockEnvironment;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -234,6 +235,35 @@ class LoopbackSetupTest {
         assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
         assertThat(process.exitValue()).isEqualTo(2);
         assertThat(output).contains("unknown option: #", "zsh", "without the comment");
+    }
+
+    @Test
+    void hintForAStoppedServicePrintsTheCommandOnItsOwnLineWithoutQuotes(@TempDir Path bin) throws Exception {
+        // A command in quotes at the end of a sentence is copied with its closing quote, and zsh
+        // then waits at "quote>". A fake docker reports that no service is running.
+        Path docker = bin.resolve("docker");
+        Files.writeString(docker, "#!/bin/sh\nexit 0\n");
+        docker.toFile().setExecutable(true);
+        ProcessBuilder builder = new ProcessBuilder("bash", SCRIPT.toString()).redirectErrorStream(true);
+        builder.environment().put("PATH", bin + ":" + System.getenv("PATH"));
+        Process process = builder.start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(process.exitValue()).isEqualTo(1);
+        assertThat(output.lines().map(String::strip))
+                .contains("docker compose --profile servicebus up -d")
+                .noneMatch(line -> line.contains("'docker compose"));
+    }
+
+    @Test
+    void zshCommentHintPrintsTheCommandOnItsOwnLineWithoutQuotes() throws Exception {
+        Process process = new ProcessBuilder("bash", SCRIPT.toString(), "#").redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(output.lines().map(String::strip)).contains("setopt interactivecomments")
+                .noneMatch(line -> line.contains("'setopt"));
     }
 
     private List<String> ibmQueues() {
