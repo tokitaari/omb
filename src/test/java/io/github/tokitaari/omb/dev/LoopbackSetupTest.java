@@ -178,6 +178,38 @@ class LoopbackSetupTest {
         assertThat(output).contains("unknown option: --bogus", "Usage:");
     }
 
+    @Test
+    void scriptUsesNoBashFeaturesThatMacOsBash32Lacks() throws IOException {
+        // macOS ships bash 3.2: no associative arrays, negative array indexes, case conversion,
+        // mapfile/readarray or |&, and its date has no %N.
+        List<String> lines = Files.readAllLines(SCRIPT);
+        Map<String, String> unsupported = new LinkedHashMap<>();
+        unsupported.put("declare -A", "associative array");
+        unsupported.put("local -A", "associative array");
+        unsupported.put("[-1]", "negative array index");
+        unsupported.put(",,}", "lower-case expansion");
+        unsupported.put("^^}", "upper-case expansion");
+        unsupported.put("mapfile", "mapfile");
+        unsupported.put("readarray", "readarray");
+        unsupported.put("|&", "|&");
+        unsupported.put("&>>", "&>>");
+        unsupported.put("%N", "GNU date %N");
+        List<String> found = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line.trim().startsWith("#")) {
+                continue;
+            }
+            for (Map.Entry<String, String> feature : unsupported.entrySet()) {
+                if (line.contains(feature.getKey())) {
+                    found.add("line " + (i + 1) + ": " + feature.getValue() + ": " + line.trim());
+                }
+            }
+        }
+
+        assertThat(found).isEmpty();
+    }
+
     private List<String> ibmQueues() {
         List<String> queues = new ArrayList<>();
         for (BridgeRouteDefinition route : config.routes()) {

@@ -12,7 +12,7 @@
 #
 # The routes are in config/loopback-test.yml. The script is idempotent: run it again after the
 # containers were recreated (the Samba shares live only as long as the samba container).
-# Development only: the credentials are those of docker-compose.yml.
+# Development only: the credentials are those of docker-compose.yml. Runs with bash 3.2 (macOS).
 set -Eeuo pipefail
 
 usage() {
@@ -143,7 +143,7 @@ SHARE
         # smbd needs a moment to load the new shares.
         for _ in $(seq 1 10); do
             if docker compose exec -T samba smbclient -L localhost -U "$SMB_USER%$SMB_PASSWORD" -m SMB3 2>/dev/null \
-                    | grep -q "smb_from_${PAIRS[-1]}"; then
+                    | grep -q "smb_from_${PAIRS[${#PAIRS[@]}-1]}"; then
                 echo "6 shares available"
                 return
             fi
@@ -223,18 +223,21 @@ load_config_through_api() {
 # in smb_from_DPCUn. The file name may change on the way, so the content is compared.
 verify_loopback() {
     step "Verify: smb_to_DPCUn -> smb_from_DPCUn"
-    local pair token failed=0
-    declare -A tokens
-    for pair in "${PAIRS[@]}"; do
-        token="loopback-$pair-$(date +%s%N)"
-        tokens[$pair]=$token
+    # Indexed arrays only: macOS ships bash 3.2, which has no associative arrays.
+    local i pair token failed=0 run="$(date +%s)-$$"
+    local tokens=()
+    for i in "${!PAIRS[@]}"; do
+        pair=${PAIRS[$i]}
+        token="loopback-$pair-$run"
+        tokens[$i]=$token
         docker compose exec -T samba sh -c "printf '%s\n' '$token' > /tmp/$token.txt && \
             smbclient //localhost/smb_to_$pair -U '$SMB_USER%$SMB_PASSWORD' -m SMB3 \
                 -c 'put /tmp/$token.txt $token.txt' 2>/dev/null >/dev/null && rm /tmp/$token.txt"
         echo "sent $token.txt to smb_to_$pair"
     done
-    for pair in "${PAIRS[@]}"; do
-        token=${tokens[$pair]}
+    for i in "${!PAIRS[@]}"; do
+        pair=${PAIRS[$i]}
+        token=${tokens[$i]}
         local deadline=$((SECONDS + VERIFY_TIMEOUT)) found=""
         while ((SECONDS < deadline)); do
             found=$(docker compose exec -T samba sh -c "grep -rlxF '$token' /loopback/smb_from_$pair 2>/dev/null" || true)

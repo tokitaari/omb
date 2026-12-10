@@ -20,8 +20,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * The files of the local quick start fit together: Keycloak in docker compose imports the dev
  * realm on the port that {@code config/dev-oidc.yml} names, and RabbitMQ creates every queue that
- * {@code config/example-routes.yml} uses without losing the documented {@code omb} login. See
- * docs/testing/test-catalog.md (T-81).
+ * {@code config/example-routes.yml} uses without losing the documented {@code omb} login, and images without an arm64 variant run as
+ * amd64 on Apple silicon. See docs/testing/test-catalog.md (T-81).
  */
 class DevSetupTest {
 
@@ -69,6 +69,14 @@ class DevSetupTest {
         // Definitions loaded at boot replace the default user, so they must bring the omb user along.
         assertThat(users).contains("omb");
         assertThat(permissions).contains("omb@/ .* .* .*");
+    }
+
+    @Test
+    void imagesWithoutAnArmVariantAreRunAsAmd64SoTheyStartOnAppleSilicon() throws IOException {
+        // IBM MQ publishes amd64, ppc64le and s390x images only, SQL Server amd64 only: on an Apple
+        // silicon Mac, Docker refuses them unless the platform is given (and runs them in Rosetta).
+        assertThat(service("ibmmq").get("platform")).isEqualTo("linux/amd64");
+        assertThat(service("servicebus-sql").get("platform")).isEqualTo("linux/amd64");
     }
 
     private static List<String> rabbitQueuesOfExampleRoutes() throws IOException {

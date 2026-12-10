@@ -157,6 +157,10 @@ made the change.
   closing many connections made the IBM MQ client fail with a `NullPointerException`.
 
 ### Fixed
+- `dev/loopback-setup.sh` runs with the bash 3.2 of macOS: it stopped with
+  `bad array subscript` because it used a negative array index and an associative array (bash 4).
+- docker compose runs IBM MQ and the SQL Server of the Service Bus emulator as `linux/amd64`, so
+  they start on a Mac with Apple silicon, where Docker refused them for lack of an arm64 image.
 - The Service Bus integration test waits for the source message to be completed instead of
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
