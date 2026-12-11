@@ -1038,6 +1038,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | security hardening branch after merging main (PR 28, 30); its tests renumbered T-139 to T-158 | `mvn verify` and the chart tests | 439 run (299 unit + 140 integration), 0 failures, 0 errors, 0 skipped; chart: 26 run, 0 failures. T-158 failed before broker passwords got an empty default |
 | 2026-12-11 | security hardening branch after merging main (PR 33, 34) | `mvn verify` and the chart tests | 450 run (303 unit + 147 integration), 0 failures, 0 errors, 0 skipped; chart passed. T-159 failed before the download was refused |
 | 2026-12-11 | security hardening branch after merging main (PR 31, release 0.1.0); its tests renumbered T-144 to T-164 | `mvn verify` and the chart tests | 454 run (307 unit + 147 integration); 1 failure: `WebUiIT` (its version check from PR 31) read `/actuator/info` on the web port, now on the management port. After the fix `WebUiIT`, `ReleaseScriptTest` and the chart tests passed again with version 0.2.0 |
+| 2026-12-11 | build and deployment hardening branch (on main after PR 32) | `mvn verify` and the chart tests | 458 run (307 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed. T-165 to T-169 failed before their changes; T-168 also caught a takeover bug (baseline at version 1 skipped the missing tables of a partial database) |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -1224,3 +1225,15 @@ arm64 build needs QEMU, which this environment cannot install) and the image sta
 | Footer | "Version 0.1.0 (<short commit>)" | Passed (01) |
 | `/actuator/info` | `build.version` 0.1.0 and `git.commit.id` with the short commit | Passed (02) |
 | Workflows | `actionlint` with `shellcheck` reports nothing; `dev/release.sh check` and `notes` also run with bash 3.2 and busybox | Passed |
+
+## Manual live checks (supply chain)
+
+Trivy 0.77.0 (`mirror.gcr.io/aquasec/trivy`, the digest pinned in the workflows) with
+`--scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`, as the workflows run it.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| `rootfs` scan of `target/omb-0.2.0.jar` | No finding (proton-j is 0.35.0) | Passed; on `main` before this branch: CVE-2026-66274 (proton-j 0.34.1) |
+| `image` scan of the image built from the Dockerfile (base pinned by digest) | No finding | Failed at first: CVE-2026-136270 (glibc 2.43-2ubuntu2.7, fixed in 2ubuntu2.8) in the base image, also in the newest `21-jre`; passed after the Dockerfile installs the security updates |
+| `actionlint` on both workflows | No finding | Passed |
+

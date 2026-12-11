@@ -76,7 +76,8 @@ change.
 - The pod no longer mounts a service account token (#36) (Helm value
   `automountServiceAccountToken`, default `false`), and the install notes warn when the chart
   creates the Secret from passwords in the values.
-- The container base image is pinned by digest (#36).
+- The container base image is pinned by digest, and the image installs the Ubuntu security updates
+  that the base image lacks (#36), such as the glibc fix for CVE-2026-136270.
 
 ### Fixed
 - An SMB target file name taken from message data could leave the target directory with `..` or a

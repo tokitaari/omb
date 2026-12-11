@@ -15,6 +15,8 @@ COPY target/omb-*.jar app.jar
 RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extracted
 
 FROM ${BASE_IMAGE}
+# Security updates that the base image does not have yet (the release scan fails on fixable ones).
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 omb && useradd --system --uid 10001 --gid omb --no-create-home omb
 WORKDIR /app
 COPY --from=extract /build/extracted/dependencies/ ./
