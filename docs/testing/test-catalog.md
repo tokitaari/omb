@@ -858,6 +858,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | oidc-groups branch after merging main (PR 27, 29) | `mvn verify -Dit.test=BrandingIT,OidcLoginIT` and the chart tests | 190 unit + 7 integration run, 0 failures; chart: 23 run, 0 failures |
 | 2026-12-11 | optional-brokers branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 313 run (186 unit + 127 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-135 did not compile before the implementation; T-136 failed with the old `application.yml`; T-138 failed before the chart change |
 | 2026-12-11 | optional-brokers branch after merging main (PR 27, 29); its tests renumbered T-135 to T-138 | `mvn verify -Dit.test=SmbOnlyIT,BrandingIT` and the chart tests | 188 unit + 4 integration run, 0 failures; chart: 23 run, 0 failures |
+| 2026-12-11 | optional-brokers branch after merging main (PR 30) | `mvn verify -Dit.test=SmbOnlyIT` and the chart tests | 191 unit + 2 integration run, 0 failures; chart passed |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
