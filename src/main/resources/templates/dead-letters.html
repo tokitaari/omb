@@ -18,6 +18,16 @@
     <span th:unless="${retention}" th:text="${resendable} ? 'Dead letters are kept until they are resent or deleted.'
           : 'Dead letters are kept until they are deleted.'">Dead letters are kept until they are resent or deleted.</span>
   </p>
+  <p class="hint" th:unless="${sharedWith.isEmpty()}">
+    Shared with route<span th:if="${sharedWith.size() > 1}">s</span>
+    <th:block th:each="other, it : ${sharedWith}"><code th:text="${other}">other</code><span th:unless="${it.last}">, </span></th:block>:
+    only the dead letters of this route are shown, resent, deleted and expired here.
+    <span th:if="${unassigned > 0}"><strong th:text="${unassigned == 1}
+        ? '1 message in this queue belongs to none of these routes'
+        : ${unassigned} + ' messages in this queue belong to none of these routes'">1 message</strong>
+      (no or an unknown <code>ombDeadLetterRoute</code>); it is not shown here and is left in place.
+      Remove it with the tools of the message broker.</span>
+  </p>
   <p th:if="${deadLetters.isEmpty()}" class="empty">No dead letters.</p>
   <article class="card" th:each="d : ${deadLetters}">
     <header class="dl-head">

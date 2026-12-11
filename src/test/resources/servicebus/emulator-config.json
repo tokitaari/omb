@@ -89,6 +89,20 @@
             }
           },
           {
+            "Name": "sb.dlq.shared",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 2,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": true,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT5M",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
             "Name": "sb.dlq.topic",
             "Properties": {
               "LockDuration": "PT1M",

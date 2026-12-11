@@ -5,7 +5,7 @@
 #   IBM MQ       local queue ibm_to_DPCU1, alias queue ibm_from_DPCU1 -> ibm_to_DPCU1,
 #                dead-letter queues ibm_dlq_to_DPCU1 and ibm_dlq_from_DPCU1
 #   RabbitMQ     fanout exchange rabbit_to_DPCU2 bound to queue rabbit_from_DPCU2,
-#                dead-letter queues rabbit_dlq_to_DPCU2 and rabbit_dlq_from_DPCU2
+#                dead-letter queue rabbit_dlq_DPCU2, shared by both routes of the pair
 #   Service Bus  topic asb_to_DPCU3 with subscription asb_from_DPCU3 and dead-letter queues
 #                asb_dlq_to_DPCU3 and asb_dlq_from_DPCU3: the emulator cannot create entities at
 #                runtime, so they come from dev/servicebus-emulator.json
@@ -217,10 +217,10 @@ wait_for_rabbit_api() {
 }
 
 create_rabbitmq_objects() {
-    step "RabbitMQ: exchange rabbit_to_DPCU2 -> queue rabbit_from_DPCU2, dead-letter queues"
+    step "RabbitMQ: exchange rabbit_to_DPCU2 -> queue rabbit_from_DPCU2, shared dead-letter queue"
     local queue
     wait_for_rabbit_api
-    for queue in rabbit_from_DPCU2 rabbit_dlq_to_DPCU2 rabbit_dlq_from_DPCU2; do
+    for queue in rabbit_from_DPCU2 rabbit_dlq_DPCU2; do
         rabbit PUT "/queues/%2F/$queue" '{"durable":true}'
     done
     rabbit PUT "/exchanges/%2F/rabbit_to_DPCU2" '{"type":"fanout","durable":true}'

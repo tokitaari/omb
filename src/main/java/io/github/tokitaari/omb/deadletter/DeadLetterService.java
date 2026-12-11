@@ -9,6 +9,7 @@ import io.github.tokitaari.omb.bridge.BridgeRoutes;
 import io.github.tokitaari.omb.bridge.DeadLetterDetails;
 import io.github.tokitaari.omb.bridge.MessagingConnections;
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
+import io.github.tokitaari.omb.config.DeadLetterSharing;
 import io.github.tokitaari.omb.config.EndpointDefinition;
 import io.github.tokitaari.omb.config.OmbProperties;
 import org.apache.camel.Exchange;
@@ -18,6 +19,10 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Lists, resends and deletes dead letters per route.
+ *
+ * <p>Routes may share a dead-letter queue. Each route then only sees, resends, deletes and expires
+ * the messages whose header {@code ombDeadLetterRoute} names it; messages that name none of the
+ * sharing routes are left alone and only counted ({@link #unassigned}).
  *
  * <p>Resending writes the message back to the route's source, where it is processed again like a
  * new message (at the end of the queue, so after messages that arrived meanwhile). The message
@@ -29,7 +34,7 @@ public class DeadLetterService {
     private static final Logger LOG = LoggerFactory.getLogger(DeadLetterService.class);
 
     /** The stores of one configuration; rebuilt when the active configuration changes. */
-    private record Stores(OmbProperties config, Map<String, DeadLetterStore> byRoute) {
+    private record Stores(OmbProperties config, Map<String, DeadLetterStore> byRoute, DeadLetterSharing sharing) {
     }
 
     private final Supplier<OmbProperties> configuration;
@@ -44,32 +49,41 @@ public class DeadLetterService {
         this.connections = connections;
     }
 
-    private Map<String, DeadLetterStore> stores() {
+    private Stores current() {
         OmbProperties properties = configuration.get();
         Stores current = stores;
         if (current != null && current.config() == properties) {
-            return current.byRoute();
+            return current;
         }
+        DeadLetterSharing sharing = DeadLetterSharing.of(properties.routes());
         Map<String, DeadLetterStore> byRoute = new HashMap<>();
         for (BridgeRouteDefinition route : properties.routes()) {
             EndpointDefinition deadLetter = route.deadLetter();
             if (deadLetter == null) {
                 continue;
             }
+            RouteFilter filter = sharing.isShared(route.id())
+                    ? RouteFilter.shared(route.id(), sharing.group(route.id()))
+                    : RouteFilter.ALL;
             byRoute.put(route.id(), switch (deadLetter.type()) {
                 // The connection the dead-letter endpoint names: the default one or a named one.
                 case IBMMQ -> new IbmMqDeadLetterStore(connections.ibmMq(deadLetter, properties).factory(),
-                        deadLetter.queue());
+                        deadLetter.queue(), filter);
                 case RABBITMQ -> new RabbitMqDeadLetterStore(connections.rabbit(deadLetter, properties).factory(),
-                        deadLetter.queue());
+                        deadLetter.queue(), filter);
+                // Never shared: refused by the configuration.
                 case SMB -> new SmbDeadLetterStore(properties.smb().get(deadLetter.connection()), deadLetter.directory());
                 case SERVICEBUS -> new ServiceBusDeadLetterStore(properties.servicebus().get(deadLetter.connection()),
-                        deadLetter.queue());
+                        deadLetter.queue(), filter);
             });
         }
-        current = new Stores(properties, Map.copyOf(byRoute));
+        current = new Stores(properties, Map.copyOf(byRoute), sharing);
         stores = current;
-        return current.byRoute();
+        return current;
+    }
+
+    private Map<String, DeadLetterStore> stores() {
+        return current().byRoute();
     }
 
     /** Whether the route exists and has a dead-letter endpoint. */
@@ -170,6 +184,20 @@ public class DeadLetterService {
             LOG.info("Deleted {} expired dead letter(s) of route {}", expired, routeId);
         }
         return expired;
+    }
+
+    /** The other routes whose dead letters are parked in the same queue, in configuration order. */
+    public List<String> sharedWith(String routeId) {
+        return current().sharing().sharedWith(routeId);
+    }
+
+    /**
+     * Messages in the route's shared dead-letter queue that belong to none of the sharing routes
+     * (no or an unknown {@code ombDeadLetterRoute}); 0 if the queue is the route's own. Counts at
+     * most {@value DeadLetterStore#MAX_SCAN} messages.
+     */
+    public int unassigned(String routeId) {
+        return store(routeId).countUnassigned();
     }
 
     /** Removes the dead letter for good. */

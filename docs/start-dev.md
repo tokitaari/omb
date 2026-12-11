@@ -323,9 +323,12 @@ comes back into another, once through each messaging system:
 | DPCU3 | share `smb_to_DPCU3` | Service Bus topic `asb_to_DPCU3`, read through its subscription `asb_from_DPCU3` | share `smb_from_DPCU3` |
 
 RabbitMQ and Service Bus have no queue aliases, so an exchange and a topic stand in for them. The
-six routes are in [config/loopback-test.yml](../config/loopback-test.yml). Each route has its own
-dead-letter queue on the messaging system of its pair (`ibm_dlq_to_DPCU1`, `ibm_dlq_from_DPCU1`,
-`rabbit_dlq_to_DPCU2`, ... ), where a message goes after 3 failed redeliveries.
+six routes are in [config/loopback-test.yml](../config/loopback-test.yml). A message goes to a
+dead-letter queue on the messaging system of its pair after 3 failed redeliveries. Pairs DPCU1 and
+DPCU3 have one dead-letter queue per route (`ibm_dlq_to_DPCU1`, `ibm_dlq_from_DPCU1`,
+`asb_dlq_to_DPCU3`, `asb_dlq_from_DPCU3`). The two routes of DPCU2 share `rabbit_dlq_DPCU2`, so
+both setups are tested: the dead-letter page of each DPCU2 route shows only that route's dead
+letters.
 
 Start the stack (`--wait` returns once IBM MQ, RabbitMQ, Samba and PostgreSQL are healthy), then
 create the shares, queues, alias and exchange; the script prints the next steps:

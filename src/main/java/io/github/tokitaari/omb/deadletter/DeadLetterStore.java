@@ -2,14 +2,26 @@ package io.github.tokitaari.omb.deadletter;
 
 import java.util.List;
 
-/** Read access to one dead-letter endpoint. */
+/**
+ * Access to the dead letters of one route in its dead-letter endpoint. If the endpoint is shared
+ * with other routes, the store only sees the route's own messages (see {@link RouteFilter}).
+ */
 interface DeadLetterStore {
 
-    /** Up to {@code limit} messages, oldest first, without removing them. */
+    /** Upper bound of messages inspected in one call when the endpoint cannot filter by itself. */
+    int MAX_SCAN = 10_000;
+
+    /** Up to {@code limit} of the route's messages, oldest first, without removing them. */
     List<DeadLetter> list(int limit);
 
     /**
-     * Removes the message with this id, but only if {@code action} completes; if it throws, the
+     * Messages in a shared endpoint that belong to none of the sharing routes; 0 for an endpoint
+     * of the route's own. Counts at most {@link #MAX_SCAN} messages.
+     */
+    int countUnassigned();
+
+    /**
+     * Removes the route's message with this id, but only if {@code action} completes; if it throws, the
      * message stays where it is.
      *
      * @return false if there is no such message
