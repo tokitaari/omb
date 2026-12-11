@@ -7,7 +7,17 @@
 #
 # Run with: java -jar target/omb-*.jar \
 #   --spring.config.additional-location=file:config/example-routes.yml,file:config/dev-local.yml
+
+# The passwords of the local docker-compose stack (application.yml has no fallback passwords).
+spring:
+  datasource:
+    password: omb-secret
+  rabbitmq:
+    password: omb-secret
+
 omb:
+  ibmmq:
+    password: omb-secret
   ui:
     users:
       - username: ada

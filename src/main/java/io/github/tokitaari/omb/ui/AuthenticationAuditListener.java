@@ -16,14 +16,20 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 public class AuthenticationAuditListener {
 
     private final AuditLog auditLog;
+    private final LoginThrottle throttle;
 
-    public AuthenticationAuditListener(AuditLog auditLog) {
+    public AuthenticationAuditListener(AuditLog auditLog, LoginThrottle throttle) {
         this.auditLog = auditLog;
+        this.throttle = throttle;
     }
 
     @EventListener
     public void onSuccess(AuthenticationSuccessEvent event) {
-        if (scheme() != null) {
+        String scheme = scheme();
+        if (!"Bearer".equals(scheme)) {
+            throttle.succeeded(event.getAuthentication().getName(), clientAddress());
+        }
+        if (scheme != null) {
             return;
         }
         auditLog.record(event.getAuthentication().getName(), "login", null, null, true,
@@ -38,13 +44,28 @@ public class AuthenticationAuditListener {
             return;
         }
         String scheme = scheme();
+        String address = clientAddress();
         if ("Bearer".equals(scheme)) {
-            // The principal of a refused bearer token is the token itself: never store it.
-            auditLog.record("bearer token", "login", null, null, false, "Bearer token: " + safeReason(event));
+            // The principal of a refused bearer token is the token itself: never store it. Tokens are
+            // not guessable, so they are not throttled like passwords.
+            auditLog.record("bearer token", "login", null, null, false,
+                    "Bearer token: " + safeReason(event) + " (from " + address + ")");
             return;
         }
-        auditLog.record(String.valueOf(event.getAuthentication().getName()), "login", null, null, false,
-                ("Basic".equals(scheme) ? "HTTP Basic: " : "") + event.getException().getMessage());
+        String username = String.valueOf(event.getAuthentication().getName());
+        auditLog.record(username, "login", null, null, false,
+                ("Basic".equals(scheme) ? "HTTP Basic: " : "") + event.getException().getMessage() + " (from " + address + ")");
+        if (throttle.failed(username, address)) {
+            auditLog.record(username, "login.locked", null, address, false,
+                    "too many failed logins; locked for " + io.github.tokitaari.omb.config.ConfigCodec.duration(throttle.lockDuration()));
+        }
+    }
+
+    private static String clientAddress() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+            return attributes.getRequest().getRemoteAddr();
+        }
+        return "unknown";
     }
 
     /** The reason without any token text, which some JWT errors quote. */

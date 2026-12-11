@@ -92,6 +92,7 @@ class ChartTest(unittest.TestCase):
         docs = render()
         service = docs[("Service", "omb")]
         self.assertEqual("/actuator/prometheus", service["metadata"]["annotations"]["prometheus.io/path"])
+        self.assertEqual("8081", service["metadata"]["annotations"]["prometheus.io/port"])
         self.assertNotIn(("ServiceMonitor", "omb"), docs)
         self.assertIn(("ServiceMonitor", "omb"), render("metrics.serviceMonitor.enabled=true"))
 
@@ -302,6 +303,32 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("/branding", mounts["branding"]["mountPath"])
         self.assertTrue(mounts["branding"]["readOnly"])
 
+    def test_web_ui_and_management_use_separate_ports(self):
+        """T-163: the ingress gets port http only; probes and metrics stay on port management."""
+        docs = render()
+        c = container(docs)
+        ports = {p["name"]: p["containerPort"] for p in c["ports"]}
+        self.assertEqual({"http": 8080, "management": 8081}, ports)
+        service = {p["name"]: p for p in docs[("Service", "omb")]["spec"]["ports"]}
+        self.assertEqual((8080, "http"), (service["http"]["port"], service["http"]["targetPort"]))
+        self.assertEqual((8081, "management"), (service["management"]["port"], service["management"]["targetPort"]))
+        for probe in ["startupProbe", "livenessProbe", "readinessProbe"]:
+            self.assertEqual("management", c[probe]["httpGet"]["port"])
+        monitor = render("metrics.serviceMonitor.enabled=true")[("ServiceMonitor", "omb")]
+        self.assertEqual("management", monitor["spec"]["endpoints"][0]["port"])
+
+    def test_login_and_session_settings(self):
+        """T-163: session timeout, login throttling and hidden dead-letter content are chart values."""
+        env = {e["name"]: e.get("value") for e in container(render())["env"]}
+        self.assertEqual("30m", env["OMB_SESSION_TIMEOUT"])
+        self.assertEqual("false", env["OMB_UI_HIDEDEADLETTERCONTENT"])
+        self.assertEqual("5", env["OMB_UI_LOGIN_MAXFAILURES"])
+        self.assertEqual("20", env["OMB_UI_LOGIN_MAXADDRESSFAILURES"])
+        self.assertEqual("15m", env["OMB_UI_LOGIN_LOCKDURATION"])
+        env = {e["name"]: e.get("value") for e in container(render(
+            "ui.sessionTimeout=8h", "ui.hideDeadLetterContent=true", "ui.login.maxFailures=3"))["env"]}
+        self.assertEqual(("8h", "true", "3"), (env["OMB_SESSION_TIMEOUT"], env["OMB_UI_HIDEDEADLETTERCONTENT"],
+                                               env["OMB_UI_LOGIN_MAXFAILURES"]))
 
 if __name__ == "__main__":
     unittest.main()

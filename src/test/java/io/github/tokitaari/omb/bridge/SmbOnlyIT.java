@@ -17,6 +17,8 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.web.server.LocalManagementPort;
+import org.springframework.web.client.RestClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,7 +33,8 @@ import org.springframework.test.web.servlet.MockMvc;
  * A bridge with only SMB shares: the default RabbitMQ and IBM MQ connections are switched off, so
  * no broker is needed and the pod becomes ready. See docs/testing/test-catalog.md (T-136, T-137).
  */
-@SpringBootTest(properties = {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "management.endpoint.health.show-details=always",
         "omb.rabbitmq.enabled=false",
         "omb.ibmmq.enabled=false",
         // Nothing listens here: the bridge must not try to connect.
@@ -58,6 +61,9 @@ class SmbOnlyIT {
     @Autowired
     ApplicationContext context;
 
+    @LocalManagementPort
+    int managementPort;
+
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry registry) {
         TestInfrastructure.registerDatabaseAndSmb(registry);
@@ -76,8 +82,8 @@ class SmbOnlyIT {
     /** T-136 */
     @Test
     void anSmbOnlyBridgeIsReadyAndMovesFilesWithoutBrokers() throws Exception {
-        String readiness = mvc.perform(get("/actuator/health/readiness"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String readiness = RestClient.create("http://localhost:" + managementPort)
+                .get().uri("/actuator/health/readiness").retrieve().body(String.class);
         assertThat(JsonPath.<String>read(readiness, "$.status")).isEqualTo("UP");
         Map<String, Object> components = JsonPath.read(readiness, "$.components");
         assertThat(components).containsKey("db").doesNotContainKeys("rabbit", "jms");

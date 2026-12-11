@@ -36,6 +36,8 @@ public class ConfigApiController {
 
     private final ConfigService config;
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ConfigApiController.class);
+
     public ConfigApiController(ConfigService config) {
         this.config = config;
     }
@@ -73,8 +75,9 @@ public class ConfigApiController {
 
     @PostMapping("/test")
     public List<ConnectionTester.Check> test(@RequestBody String body, @RequestParam(required = false) String format,
-            @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType) {
-        return config.testConnections(body, format(format, contentType));
+            @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
+            Authentication user) {
+        return config.testConnections(body, format(format, contentType), user.getName());
     }
 
     @PutMapping
@@ -113,6 +116,15 @@ public class ConfigApiController {
     @ExceptionHandler(ConfigVersionNotFoundException.class)
     ResponseEntity<Map<String, Object>> notFound(ConfigVersionNotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
+    }
+
+    /** Anything else: the details go to the log only, the caller gets a reference to find them. */
+    @ExceptionHandler(RuntimeException.class)
+    ResponseEntity<Map<String, Object>> unexpected(RuntimeException e) {
+        String reference = java.util.UUID.randomUUID().toString();
+        LOG.error("Configuration API error, reference {}", reference, e);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error",
+                "Internal error; the bridge log has the details under reference " + reference + "."));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
