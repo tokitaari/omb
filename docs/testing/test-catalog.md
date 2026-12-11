@@ -109,7 +109,7 @@ No mocks are used: every test talks to a real broker or share.
 - Class: `bridge.DeadLetterIT.poisonMessageGoesToDeadLetterQueueAndFollowingMessagesAreDelivered`
 - Route: `DEV.OMB.POISON` → RabbitMQ queue `omb.poison`, transform `${body.substring(6)}`, 2 retries from 100 ms, dead letter IBM MQ `DEV.OMB.DLQ`.
 - Steps: put `bad` (transform fails), then `hello world`.
-- Expected: `omb.poison` receives only `world`; `DEV.OMB.DLQ` receives `bad` unchanged (original message, not a partially processed one).
+- Expected: `omb.poison` receives only `world`; `DEV.OMB.DLQ` receives `bad` unchanged (original message, not a partially processed one). Since PR #25 the failing transform is a message error, so `bad` is parked after the first attempt instead of after the 2 retries.
 
 ### T-12 IBM MQ target writes plain MQSTR by default
 - Class: `bridge.IbmMqMessageFormatIT.writesPlainMqstrWithoutRfh2ByDefault`
@@ -200,16 +200,16 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-31 RabbitMQ dead letter carries failure details and is counted
 - Class: `bridge.DeadLetterDetailsIT.rabbitMqDeadLetterCarriesFailureDetailsAndIsCounted`
-- Route `dli-rabbit`: RabbitMQ `omb.dli.in` → `omb.dli.out`, transform `$simple{body.substring(6)}`, 2 retries from 50 ms, dead letter RabbitMQ `omb.dli.dlq`.
+- Route `dli-rabbit`: RabbitMQ `omb.dli.in` → missing queue `omb.dli.missing`, 2 retries from 50 ms, dead letter RabbitMQ `omb.dli.dlq`. (Until PR #25 a failing transform caused the failure; that is now a message error, parked after one attempt, so a failure of the surroundings is used to test the retries.)
 - Steps: check `/actuator/prometheus` shows `omb_dead_letters_total{route="dli-rabbit"} 0.0` before any failure; publish `bad`.
-- Expected: `omb.dli.dlq` receives `bad` with headers `ombDeadLetterRoute=dli-rabbit`, `ombDeadLetterSource=rabbitmq:omb.dli.in`, `ombDeadLetterAttempts=3`, `ombDeadLetterReason` containing `StringIndexOutOfBoundsException`, `ombDeadLetterFailedAt` between test start and now; the counter becomes `1.0`.
+- Expected: `omb.dli.dlq` receives `bad` with headers `ombDeadLetterRoute=dli-rabbit`, `ombDeadLetterSource=rabbitmq:omb.dli.in`, `ombDeadLetterAttempts=3`, `ombDeadLetterKind=retries-exhausted`, `ombDeadLetterReason` containing `unroutable`, `ombDeadLetterFailedAt` between test start and now; the counter becomes `1.0`.
 - First run before the implementation: failed (no metric, no headers). The first implementation reported `ombDeadLetterAttempts=1`, because `useOriginalMessage()` drops the redelivery header; the count is now kept in an exchange property.
 
 ### T-32 IBM MQ dead letter carries failure details as message properties
 - Class: `bridge.DeadLetterDetailsIT.ibmMqDeadLetterCarriesFailureDetailsAsMessageProperties`
-- Route `dli-mq`: RabbitMQ `omb.dli.mq.in` → `omb.dli.out`, same failing transform, 1 retry, dead letter IBM MQ `DEV.OMB.DLQINFO` (default `message-format`, i.e. mqstr).
+- Route `dli-mq`: RabbitMQ `omb.dli.mq.in` → missing queue `omb.dli.missing`, 1 retry, dead letter IBM MQ `DEV.OMB.DLQINFO` (default `message-format`, i.e. mqstr).
 - Steps: publish `oops`; receive from `DEV.OMB.DLQINFO` with JMS and read all properties.
-- Expected: body `oops`; properties `ombDeadLetterRoute=dli-mq`, `ombDeadLetterSource=rabbitmq:omb.dli.mq.in`, `ombDeadLetterAttempts=2`, `ombDeadLetterReason` containing `StringIndexOutOfBoundsException`.
+- Expected: body `oops`; properties `ombDeadLetterRoute=dli-mq`, `ombDeadLetterSource=rabbitmq:omb.dli.mq.in`, `ombDeadLetterAttempts=2`, `ombDeadLetterKind=retries-exhausted`, `ombDeadLetterReason` containing `unroutable`.
 - Background: with plain MQSTR (`targetClient=1`, also tried `messageBody=1`) IBM MQ dropped all properties; the test failed until IBM MQ dead letters were written in JMS format.
 
 ### T-33 Dead-letter details (unit test)
@@ -452,6 +452,38 @@ No mocks are used: every test talks to a real broker or share.
 - Class: `deadletter.SharedServiceBusDeadLetterIT`, emulator queue `sb.dlq.shared` (added to `src/test/resources/servicebus/emulator-config.json`); routes `sb-shared-a` and `sb-shared-b`.
 - Expected: after a message without route and the dead letters `b1`, `a1`, `b2`, `a2` (in this order), each route lists only its own two, 1 unassigned; deleting `b1` through `a` gives "not found". Deleting `a2` passes and defers the other messages; `b` still lists `b1`, `b2`, resends `b2` (taken by its sequence number) to its target and deletes `b1`; `a` deletes `a1`; both lists are empty, the unassigned message stays.
 - No clean red result: in the run before the implementation this class failed for an unrelated reason (the store classes were recompiled while it ran). The RabbitMQ and IBM MQ classes above show the missing filter.
+
+### T-102 Which failures are message errors (unit test)
+- Class: `bridge.MessageErrorsTest` (8 tests).
+- Expected: `MessageErrorException` (filter, transform, SMB file name), also wrapped several levels deep, counts; so do Camel type-conversion failures and character-coding errors; IBM MQ reasons 2030 and 2031 as `MQException` linked to a `JMSException` and as text (`MQRC_MSG_TOO_BIG_FOR_Q`); the RabbitMQ text `larger than configured max size` (the wording of `rabbit_channel.erl`); Service Bus `LINK_PAYLOAD_SIZE_EXCEEDED`. Not message errors: IBM MQ 2035 (not authorised) and 2009 (connection broken), RabbitMQ unroutable and confirm timeout, Service Bus timeout, connection refused, other exceptions, `null`. Own classes count with subclasses and when wrapped, in addition to the built-in ones; a cause cycle ends.
+- 6 of 8 tests failed against a classifier that recognised nothing; the outage and cause-cycle tests expect "no" and passed.
+
+### T-103 Own message-error classes in the configuration and the editor (unit tests)
+- Classes: `config.MessageErrorConfigTest` (4 tests), `configstore.DraftEditorTest#ownMessageErrorClassesSurviveTheRouteForm`, `bridge.SmbFileNameValidationTest` (now expects `MessageErrorException`).
+- Expected: `redelivery.dead-letter-immediately-on` is read from YAML, written back and read again unchanged (YAML and JSON); without it nothing is written and the 3-argument policy equals the 4-argument one with an empty list; an unknown class, a class that is not a `Throwable` and an empty name are refused with the setting's name, also as a codec error; the JSON schema accepts the list and refuses a plain string. The route form shows the list comma-separated and saves it back as a list.
+- The configuration tests failed before the setting existed; the form test failed with `expected a list` until the form turned the field into a list.
+
+### T-104 A failing transform is parked at once
+- Class: `bridge.MessageErrorIT#aFailingTransformParksTheOriginalMessageAtOnceAndTheNextOneGetsThrough` and `#theDeadLetterPageShowsTheKind`; route `me-transform` with `transform: ${body.substring(5)}`, retrying forever, with a dead-letter queue.
+- Expected: `abc` is parked unchanged with `ombDeadLetterAttempts: 1`, `ombDeadLetterKind: message-error` and a reason naming the transform, and `1234567` arrives as `67` within 10 s; the dead-letter page shows *Message error, not retried*.
+- Before the change the route retried `abc` forever, so `1234567` never arrived.
+
+### T-105 A file name SMB refuses is parked at once
+- Class: `bridge.MessageErrorIT#aFileNameSmbRefusesIsParkedWithoutWaitingForRetries`; route `me-smb` with `file-name: $simple{header.name}`, 5 retries from 10 s.
+- Expected: `bad:name.txt` is parked after one attempt, `good-name.txt` is written, all within 10 s (the first retry alone would wait 10 s).
+
+### T-106 A message too large for the IBM MQ queue is parked at once
+- Class: `bridge.MessageErrorIT#aMessageTooLargeForTheIbmMqQueueIsParkedAtOnce`; queue `DEV.OMB.ME.SMALL` with `MAXMSGL(1000)` (defined with `TestInfrastructure.runMqsc`), 5 retries from 10 s.
+- Expected: the 2000-byte message is parked after one attempt with reason 2030; `small` arrives within 8 s.
+
+### T-107 Own error classes, outages and routes without dead-letter queue
+- Class: `bridge.MessageErrorIT#ownErrorClassesAreParkedAtOnceAndOtherFailuresStillRetried` and `#withoutDeadLetterQueueAMessageErrorIsRetriedAndTheLogSaysSo`.
+- Expected: with `dead-letter-immediately-on: [...ReliableRabbitSender$RabbitDeliveryException]` a message to a missing queue is parked after 1 attempt (`message-error`) within 10 s; the same failure on a route without that setting is retried (3 attempts, `retries-exhausted`). A route without dead-letter queue keeps the failing message in flight, retries it, and logs once "the message itself causes this failure, so retrying will not help; give the route a dead-letter endpoint".
+
+### T-108 A message too large for Service Bus is parked at once
+- Class: `bridge.MessageErrorServiceBusIT`, emulator queue `sb.me.out` (added to `src/test/resources/servicebus/emulator-config.json`), 5 retries from 10 s.
+- Expected: a 400 KB message is parked after one attempt (`message-error`) and `small` arrives in `sb.me.out`.
+- Before the change the large message was retried with 10 s delays, so nothing was parked within 8 s.
 
 ## Manual live checks (step 1)
 
@@ -719,6 +751,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | tls-editor branch, first full run | `mvn verify` | 159 unit tests passed; the integration run hung in `TlsConnectionsIT.ibmMqVerifiesHostNameAndPeerName`: `REFRESH SECURITY TYPE(SSL)` on QM3 did not return for over 10 minutes while the local compose stack ran as well (no channel was running). The same two TLS classes passed together afterwards, so this looks like a rare hang of the queue manager, not of the change |
 | 2026-12-11 | tls-editor branch, second full run (compose stack stopped) | `mvn verify` | 270 run (159 unit + 111 integration), 0 failures, 0 errors, 0 skipped |
 | 2026-12-11 | shared-dead-letters branch | `mvn verify` | 279 run (164 unit + 115 integration), 0 failures, 0 errors, 0 skipped (T-97 to T-100 and the changed T-82 failed before the implementation; see T-101 for the Service Bus class) |
+| 2026-12-11 | message-errors branch | `mvn verify` | 299 run (177 unit + 122 integration), 2 failures: `DeadLetterDetailsIT` (T-31, T-32) used a failing transform to test retries, which is now a message error parked after one attempt. The test now uses a missing target queue; `DeadLetterDetailsIT` alone afterwards: 2 run, 0 failures. The new tests T-102 to T-108 failed before the implementation (T-102: 6 of 8) |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -776,3 +809,16 @@ Run with `docker compose --profile servicebus up -d --wait`, `dev/loopback-setup
 | Dead-letter page of `DPCU2-rabbit-to-smb` | Only its own dead letter (`STATUS_ACCESS_DENIED`), sharing note with the other route | Passed (03) |
 | Dead-letter page of `DPCU1-ibm-to-smb` (own queue) | No sharing note | Passed (04) |
 | Share repaired, *Resend* on `DPCU2-rabbit-to-smb` | The message arrives in `smb_from_DPCU2`; the page shows no dead letters; `DPCU2-smb-to-rabbit` still shows its own; the queue holds 2 messages (that one and the one put by hand) | Passed (05, 06) |
+
+## Manual live checks (message errors)
+
+Run with `docker compose up -d --wait`, queue `DEV.LIVE.SMALL` with `MAXMSGL(1000)` on QM1, and the bridge in database mode seeded with two routes: `live-transform` (RabbitMQ `live.in` → `live.out`, transform `$simple{body.substring(5)}`, retry forever) and `live-mq-size` (RabbitMQ `live.mq.in` → IBM MQ `DEV.LIVE.SMALL`, 5 retries from 10 s); both park dead letters in the shared RabbitMQ queue `live.dlq`. Signed in as `ada`. Screenshots in the project files under `omb/message-errors/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| Publish `abc`, `1234567` to `live.in` and a 2000-byte message and `small` to `live.mq.in` | Within 4 s: `live.out` holds `67`, `DEV.LIVE.SMALL` holds 1 message, `live.dlq` holds 2 messages | Passed |
+| Dead-letter page of `live-transform` | Only `abc`, marked *Message error, not retried*, "1 attempt", reason names the transform | Passed (01) |
+| Dead-letter page of `live-mq-size` | Only the 2000-byte message, marked *Message error, not retried*, reason 2030 `MQRC_MSG_TOO_BIG_FOR_Q` | Passed (02) |
+| Route form: enter `java.lang.NumberFormatException` in *Also park at once* and save to the draft | The draft contains `dead-letter-immediately-on` | Passed (03, 04) |
+| Found during the check | The page said "1 attempts"; now "1 attempt" | Fixed |
+

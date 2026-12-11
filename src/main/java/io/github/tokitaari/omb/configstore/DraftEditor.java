@@ -321,10 +321,16 @@ public class DraftEditor {
             for (int i = 0; i < parts.length - 1; i++) {
                 node = (Map<String, Object>) node.computeIfAbsent(parts[i], key -> new LinkedHashMap<>());
             }
-            node.put(parts[parts.length - 1], value.trim());
+            String key = parts[parts.length - 1];
+            node.put(key, LIST_FIELDS.contains(key)
+                    ? java.util.Arrays.stream(value.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList()
+                    : value.trim());
         });
         return root;
     }
+
+    /** Fields that hold a list, entered comma-separated in the forms. */
+    private static final java.util.Set<String> LIST_FIELDS = java.util.Set.of("dead-letter-immediately-on");
 
     private static Map<String, String> flatten(Object node) {
         Map<String, String> fields = new LinkedHashMap<>();
@@ -335,6 +341,9 @@ public class DraftEditor {
     private static void flatten(String prefix, Object node, Map<String, String> out) {
         if (node instanceof Map<?, ?> map) {
             map.forEach((key, value) -> flatten(prefix.isEmpty() ? key.toString() : prefix + "." + key, value, out));
+        } else if (node instanceof List<?> list) {
+            // A list of names (redelivery.dead-letter-immediately-on) is one field, comma-separated.
+            out.put(prefix, String.join(", ", list.stream().map(String::valueOf).toList()));
         } else if (node != null) {
             out.put(prefix, node.toString());
         }

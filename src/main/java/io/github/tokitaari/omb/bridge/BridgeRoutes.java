@@ -71,6 +71,15 @@ public class BridgeRoutes extends RouteBuilder {
                 // A route an operator stopped stays stopped after a restart.
                 .autoStartup(!routeStates.isStopped(route.id()))
                 .errorHandler(errorHandler(route));
+        MessageErrors messageErrors = MessageErrors.of(route.redelivery().deadLetterImmediatelyOn());
+        if (route.deadLetter() != null) {
+            // Message errors go to the dead-letter endpoint at once, as they arrived.
+            definition.onException(Throwable.class)
+                    .onWhen(exchange -> messageErrors.isMessageError(failure(exchange)))
+                    .maximumRedeliveries(0)
+                    .useOriginalMessage()
+                    .end();
+        }
 
         if (route.deadLetter() != null) {
             String deadLetterRoute = "direct:omb-dead-letter-" + route.id();
@@ -110,11 +119,14 @@ public class BridgeRoutes extends RouteBuilder {
                 // Store the id only after the message is done, so a crash never marks an undelivered message.
                 .eager(false)
                 .skipDuplicate(true);
+        // A filter or transform that fails for a message is a message error: retrying cannot help.
         if (route.filter() != null && !route.filter().isBlank()) {
-            pipeline = pipeline.filter().simple(route.filter());
+            pipeline = pipeline.filter(MessageErrorGuards.predicate(
+                    getContext().resolveLanguage("simple").createPredicate(route.filter()), "filter"));
         }
         if (route.transform() != null && !route.transform().isBlank()) {
-            pipeline = pipeline.transform().simple(route.transform());
+            pipeline = pipeline.transform(MessageErrorGuards.expression(
+                    getContext().resolveLanguage("simple").createExpression(route.transform()), "transform"));
         }
         deliver(pipeline, route.target(), route.id());
     }
@@ -137,11 +149,35 @@ public class BridgeRoutes extends RouteBuilder {
                 .useExponentialBackOff()
                 .backOffMultiplier(2)
                 .maximumRedeliveryDelay(policy.maxDelay().toMillis())
-                .onRedelivery(DeadLetterDetails::recordRedelivery)
+                .onRedelivery(exchange -> {
+                    DeadLetterDetails.recordRedelivery(exchange);
+                    warnAboutMessageErrorWithoutDeadLetter(route, exchange);
+                })
                 .retryAttemptedLogLevel(LoggingLevel.WARN)
                 .logExhausted(true);
         return builder;
     }
+
+    private static Throwable failure(Exchange exchange) {
+        Throwable failure = exchange.getException();
+        return failure != null ? failure : exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Throwable.class);
+    }
+
+    /** Without a dead-letter endpoint a message error is retried like any failure; say once per message why that is futile. */
+    private static void warnAboutMessageErrorWithoutDeadLetter(BridgeRouteDefinition route, Exchange exchange) {
+        if (route.deadLetter() != null || exchange.getProperty(WARNED_PROPERTY) != null) {
+            return;
+        }
+        Throwable failure = failure(exchange);
+        if (MessageErrors.of(route.redelivery().deadLetterImmediatelyOn()).isMessageError(failure)) {
+            exchange.setProperty(WARNED_PROPERTY, true);
+            LOG.warn("Route {}: the message itself causes this failure, so retrying will not help; give the route a"
+                    + " dead-letter endpoint, then such messages are parked at once. Failure: {}", route.id(), failure);
+        }
+    }
+
+    private static final String WARNED_PROPERTY = "ombMessageErrorWarned";
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(BridgeRoutes.class);
 
     /** Camel endpoint that writes a dead letter of the route back to the route's source. */
     public static String resendEndpoint(String routeId) {
@@ -215,12 +251,12 @@ public class BridgeRoutes extends RouteBuilder {
 
     static void validateSmbFileName(String fileName) {
         if (fileName == null || fileName.isBlank()) {
-            throw new IllegalArgumentException("SMB target file name is empty");
+            throw new MessageErrorException("SMB target file name is empty", null);
         }
         if (INVALID_SMB_NAME.matcher(fileName).find()) {
-            throw new IllegalArgumentException("SMB target file name '" + fileName
+            throw new MessageErrorException("SMB target file name '" + fileName
                     + "' contains a character SMB does not allow (: * ? \" < > | \\ or control characters)."
-                    + " In Spring configuration write Camel expressions as $simple{...} instead of ${...}.");
+                    + " In Spring configuration write Camel expressions as $simple{...} instead of ${...}.", null);
         }
     }
 

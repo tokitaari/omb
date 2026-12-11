@@ -78,3 +78,5 @@ pre.diff .del { background:#fbe9e7; color:#7f1d1d; }
 pre.diff .hunk { color:var(--accent); }
 pre.diff .file { color:var(--muted); }
 [hidden] { display:none !important; }
+.badge { font-size:12px; padding:2px 8px; border-radius:10px; background:#fdecc8; color:#7a4b00; }
+.form-grid label.wide { grid-column: 1 / -1; }

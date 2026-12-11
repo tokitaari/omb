@@ -31,6 +31,13 @@ public final class DeadLetterDetails {
     public static final String ID = PREFIX + "Id";
     /** Name of the source file, when the message came from an SMB share. */
     public static final String FILE_NAME = PREFIX + "FileName";
+    /**
+     * Why the message was parked: {@value #KIND_MESSAGE_ERROR} (caused by the message itself, parked
+     * after one attempt) or {@value #KIND_RETRIES_EXHAUSTED}.
+     */
+    public static final String KIND = PREFIX + "Kind";
+    public static final String KIND_MESSAGE_ERROR = "message-error";
+    public static final String KIND_RETRIES_EXHAUSTED = "retries-exhausted";
     /** Service Bus session of the message at its source, so a resent message returns to its session. */
     public static final String SESSION_ID = PREFIX + "SessionId";
 
@@ -46,6 +53,7 @@ public final class DeadLetterDetails {
     private final String source;
     private final Counter counter;
     private final Clock clock;
+    private final MessageErrors messageErrors;
 
     public DeadLetterDetails(BridgeRouteDefinition route, MeterRegistry meterRegistry, Clock clock) {
         this.routeId = route.id();
@@ -56,6 +64,7 @@ public final class DeadLetterDetails {
                 .tag("route", routeId)
                 .register(meterRegistry);
         this.clock = clock;
+        this.messageErrors = MessageErrors.of(route.redelivery().deadLetterImmediatelyOn());
     }
 
     /** Sets the failure-detail headers on the message that is about to be parked. */
@@ -74,6 +83,7 @@ public final class DeadLetterDetails {
         message.setHeader(ROUTE, routeId);
         message.setHeader(SOURCE, source);
         message.setHeader(REASON, reason(failure));
+        message.setHeader(KIND, messageErrors.isMessageError(failure) ? KIND_MESSAGE_ERROR : KIND_RETRIES_EXHAUSTED);
         message.setHeader(FAILED_AT, Instant.now(clock).toString());
         message.setHeader(ATTEMPTS, String.valueOf(exchange.getProperty(ATTEMPTS_PROPERTY, 1, Integer.class)));
     }

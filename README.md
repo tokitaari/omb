@@ -93,7 +93,7 @@ java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file
 | `target.message-format` | IBM MQ only: `mqstr` (default, plain string without RFH2 header, readable by any MQ application) or `jms` (JMS message with RFH2 header) |
 | `filter` | Optional [Camel Simple](https://camel.apache.org/components/latest/languages/simple-language.html) predicate; non-matching messages are consumed and dropped |
 | `transform` | Optional Camel Simple expression for the new body |
-| `redelivery` | `max-redeliveries` (default `-1` = forever), `initial-delay` (1s), `max-delay` (1m), exponential back-off |
+| `redelivery` | `max-redeliveries` (default `-1` = forever), `initial-delay` (1s), `max-delay` (1m), exponential back-off; `dead-letter-immediately-on`: own error classes that are parked at once (see *Message errors*) |
 | `dead-letter` | Endpoint for messages that still fail after the last retry; required when `max-redeliveries` is finite |
 
 Write Camel expressions as `$simple{...}` (for example `$simple{body}`, `$simple{date:now:yyyyMMdd}`).
@@ -117,6 +117,7 @@ properties, Service Bus application properties):
 | `ombDeadLetterReason` | Exception class and message of the last failure (at most 1000 characters) |
 | `ombDeadLetterFailedAt` | Time of parking, ISO-8601 UTC |
 | `ombDeadLetterAttempts` | Number of delivery attempts made |
+| `ombDeadLetterKind` | `message-error` (parked after the first attempt, see *Message errors*) or `retries-exhausted` |
 
 IBM MQ dead letters are always written in JMS format (with RFH2 header), whatever `message-format`
 says, because IBM MQ drops message properties from plain MQSTR messages. An SMB dead-letter
@@ -153,6 +154,36 @@ timestamp, SMB file time); dead letters without either are kept. Each run checks
 letters per route; more follow in the next run. Deletions are written to the audit log (user
 `system`, action `dead-letter.expire`) and counted in `omb_dead_letters_expired_total{route="..."}`;
 the web UI shows when each dead letter expires.
+
+#### Message errors
+
+Some failures are caused by the message itself and would fail the same way on every retry. A route
+with a dead-letter endpoint parks such a message after the first attempt, unchanged as it
+arrived, and goes on with the next message, even when it retries other failures forever:
+
+- the route's `filter` or `transform` fails for this message (for example a missing field);
+- the body cannot be converted for the target (type conversion or character set);
+- the target file name is one SMB refuses (empty, or `: * ? " < > | \` and control characters);
+- the message is too large for the target: IBM MQ reasons 2030 and 2031 (`MAXMSGL` of the queue
+  or queue manager), RabbitMQ `larger than configured max size`, Service Bus *message size exceeded*.
+
+Failures of the surroundings, such as a broker that is down, a timeout, missing access or a
+missing queue, are retried as configured: they hit every message and are fixed outside the bridge.
+A route can add its own error classes (full names; subclasses and wrapped causes count too), for
+example to park messages to a missing RabbitMQ queue at once:
+
+```yaml
+redelivery:
+  max-redeliveries: 5
+  dead-letter-immediately-on:
+    - io.github.tokitaari.omb.bridge.ReliableRabbitSender$RabbitDeliveryException
+```
+
+An unknown class name is refused when the configuration is loaded. Such dead letters carry
+`ombDeadLetterKind: message-error` and `ombDeadLetterAttempts: 1`, and the web UI marks them
+*Message error, not retried*. A route without a dead-letter endpoint has nowhere to park the
+message, so it keeps retrying it; the log then says once per message that the message itself
+causes the failure and that a dead-letter endpoint would park it.
 
 #### Sharing a dead-letter queue
 

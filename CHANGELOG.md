@@ -12,6 +12,13 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Message errors are parked at once (#25): a message whose filter or transform fails, whose body
+  cannot be converted, whose SMB file name is refused, or which is too large for the target (IBM
+  MQ reasons 2030 and 2031, RabbitMQ `larger than configured max size`, Service Bus message size
+  exceeded) goes to the dead-letter endpoint after the first attempt, and the route goes on with the
+  next message. Routes can add their own error classes with `redelivery.dead-letter-immediately-on`,
+  also in the editor's route form. Dead letters carry the new header `ombDeadLetterKind`
+  (`message-error` or `retries-exhausted`), and the web UI marks message errors.
 - Routes can share a dead-letter queue per system (#24): when several routes name the same IBM MQ,
   RabbitMQ or Service Bus queue on the same connection, each route lists, resends, deletes and
   expires only the dead letters whose `ombDeadLetterRoute` names it. The dead-letter page names
@@ -187,6 +194,10 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
+- Routes with a dead-letter endpoint no longer retry message errors (#25): such a message used to
+  block its route for all retries, or for good with `max-redeliveries: -1`. Routes without a
+  dead-letter endpoint still retry them and log once per message that a dead-letter endpoint would
+  park it.
 - The DPCU loopback setup has one shared dead-letter queue, `rabbit_dlq_DPCU2`, for both routes
   of the RabbitMQ pair (#24), so shared and separate dead-letter queues are both tested; the other
   pairs keep one dead-letter queue per route.

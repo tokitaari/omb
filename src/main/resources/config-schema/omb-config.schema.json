@@ -385,6 +385,14 @@
           "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
           "description": "Duration such as 500ms, 30s, 5m",
           "default": "1m"
+        },
+        "dead-letter-immediately-on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*$"
+          },
+          "description": "Error classes (full names, subclasses included) whose messages are parked at once, without retries, in addition to the built-in message errors"
         }
       }
     },

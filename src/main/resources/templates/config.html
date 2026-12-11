@@ -208,6 +208,9 @@
         <label>Retries (-1 = forever) <input name="route.redelivery.max-redeliveries" th:value="${fields['redelivery.max-redeliveries']}" placeholder="-1"></label>
         <label>First retry after <input name="route.redelivery.initial-delay" th:value="${fields['redelivery.initial-delay']}" placeholder="1s"></label>
         <label>Longest retry interval <input name="route.redelivery.max-delay" th:value="${fields['redelivery.max-delay']}" placeholder="1m"></label>
+        <label class="wide">Also park at once, without retries (error classes, comma-separated)
+          <input name="route.redelivery.dead-letter-immediately-on" th:value="${fields['redelivery.dead-letter-immediately-on']}"
+                 placeholder="java.lang.NumberFormatException"></label>
       </div>
       <div class="actions">
         <button type="button" class="button" th:attr="hx-post=@{/config/draft/route}">Save to draft</button>
