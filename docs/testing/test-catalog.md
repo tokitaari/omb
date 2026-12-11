@@ -894,7 +894,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
 | 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
 | 2026-12-11 | dark-mode logos branch | `mvn verify` | 312 run (186 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-120 did not compile before the implementation; live check with `config/branding-example.yml`: the browser loads `logo.svg`/`group.svg` in light and `logo-dark.svg`/`group-dark.svg` in dark system mode |
-| 2026-12-11 | security hardening branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 428 run (294 unit + 134 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. T-124, T-125, T-126 (red cases), T-139 and the warning case of T-135 failed or did not compile before their implementation |
+| 2026-12-11 | security hardening branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 428 run (294 unit + 134 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. T-124 to T-126, T-143 and the warning case of T-139 failed or did not compile before their implementation; T-132 to T-134 were written together with it |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
