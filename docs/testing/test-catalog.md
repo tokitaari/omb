@@ -581,6 +581,22 @@ No mocks are used: every test talks to a real broker or share.
 ### T-138 Helm chart: default connections can be switched off
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_default_rabbitmq_and_ibmmq_connections_can_be_switched_off`.
 - Expected: by default `OMB_RABBITMQ_ENABLED` and `OMB_IBMMQ_ENABLED` are `true` and the host, queue manager and password variables are set. With `rabbitmq.enabled=false` and `ibmmq.enabled=false` both are `false`, and none of `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `OMB_RABBITMQ_TLS_*`, `IBMMQ_QMGR`, `IBMMQ_CHANNEL`, `IBMMQ_CONN_NAME`, `IBMMQ_USER`, `IBMMQ_PASSWORD`, `OMB_IBMMQ_TLS_*` is set; `OMB_DB_PASSWORD` stays.
+### T-129 Bearer tokens become users with roles and a readable name
+- Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
+- Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
+- Did not compile before the implementation.
+
+### T-130 The API with bearer tokens from Keycloak
+- Class: `ui.ApiTokenIT` (5 tests); Keycloak 26.4 with the realm `omb-api` (`src/test/resources/keycloak/omb-api-realm.json`): clients `omb-deploy` (admin) and `omb-monitor` (viewer) with audience `omb-api`, `other-app` (admin, audience `other-api`); bridge with `audiences=omb-api`, `omb.api.basic-auth=false` and a local admin `ada`.
+- Expected: an admin token reads `/api/config` (200) and validates a configuration with `POST` without CSRF token (200, `valid`); stopping and starting a route with the token writes `route.stop` for `service-account-omb-deploy` to the audit log and no `login` entries; a viewer token gets 403 on `/api/config` and 200 on the overview; the `other-app` token (admin role, wrong audience), an invalid token and no token get 401, and refused tokens are audited as user `bearer token` without any token text; `ada` with HTTP Basic gets 401.
+
+### T-131 An issuer without audience is refused
+- Class: `ui.ApiTokensTest#anIssuerWithoutAudienceIsRefused`.
+- Expected: no issuer and an issuer with an audience pass; an issuer without audience stops the start with a message naming `spring.security.oauth2.resourceserver.jwt.audiences`.
+
+### T-132 Helm chart: bearer tokens and the Basic switch
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_api_bearer_tokens_and_basic_auth_switch`.
+- Expected: by default `OMB_API_BASIC_AUTH=true` and no issuer; `api.basicAuth=false`, `api.jwt.issuerUri` and two audiences become `OMB_API_BASIC_AUTH=false`, `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI` and indexed `..._AUDIENCES_0_`, `..._AUDIENCES_1_`; an issuer without audiences is refused with "api.jwt.audiences is required with api.jwt.issuerUri".
 - Failed before the chart change.
 
 ## Manual live checks (step 1)
@@ -859,6 +875,10 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | optional-brokers branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 313 run (186 unit + 127 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-135 did not compile before the implementation; T-136 failed with the old `application.yml`; T-138 failed before the chart change |
 | 2026-12-11 | optional-brokers branch after merging main (PR 27, 29); its tests renumbered T-135 to T-138 | `mvn verify -Dit.test=SmbOnlyIT,BrandingIT` and the chart tests | 188 unit + 4 integration run, 0 failures; chart: 23 run, 0 failures |
 | 2026-12-11 | optional-brokers branch after merging main (PR 30) | `mvn verify -Dit.test=SmbOnlyIT` and the chart tests | 191 unit + 2 integration run, 0 failures; chart passed |
+| 2026-12-11 | api-tokens branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 317 run (187 unit + 130 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-129 and T-131 did not compile before the implementation; T-132 failed before the chart change; T-130 found the duplicate audit entry for refused tokens before it was fixed |
+| 2026-12-11 | api-tokens branch after merging main (PR 27, 29) | `mvn verify -Dit.test=ApiTokenIT,BrandingIT` and the chart tests | 189 unit + 7 integration run, 0 failures; chart: 23 run, 0 failures |
+| 2026-12-11 | api-tokens branch after merging main (PR 30) | `mvn verify -Dit.test=ApiTokenIT,OidcLoginIT` and the chart tests | 192 unit + 10 integration run, 0 failures; chart passed |
+| 2026-12-11 | api-tokens branch after merging main (PR 28) | `mvn verify -Dit.test=ApiTokenIT,SmbOnlyIT` and the chart tests | 193 unit + 7 integration run, 0 failures; chart: 25 run, 0 failures |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -977,3 +997,19 @@ with `config/example-smb-only.yml` and `config/dev-local.yml`. Screenshots in th
 | Editor as `ada` | Both `default` connections listed as switched off | Passed (03) |
 | `POST /api/config/validate` and `/api/config/test` with a route on the default RabbitMQ connection | Refused: `omb.routes[0].source: uses the default RabbitMQ connection, which is switched off (omb.rabbitmq.enabled=false); name a connection under omb.rabbitmq.connections` | Passed |
 | Start with `config/example-routes.yml` and `--omb.rabbitmq.enabled=false` | Start stops: `Cannot start with the configuration files: omb.routes[0].target: uses the default RabbitMQ connection, which is switched off (omb.rabbitmq.enabled=false)...` | Passed |
+## Manual live checks (API bearer tokens)
+
+Run with `docker compose up -d --wait postgres rabbitmq samba`, a Keycloak 26.4 on port 8181 with the test realm
+`src/test/resources/keycloak/omb-api-realm.json`, and the bridge with `config/example-routes.yml`,
+`config/dev-local.yml`, `issuer-uri=http://localhost:8181/realms/omb-api`, `audiences=omb-api` and
+`omb.api.basic-auth=false`. Tokens with `curl` (client credentials). Transcript in the project files under
+`omb/api-tokens/live-check.txt`, screenshot `omb/api-tokens/01-audit-log-token-client.png`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| `omb-deploy` token: `GET /api/config` | 200 with the configuration | Passed |
+| `omb-deploy` token: stop and start route `mq-to-rabbit` | 302; audit log shows `service-account-omb-deploy` with `route.stop` and `route.start`, no login entries | Passed (01) |
+| `omb-monitor` token (viewer): `GET /api/config` | 403 | Passed |
+| `other-app` token (admin role, audience `other-api`) | 401; one audit entry `bearer token`, "The aud claim is not valid", no token text | Passed (01) |
+| `curl -u ada:ada-pass` with Basic switched off | 401 | Passed |
+| Found during the check | A refused token also wrote a second entry "No AuthenticationProvider found for BearerTokenAuthenticationToken" from the login form's provider manager | Fixed (T-130 extended: such entries are skipped) |

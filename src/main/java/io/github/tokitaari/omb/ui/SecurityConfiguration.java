@@ -25,6 +25,10 @@ import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.env.Environment;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
@@ -43,7 +47,8 @@ public class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectProvider<ClientRegistrationRepository> oidc,
-            OidcRoleMapper roleMapper, UiProperties properties) throws Exception {
+            ObjectProvider<JwtDecoder> jwtDecoder, OidcRoleMapper roleMapper, UiProperties properties,
+            Environment environment) throws Exception {
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
                                 "/actuator/prometheus").permitAll()
@@ -58,9 +63,6 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/routes/**").hasRole(Role.OPERATOR.name())
                         .anyRequest().hasRole(Role.VIEWER.name()))
                 .formLogin(form -> form.loginPage("/login").permitAll())
-                // Scripts (CI, GitOps tooling) call the API with HTTP Basic and local users.
-                // No Basic challenge, so browsers never prompt for and remember Basic credentials.
-                .httpBasic(basic -> basic.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 // A browser never sends an Authorization header on its own here (the API answers 401
                 // without a Basic challenge), so requests that carry one are not cross-site forgeries.
                 .csrf(csrf -> csrf.ignoringRequestMatchers(
@@ -74,6 +76,20 @@ public class SecurityConfiguration {
                                 new RequestHeaderRequestMatcher("HX-Request"))
                         .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint("/login"),
                                 request -> true));
+        if (environment.getProperty("omb.api.basic-auth", Boolean.class, true)) {
+            // Scripts (CI, GitOps tooling) may call the API with HTTP Basic and local users.
+            // No Basic challenge, so browsers never prompt for and remember Basic credentials.
+            http.httpBasic(basic -> basic.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+        }
+        if (jwtDecoder.getIfAvailable() != null) {
+            ApiTokens.checkAudiences(environment.getProperty("spring.security.oauth2.resourceserver.jwt.issuer-uri"),
+                    Binder.get(environment).bind("spring.security.oauth2.resourceserver.jwt.audiences",
+                            Bindable.listOf(String.class)).orElse(List.of()));
+            // Scripts call the API with bearer tokens of the identity provider (client credentials).
+            http.oauth2ResourceServer(server -> server
+                    .jwt(jwt -> jwt.jwtAuthenticationConverter(new ApiTokens(roleMapper)))
+                    .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+        }
         boolean oidcEnabled = oidc.getIfAvailable() != null;
         if (oidcEnabled) {
             http.oauth2Login(login -> login.loginPage("/login")
