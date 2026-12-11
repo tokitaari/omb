@@ -236,7 +236,7 @@ class ChartTest(unittest.TestCase):
         self.assertTrue(mounts["branding"]["readOnly"])
 
     def test_web_ui_and_management_use_separate_ports(self):
-        """T-139: the ingress gets port http only; probes and metrics stay on port management."""
+        """T-143: the ingress gets port http only; probes and metrics stay on port management."""
         docs = render()
         c = container(docs)
         ports = {p["name"]: p["containerPort"] for p in c["ports"]}
@@ -250,7 +250,7 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("management", monitor["spec"]["endpoints"][0]["port"])
 
     def test_login_and_session_settings(self):
-        """T-139: session timeout, login throttling and hidden dead-letter content are chart values."""
+        """T-143: session timeout, login throttling and hidden dead-letter content are chart values."""
         env = {e["name"]: e.get("value") for e in container(render())["env"]}
         self.assertEqual("30m", env["OMB_SESSION_TIMEOUT"])
         self.assertEqual("false", env["OMB_UI_HIDEDEADLETTERCONTENT"])

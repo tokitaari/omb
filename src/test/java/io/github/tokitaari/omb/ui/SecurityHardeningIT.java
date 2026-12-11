@@ -26,7 +26,7 @@ import org.springframework.test.context.DynamicPropertySource;
 /**
  * The web UI over real HTTP: failed logins are throttled, pages carry security headers and no
  * inline code, and behind a TLS proxy the session cookie is Secure.
- * See docs/testing/test-catalog.md (T-128 to T-130).
+ * See docs/testing/test-catalog.md (T-132 to T-134).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         "omb.ui.login.max-failures=3",
@@ -85,7 +85,7 @@ class SecurityHardeningIT {
         return URI.create("http://localhost:" + port + path);
     }
 
-    // T-128
+    // T-132
     @Test
     void repeatedFailedLoginsLockTheUserNameForThatClient() throws Exception {
         for (int i = 0; i < 3; i++) {
@@ -117,7 +117,7 @@ class SecurityHardeningIT {
         assertThat(entries).anySatisfy(e -> assertThat(e.detail()).contains("(from 203.0.113.5)"));
     }
 
-    // T-128
+    // T-132
     @Test
     void aClientTryingManyUserNamesIsLocked() throws Exception {
         for (int i = 0; i < 6; i++) {
@@ -127,7 +127,7 @@ class SecurityHardeningIT {
         assertThat(basic("sadmin", "sadmin-pass", "203.0.113.78").statusCode()).isEqualTo(200);
     }
 
-    // T-129
+    // T-133
     @Test
     void pagesCarrySecurityHeadersAndNoInlineCode() throws Exception {
         HttpResponse<String> login = send(HttpRequest.newBuilder(uri("/login")).GET());
@@ -151,7 +151,7 @@ class SecurityHardeningIT {
         }
     }
 
-    // T-130
+    // T-134
     @Test
     void behindATlsProxyTheSessionCookieIsSecure() throws Exception {
         HttpResponse<String> plain = send(HttpRequest.newBuilder(uri("/login")).GET());

@@ -14,7 +14,7 @@ import org.springframework.core.io.FileSystemResource;
 /**
  * The built-in configuration has no fallback passwords: a missing Secret key stops the start
  * instead of using a known password. The local development passwords live in config/dev-local.yml.
- * See docs/testing/test-catalog.md (T-134).
+ * See docs/testing/test-catalog.md (T-138).
  */
 class NoDefaultPasswordsTest {
 

@@ -21,7 +21,7 @@ import org.springframework.web.client.RestClient;
  * {@code status}, {@code components.rabbit.status} and {@code components.jms.status} are {@code UP},
  * and the JMS provider is IBM MQ. Without login only the overall status is shown, so the
  * management port does not tell strangers which brokers the bridge uses.
- * See docs/testing/test-catalog.md (T-04, T-125).
+ * See docs/testing/test-catalog.md (T-04, T-129).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 class HealthEndpointIT {

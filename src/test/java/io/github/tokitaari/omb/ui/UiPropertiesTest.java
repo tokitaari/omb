@@ -10,7 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Local users need a slow password hash; plain text and fast hashes are refused at start.
- * See docs/testing/test-catalog.md (T-127).
+ * See docs/testing/test-catalog.md (T-131).
  */
 class UiPropertiesTest {
 

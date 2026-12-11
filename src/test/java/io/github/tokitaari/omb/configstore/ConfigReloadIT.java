@@ -150,7 +150,7 @@ class ConfigReloadIT {
         assertThat(JsonPath.<java.util.List<String>>read(plain, "$.errors")).anySatisfy(e ->
                 assertThat(e).contains("omb.smb.nas.password"));
 
-        // T-123: an expression that reads a secret of the pod is refused.
+        // T-127: an expression that reads a secret of the pod is refused.
         String secret = mvc.perform(put("/api/config").with(admin()).with(csrf()).contentType("application/yaml")
                         .content(EDITED.replace("target: {type: rabbitmq, queue: omb.cr.added.out}",
                                 "target: {type: rabbitmq, queue: omb.cr.added.out}\n      transform: \"${env:OMB_DB_PASSWORD}\"")))
