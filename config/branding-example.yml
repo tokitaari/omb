@@ -1,0 +1,37 @@
+# Example customer branding for the web UI ("ACME", a made-up company). Files come from
+# dev/branding-example. Run the bridge from the repository root with, for example:
+#   java -jar target/omb-*.jar \
+#     --spring.config.additional-location=file:config/example-routes.yml,file:config/dev-local.yml,file:config/branding-example.yml
+omb:
+  branding:
+    title: ACME Message Hub
+    assets-dir: dev/branding-example
+    logo: logo.svg
+    show-title-with-logo: false
+    favicon: favicon.svg
+    custom-css: custom.css
+    colors:
+      primary: "#c8102e"
+      nav-background: "#1a1a1a"
+      background: "#f7f7f7"
+    colors-dark:
+      primary: "#ff6b81"
+    mode: auto
+    footer:
+      text: ACME Corp · IT Operations
+      links:
+        - label: Support
+          url: https://support.acme.example
+        - label: Runbook
+          url: https://wiki.acme.example/omb
+      powered-by: true
+      logo: group.svg
+      logo-alt: Member of the Example Group
+      logo-url: https://group.example
+    login:
+      welcome-text: |-
+        Only for ACME operators.
+        Access: IT service desk, extension 1234.
+    environment:
+      label: PROD
+      color: "#b3261e"

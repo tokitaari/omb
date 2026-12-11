@@ -37,7 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * Web UI: login, role checks, route overview, stopping and starting routes, handling dead letters
- * and the audit log. See docs/testing/test-catalog.md (T-39 to T-45).
+ * and the audit log. See docs/testing/test-catalog.md (T-39 to T-45, T-117).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=ui-rabbit",
@@ -109,6 +109,23 @@ class WebUiIT {
         mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk());
         mvc.perform(get("/login")).andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("name=\"username\"")));
+    }
+
+    // T-117 Without branding settings the UI keeps its name and gains a default favicon and a version footer
+    @Test
+    void withoutBrandingTheUiKeepsItsNameAndShowsTheVersionInTheFooter() throws Exception {
+        String login = mvc.perform(get("/login")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(login).contains("<title>Log in · Open Message Bridge</title>", "<html lang=\"en\">",
+                        "<h1>Open Message Bridge</h1>", "<link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">")
+                .doesNotContain("class=\"logo\"", "class=\"env\"", "data-theme");
+        String overview = mvc.perform(get("/").with(user("vera").roles("VIEWER"))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(overview).contains("<a class=\"brand\" href=\"/\">Open Message Bridge</a>",
+                        "<footer class=\"footer\">", "Version 0.1.0-SNAPSHOT")
+                .doesNotContain("Powered by");
+        mvc.perform(get("/favicon.svg")).andExpect(status().isOk());
+        mvc.perform(get("/branding/theme.css")).andExpect(status().isOk());
     }
 
     @Test

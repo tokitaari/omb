@@ -505,6 +505,68 @@ Users without one of these roles can log in at the provider but are refused by t
 Make sure the provider puts the roles into the ID token or the user info (Keycloak: a "User Realm
 Role" mapper with "Add to ID token").
 
+### Branding the web UI
+
+The web UI can carry a customer's name, logo, colors and font. All settings under `omb.branding`
+are optional; without them the UI keeps its default look. The bridge reads them once at start-up,
+so changes take effect after a restart. Example (`config/branding-example.yml` with the files in
+`dev/branding-example`):
+
+```yaml
+omb:
+  branding:
+    title: ACME Message Hub          # navigation bar, tab titles, login page (max. 80 characters)
+    assets-dir: /branding            # folder with the files below
+    logo: logo.svg                   # .svg, .png, .jpg, .webp, max. 512 KB; shown on the navigation bar color
+    show-title-with-logo: false      # when the logo already holds the name
+    favicon: favicon.svg             # .svg, .png, .ico, max. 512 KB
+    custom-css: custom.css           # extra style sheet, loaded last, max. 256 KB
+    colors:                          # #rrggbb
+      primary: "#c8102e"             # buttons and links; button text becomes black or white
+      nav-background: "#1a1a1a"
+      nav-text: "#ffffff"            # optional, default black or white, whichever reads better
+      background: "#f7f7f7"
+    colors-dark:                     # optional, for dark mode
+      primary: "#ff6b81"
+    mode: auto                       # auto (follows the system setting), light or dark
+    font:
+      family: Inter                  # the system font is the fallback
+      regular: inter-regular.woff2   # optional .woff2 or .woff files, max. 1 MB each
+      bold: inter-bold.woff2
+    footer:
+      text: ACME Corp · IT Operations
+      links:                         # up to 3; https, http or mailto
+        - label: Support
+          url: https://support.acme.example
+      show-version: true             # default true
+      powered-by: true               # "Powered by Open Message Bridge", default false
+      logo: group.svg                # optional small logo after the text, e.g. of a parent group
+      logo-alt: Member of the Example Group   # required with logo: screen readers and tooltip
+      logo-url: https://group.example         # optional link of the logo
+    login:
+      welcome-text: Only for ACME operators.
+    environment:
+      label: PROD                    # badge in the navigation bar, login page and tab titles
+      color: "#b3261e"               # default gray
+```
+
+- Files are served by the bridge under `/branding/assets/...`, open without login because the
+  login page shows them. Only the configured files are served, never other files in the folder.
+  The bridge loads nothing from external sites, so the UI also works in clusters without internet
+  access; this is also why fonts must be files and cannot be a Google Fonts or CDN link.
+- The footer logo is shown 22 pixels high on the page background in light and dark mode, so pick
+  a logo that reads on both, such as a mid-gray one.
+- SVG files are served with a Content-Security-Policy that keeps scripts in them from running.
+- The bridge does not start when a color, text, link or file is invalid; the message names the
+  setting. Colors with too little contrast for text (below WCAG AA, 4.5:1) start but are logged as
+  warnings beginning with `Branding:`.
+- In dark mode the primary and navigation colors stay as set under `colors` unless `colors-dark`
+  sets its own; the page background uses the built-in dark palette unless `colors-dark.background`
+  is set.
+- The custom style sheet can change anything else; the theme uses CSS variables such as
+  `--primary`, `--nav-bg`, `--nav-fg`, `--bg`, `--surface` and `--font` (see
+  `src/main/resources/static/css/omb.css`). It is not checked, so test it with every update.
+
 ## Kubernetes
 
 Build the image and install the Helm chart:
@@ -548,6 +610,12 @@ helm install omb deploy/helm/omb \
   `ui.oidc.enabled=true` with `ui.oidc.issuerUri`, `ui.oidc.clientId` and the client secret under
   key `OIDC_CLIENT_SECRET` in the Secret enables OIDC (redirect URI
   `https://<bridge host>/login/oauth2/code/sso`). Expose the UI through your ingress with TLS.
+- Web UI branding: `branding.settings` holds the `omb.branding` settings (see "Branding the web
+  UI"); `branding.existingConfigMap` names a ConfigMap with the logo, favicon, fonts and custom CSS,
+  mounted read-only at `/branding`, for example
+  `kubectl create configmap omb-branding --from-file=logo.svg --from-file=favicon.svg` (at most 1 MiB
+  in all). Changes to settings restart the pod; after changing the ConfigMap, run
+  `kubectl rollout restart deployment/<release>`.
 
 Chart tests: `python3 -m unittest discover -s deploy/helm/omb/tests`.
 End-to-end test in a local [kind](https://kind.sigs.k8s.io/) cluster: `e2e/kind-e2e.sh`.

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" th:attr="data-theme=${branding.dataTheme}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head('Configuration version')}"></head>
 <body>
 <header th:replace="~{layout :: nav}"></header>
@@ -26,5 +26,6 @@
   <h3>Content</h3>
   <pre th:text="${version.content}">content</pre>
 </main>
+<footer th:replace="~{layout :: footer}"></footer>
 </body>
 </html>
