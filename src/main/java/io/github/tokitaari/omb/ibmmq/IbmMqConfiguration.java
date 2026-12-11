@@ -10,17 +10,20 @@ import com.ibm.mq.jakarta.jms.MQConnectionFactory;
 import jakarta.jms.JMSException;
 import org.apache.camel.component.jms.JmsComponent;
 import org.springframework.jms.connection.CachingConnectionFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Registers the Camel component {@code ibmmq} backed by the IBM MQ JMS client.
+ * Registers the Camel component {@code ibmmq} backed by the IBM MQ JMS client: the default IBM MQ
+ * connection, unless {@code omb.ibmmq.enabled} is {@code false}.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(IbmMqProperties.class)
 @ConditionalOnProperty(prefix = "omb.ibmmq", name = "queue-manager")
+@ConditionalOnBooleanProperty(name = "omb.ibmmq.enabled", matchIfMissing = true)
 public class IbmMqConfiguration {
 
     static {

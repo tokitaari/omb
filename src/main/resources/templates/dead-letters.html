@@ -43,6 +43,8 @@
         <form th:if="${resendable}" th:action="@{/routes/{r}/dead-letters/{id}/resend(r=${routeId},id=${d.id})}" method="post">
           <button class="button">Resend</button>
         </form>
+        <a class="button secondary" th:href="@{/routes/{r}/dead-letters/{id}/content(r=${routeId},id=${d.id})}"
+           title="Download the original content as a file">Download</a>
         <form th:action="@{/routes/{r}/dead-letters/{id}/delete(r=${routeId},id=${d.id})}" method="post"
               onsubmit="return confirm('Delete this message for good?')">
           <button class="button danger">Delete</button>
@@ -50,14 +52,21 @@
       </span>
     </header>
     <p class="reason" th:text="${d.headers['ombDeadLetterReason'] ?: 'No failure details on this message.'}">reason</p>
-    <details>
-      <summary th:text="'Content (' + ${d.body.length} + ' bytes)'">Content</summary>
-      <pre th:text="${d.bodyText}">body</pre>
+    <details th:with="printable=${d.printable()}">
+      <summary th:text="${printable} ? 'Content (' + ${d.body.length} + ' bytes)'
+                : 'Binary content (' + ${d.body.length} + ' bytes), shown as hex'">Content</summary>
+      <pre th:if="${printable}" th:text="${d.displayText()}">body</pre>
+      <pre th:unless="${printable}" class="hex" th:text="${d.hexDump()}">hex</pre>
+      <p class="hint" th:if="${d.truncated()}"
+         th:text="${printable} ? 'Only the first 64 KB are shown. Download the message for all of it.'
+                : 'Only the first 4 KB are shown. Download the message for all of it.'">truncated</p>
       <table class="headers">
         <tr th:each="h : ${d.headers}"><td th:text="${h.key}">k</td><td th:text="${h.value}">v</td></tr>
       </table>
     </details>
-    <pre class="preview" th:text="${#strings.abbreviate(d.bodyText, 300)}">preview</pre>
+    <pre class="preview" th:if="${d.printable()}" th:text="${#strings.abbreviate(d.displayText(), 300)}">preview</pre>
+    <p class="preview hint" th:unless="${d.printable()}"
+       th:text="'Binary content, ' + ${d.body.length} + ' bytes: open Content for a hex view, or download it.'">binary</p>
   </article>
 </main>
 <footer th:replace="~{layout :: footer}"></footer>

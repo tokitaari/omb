@@ -1,6 +1,9 @@
 {{- if and .Values.ui.oidc.enabled (or (not .Values.ui.oidc.issuerUri) (not .Values.ui.oidc.clientId)) }}
 {{- fail "ui.oidc.issuerUri and ui.oidc.clientId are required when ui.oidc.enabled is true" }}
 {{- end }}
+{{- if and .Values.api.jwt.issuerUri (not .Values.api.jwt.audiences) }}
+{{- fail "api.jwt.audiences is required with api.jwt.issuerUri: name the audience of tokens meant for the bridge, so tokens for other applications are refused" }}
+{{- end }}
 {{- range .Values.tls.secrets }}
 {{- if or (not .secretName) (not .mountPath) }}
 {{- fail "each entry of tls.secrets needs secretName and mountPath" }}
@@ -62,6 +65,9 @@ spec:
               value: optional:file:/config/application.yml{{ if or .Values.branding.settings .Values.branding.existingConfigMap }},optional:file:/config/branding.yml{{ end }}{{ if .Values.ui.usersSecret }},optional:file:/config-users/users.yml{{ end }}
             - name: JAVA_TOOL_OPTIONS
               value: {{ .Values.javaOpts | quote }}
+            - name: OMB_RABBITMQ_ENABLED
+              value: {{ include "omb.rabbitmqEnabled" . | quote }}
+            {{- if eq (include "omb.rabbitmqEnabled" .) "true" }}
             - name: RABBITMQ_HOST
               value: {{ .Values.rabbitmq.host | quote }}
             - name: RABBITMQ_PORT
@@ -72,6 +78,10 @@ spec:
             - name: OMB_RABBITMQ_TLS_{{ $key | upper }}
               value: {{ $value | quote }}
             {{- end }}
+            {{- end }}
+            - name: OMB_IBMMQ_ENABLED
+              value: {{ include "omb.ibmmqEnabled" . | quote }}
+            {{- if eq (include "omb.ibmmqEnabled" .) "true" }}
             - name: IBMMQ_QMGR
               value: {{ .Values.ibmmq.queueManager | quote }}
             - name: IBMMQ_CHANNEL
@@ -84,6 +94,17 @@ spec:
             - name: OMB_IBMMQ_TLS_{{ $key | upper }}
               value: {{ $value | quote }}
             {{- end }}
+            {{- end }}
+            - name: OMB_API_BASIC_AUTH
+              value: {{ ne (toString .Values.api.basicAuth) "false" | quote }}
+            {{- with .Values.api.jwt.issuerUri }}
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI
+              value: {{ . | quote }}
+            {{- range $i, $audience := $.Values.api.jwt.audiences }}
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES_{{ $i }}_
+              value: {{ $audience | quote }}
+            {{- end }}
+            {{- end }}
             - name: OMB_CONFIG_SOURCE
               value: {{ include "omb.configSource" . | quote }}
             {{- if eq (include "omb.configSource" .) "database" }}
@@ -94,7 +115,10 @@ spec:
               value: {{ .Values.database.url | quote }}
             - name: OMB_DB_USER
               value: {{ .Values.database.username | quote }}
-            {{- range list "RABBITMQ_PASSWORD" "IBMMQ_PASSWORD" "OMB_DB_PASSWORD" }}
+            {{- $passwords := list "OMB_DB_PASSWORD" }}
+            {{- if eq (include "omb.rabbitmqEnabled" .) "true" }}{{ $passwords = append $passwords "RABBITMQ_PASSWORD" }}{{ end }}
+            {{- if eq (include "omb.ibmmqEnabled" .) "true" }}{{ $passwords = append $passwords "IBMMQ_PASSWORD" }}{{ end }}
+            {{- range $passwords }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef:

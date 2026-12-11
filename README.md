@@ -136,7 +136,9 @@ once for this, and resending or deleting never uses up the queue's max delivery 
 of a route whose source is a Service Bus *topic* cannot be resent (the message would reach every
 subscription), only deleted.
 
-Dead letters can be listed, sent back to the route's source ("resend") or deleted in the web UI.
+Dead letters stay in the dead-letter endpoint (queue or directory) until they are resent, deleted
+or expire; the bridge keeps no copy of its own. They can be listed, downloaded, sent back to the
+route's source ("resend") or deleted in the web UI.
 A resent message is written to the end of the source queue or into the source directory under its
 original file name and is then processed like a new message, so it comes after messages that
 arrived in the meantime. It is removed from the dead-letter endpoint only after the source accepted
@@ -253,6 +255,19 @@ dead-letter endpoint, and resending writes to the source through the source's co
 endpoints on the default connection are shown as before. Readiness checks the named connections
 that routes use (health components `rabbitConnections` and `ibmmqConnections`), so the pod is not
 ready while one of them is down.
+
+#### Without a default RabbitMQ or IBM MQ connection
+
+A bridge that only connects SMB shares or Service Bus, or only uses named connections, needs no
+default broker. Switch the default connections off with `omb.rabbitmq.enabled: false` and
+`omb.ibmmq.enabled: false` (environment variables `OMB_RABBITMQ_ENABLED`, `OMB_IBMMQ_ENABLED`;
+Helm values `rabbitmq.enabled`, `ibmmq.enabled`; all `true` by default). A switched-off default
+connection is never opened, readiness no longer checks it (health components `rabbit` and `jms`
+disappear), and the editor lists it as *switched off*. Endpoints that would use it are refused: at
+start-up for configuration files, and when validating or applying in the editor or the API, for
+example `omb.routes[1].source: uses the default RabbitMQ connection, which is switched off
+(omb.rabbitmq.enabled=false); name a connection under omb.rabbitmq.connections`. The connection
+test reports the same for such an endpoint.
 
 ### TLS for RabbitMQ and IBM MQ
 
@@ -390,7 +405,7 @@ ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-u
 
 `omb.config.source` decides where the routes and the named connections (SMB, Service Bus, RabbitMQ,
 IBM MQ) come from; the default RabbitMQ and IBM MQ connections always come from the deployment
-settings:
+settings and can be switched off there (see *Without a default RabbitMQ or IBM MQ connection*):
 
 - `file` (default): from the configuration files as above, for example the Helm value `config`
   kept in Git. Changes are rolled out like any other configuration change; at runtime the
@@ -415,8 +430,9 @@ the Kubernetes Secret, e.g.
 `password: ${OMB_SMB_NAS_PASSWORD}`; plain passwords, plain connection strings and defaults such as `${OMB_SMB_PASSWORD:omb-secret}` are refused. Camel expressions in
 `filter`, `transform` and `file-name` can be written as `${...}` or `$simple{...}`.
 
-The API is for admins. Browser sessions send the CSRF token; scripts log in with HTTP Basic and a
-local user (`omb.ui.users`):
+The API is for admins. Browser sessions send the CSRF token; scripts authenticate with a bearer
+token from the identity provider (recommended) or with HTTP Basic and a local user
+(`omb.ui.users`); see *API access for scripts* below:
 
 | Request | Purpose |
 |---|---|
@@ -441,6 +457,46 @@ curl -u ada:$PASSWORD -H 'Content-Type: application/yaml' --data-binary @omb.yam
 curl -u ada:$PASSWORD -X PUT -H 'Content-Type: application/yaml' --data-binary @omb.yaml \
      'http://localhost:8080/api/config?comment=new+route+for+invoices'
 ```
+
+#### API access for scripts
+
+**Bearer tokens** (recommended): a script or CI job gets a token from the customer's identity
+provider with the OAuth2 client credentials flow and sends it as `Authorization: Bearer <token>`.
+The bridge stores no API secrets, and access is granted and revoked at the identity provider. Set
+the issuer and the audience of tokens meant for the bridge (Helm values `api.jwt.issuerUri` and
+`api.jwt.audiences`):
+
+```yaml
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: https://keycloak.example.com/realms/acme
+          audiences: [omb-api]        # required: tokens for other applications are refused
+```
+
+The token's roles or groups are mapped like those of a web UI login (`omb.ui.oidc.*`), so the
+client needs the admin role for the configuration API. The audit log names the client (Keycloak:
+`service-account-<client>`; Entra ID: the client id). Successful token requests are not logged as
+logins; refused tokens are, as user `bearer token` and without the token.
+
+- **Keycloak**: a confidential client with "Service accounts roles" on, the realm role `omb-admin`
+  for its service account, a "User Realm Role" mapper into the access token and an "Audience"
+  mapper that adds `omb-api`.
+- **Microsoft Entra ID**: an app registration for the bridge that exposes an application ID URI
+  (e.g. `api://omb`, the audience) and an app role `omb-admin`; a second app registration for the
+  script, granted that app role, gets its token with the scope `api://omb/.default`. Issuer:
+  `https://login.microsoftonline.com/<tenant id>/v2.0`.
+
+```sh
+TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=omb-deploy -d client_secret=$SECRET   https://keycloak.example.com/realms/acme/protocol/openid-connect/token | jq -r .access_token)
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/config > omb.yaml
+```
+
+**HTTP Basic** with a local user stays available for simple setups. Switch it off with
+`omb.api.basic-auth: false` (Helm value `api.basicAuth: false`) once scripts use tokens; the web
+UI login form is not affected.
 
 In the Helm chart, `configSource: database` sets both settings and seeds from the `config` value.
 
@@ -472,7 +528,10 @@ The bridge serves a web UI on its HTTP port (8080):
 - **Stop and start routes** (role `operator`). A stopped route consumes nothing; it stays stopped
   after a restart until it is started again (table `OMB_ROUTE_STATE`).
 - **Dead letters** (role `operator`): up to 100 per route with failure details and content;
-  resend or delete each message.
+  resend, delete or download each message. Text is shown as text (the first 64 KB), binary content
+  such as a PDF from an SMB share as a hex dump (the first 4 KB); *Download* returns the original
+  bytes as a file (under the original SMB file name where known). Every download is written to the
+  audit log (`dead-letter.download`), because message content may be confidential.
 - **Audit log** (role `admin`): logins, failed logins and every change, with user and outcome
   (table `OMB_AUDIT_LOG`).
 
@@ -646,7 +705,9 @@ helm install omb deploy/helm/omb \
   so the chart refuses `replicaCount` other than 1.
 - Probes: liveness `/actuator/health/liveness` (does not depend on brokers), readiness
   `/actuator/health/readiness` (RabbitMQ, IBM MQ, the named connections that routes use and the
-  database must be reachable).
+  database must be reachable). With `rabbitmq.enabled: false` or `ibmmq.enabled: false` the chart
+  sets no connection settings or password for that default connection and readiness does not check
+  it, e.g. for a bridge with only SMB shares.
 - Metrics: `/actuator/prometheus` (per-route counters such as `camel_exchanges_succeeded_total`);
   the Service has Prometheus scrape annotations, `metrics.serviceMonitor.enabled=true` adds a ServiceMonitor.
 - Alerting: `metrics.prometheusRule.enabled=true` adds a PrometheusRule with alert `OmbDeadLetters`

@@ -563,26 +563,69 @@ No mocks are used: every test talks to a real broker or share.
 ### T-128 Login through a Keycloak group
 - Class: `ui.OidcLoginIT#userInAConfiguredGroupCanOperate` and `#userInAGroupOfTheSameNameElsewhereIsRefused`; test realm with a "Group Membership" mapper (claim `groups`, full path), bridge with `roles-claims: [roles, groups]` and `operator-roles: [omb-operator, /IT/omb-operators]`.
 - Expected: `gus`, who has no realm role but is in `/IT/omb-operators`, sees the overview as operator with *Stop*; `pat`, only in `/Partners/omb-operators`, gets 403. `kate` (realm role) still logs in as operator.
+### T-133 Dead-letter content is shown as text or hex
+- Class: `deadletter.DeadLetterContentTest` (2 tests).
+- Expected: UTF-8 text with umlauts, tabs and line breaks and an empty body are printable; a PDF (marked as text by the SMB store), a NUL byte, invalid UTF-8 and an escape character are not. The hex dump has offset, 16 bytes in two groups of 8 and the ASCII column, and the last line is padded. Pages show at most 64 KB of text (never half a multi-byte character) and 4 KB as hex and say so. Download names: the original SMB file name with unsafe characters and leading dots replaced (`..\x"y.pdf` becomes `___x_y.pdf`), an id with an extension as it is, otherwise the id with `.txt` or `.bin`.
+- Did not compile before the implementation.
 
-### T-129 A version that is not released yet passes the checks
+### T-134 Hex view and download on the dead-letter page
+- Class: `deadletter.DeadLetterContentIT` (2 tests); route with an SMB dead-letter directory holding a 14-byte PDF and a JSON file.
+- Expected: the page shows "Binary content (14 bytes), shown as hex" with the hex line and `|%PDF-1.7......|`, the JSON as escaped text, and a download link for each. An operator's download returns exactly the PDF bytes as `application/octet-stream`, `attachment; filename="invoice-7.pdf"`, `nosniff` and `no-store`, and is audited as `dead-letter.download` with user, route and id; a viewer gets 403, an unknown id 404, an encoded `../` id 4xx.
+
+### T-135 Endpoints on a switched-off default connection are refused
+- Class: `config.ConfigRulesTest#endpointsOnASwitchedOffDefaultConnectionAreRefused`.
+- Expected: with both default connections on, a configuration with an SMB-only route, a route on the default RabbitMQ connection and a route from a named RabbitMQ connection to the default IBM MQ connection passes. With `omb.rabbitmq.enabled=false` and `omb.ibmmq.enabled=false`, `check` and `checkDefaultConnections` report exactly `omb.routes[1].source` (default RabbitMQ) and `omb.routes[2].target` (default IBM MQ), each naming the setting and where to define a named connection; SMB endpoints and the named connection pass. With IBM MQ switched on again only the RabbitMQ error remains. Without the settings both default connections are on.
+- Did not compile before the implementation.
+
+### T-136 An SMB-only bridge is ready and moves files without brokers
+- Class: `bridge.SmbOnlyIT#anSmbOnlyBridgeIsReadyAndMovesFilesWithoutBrokers`; PostgreSQL and Samba only, both default connections switched off and pointed at a closed port.
+- Expected: `/actuator/health/readiness` answers 200 `UP` with `db` and without `rabbit` or `jms`; no `ibmMqConnectionFactory` bean; a file in `smbonly-in` arrives unchanged in `smbonly-out`; the editor lists both default connections as `switched off (omb.<system>.enabled=false)`.
+- Failed before the implementation: the start stopped with "Health contributor 'jms' defined in 'management.endpoint.health.group.readiness.include' does not exist" (checked again by restoring the old `application.yml`).
+
+### T-137 A route on a switched-off default connection stops the start
+- Class: `bridge.SmbOnlyIT#aRouteOnASwitchedOffDefaultConnectionStopsTheStart`.
+- Expected: a bridge started from configuration files with a RabbitMQ to IBM MQ route on the default connections and both switched off does not start; the cause names `omb.routes[0].source` (RabbitMQ) and `omb.routes[0].target` (IBM MQ).
+
+### T-138 Helm chart: default connections can be switched off
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_default_rabbitmq_and_ibmmq_connections_can_be_switched_off`.
+- Expected: by default `OMB_RABBITMQ_ENABLED` and `OMB_IBMMQ_ENABLED` are `true` and the host, queue manager and password variables are set. With `rabbitmq.enabled=false` and `ibmmq.enabled=false` both are `false`, and none of `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `OMB_RABBITMQ_TLS_*`, `IBMMQ_QMGR`, `IBMMQ_CHANNEL`, `IBMMQ_CONN_NAME`, `IBMMQ_USER`, `IBMMQ_PASSWORD`, `OMB_IBMMQ_TLS_*` is set; `OMB_DB_PASSWORD` stays.
+### T-129 Bearer tokens become users with roles and a readable name
+- Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
+- Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
+- Did not compile before the implementation.
+
+### T-130 The API with bearer tokens from Keycloak
+- Class: `ui.ApiTokenIT` (5 tests); Keycloak 26.4 with the realm `omb-api` (`src/test/resources/keycloak/omb-api-realm.json`): clients `omb-deploy` (admin) and `omb-monitor` (viewer) with audience `omb-api`, `other-app` (admin, audience `other-api`); bridge with `audiences=omb-api`, `omb.api.basic-auth=false` and a local admin `ada`.
+- Expected: an admin token reads `/api/config` (200) and validates a configuration with `POST` without CSRF token (200, `valid`); stopping and starting a route with the token writes `route.stop` for `service-account-omb-deploy` to the audit log and no `login` entries; a viewer token gets 403 on `/api/config` and 200 on the overview; the `other-app` token (admin role, wrong audience), an invalid token and no token get 401, and refused tokens are audited as user `bearer token` without any token text; `ada` with HTTP Basic gets 401.
+
+### T-131 An issuer without audience is refused
+- Class: `ui.ApiTokensTest#anIssuerWithoutAudienceIsRefused`.
+- Expected: no issuer and an issuer with an audience pass; an issuer without audience stops the start with a message naming `spring.security.oauth2.resourceserver.jwt.audiences`.
+
+### T-132 Helm chart: bearer tokens and the Basic switch
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_api_bearer_tokens_and_basic_auth_switch`.
+- Expected: by default `OMB_API_BASIC_AUTH=true` and no issuer; `api.basicAuth=false`, `api.jwt.issuerUri` and two audiences become `OMB_API_BASIC_AUTH=false`, `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI` and indexed `..._AUDIENCES_0_`, `..._AUDIENCES_1_`; an issuer without audiences is refused with "api.jwt.audiences is required with api.jwt.issuerUri".
+- Failed before the chart change.
+
+### T-139 A version that is not released yet passes the checks
 - Class: `dev.ReleaseScriptTest#anUnreleasedNextVersionPassesTheChecksAndIsNotReleased`; runs `dev/release.sh -C <temp folder>` on a small project (pom.xml, Chart.yaml, CHANGELOG.md, git repository).
 - Steps: pom, chart version and appVersion `0.2.0`, CHANGELOG with an entry under `[Unreleased]` and release `0.1.0`, tag `0.1.0`.
 - Expected: `version` prints `0.2.0`; `check` and `pr-check` pass; `plan` prints `none`.
 
-### T-130 Versions that do not fit together are refused
+### T-140 Versions that do not fit together are refused
 - Class: `dev.ReleaseScriptTest#versionsThatDoNotFitTogetherAreRefused`.
 - Expected: `check` exits with 1 and a message naming the file for: `0.2.0-SNAPSHOT` in the pom ("MAJOR.MINOR.PATCH"), a chart `version` or `appVersion` that differs from the pom, `0.3.0` after release `0.1.0` ("0.1.1, 0.2.0 or 1.0.0"), a CHANGELOG release newer than the pom, entries left under `[Unreleased]` of a cut version, a released version without its link at the end, no `## [Unreleased]` section. `pr-check` fails as well.
 
-### T-131 A cut version is released once; then the version must be raised
+### T-141 A cut version is released once; then the version must be raised
 - Class: `dev.ReleaseScriptTest#aCutVersionIsReleasedOnceAndThenTheVersionMustBeRaised`.
 - Steps: pom `0.2.0`, CHANGELOG with sections `0.2.0` and `0.1.0`, tag `0.1.0`; then tag `0.2.0`.
 - Expected: before the tag `plan` prints `release`, `notes 0.2.0` and `notes 0.1.0` print exactly their section, `notes 9.9.9` fails naming the version; after the tag `plan` prints `none`, `check` passes and `pr-check` fails with "0.2.0 is already released" and the files to change.
 
-### T-132 This repository's versions fit together
+### T-142 This repository's versions fit together
 - Class: `dev.ReleaseScriptTest#thisRepositoryPassesTheChecks`.
 - Expected: the pom version is `MAJOR.MINOR.PATCH`, `check` passes without output, and if the version has a CHANGELOG section, its release notes have subsections and no other version's heading.
 
-### T-133 Helm chart: the default image is the released image of the chart version
+### T-143 Helm chart: the default image is the released image of the chart version
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_image_defaults_to_the_released_image_of_the_chart_version`.
 - Expected: `Chart.yaml` `version` equals `appVersion`; by default the container image is `ghcr.io/tokitaari/omb:<version>`; `image.repository` and `image.tag` still replace it.
 - Failed before the chart change (image `omb:0.1.0`).
@@ -860,9 +903,21 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | dark-mode logos branch, badge color | `mvn verify` | 313 run (187 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-121 did not compile before the implementation; live check: `/branding/theme.css` has `--env-bg:#b3261e` in `:root` and `#ffd166` with black text in the dark blocks |
 | 2026-12-11 | oidc-groups branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 317 run (188 unit + 129 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-124 to T-126 did not compile before the implementation; T-127 failed before the chart change |
 | 2026-12-11 | oidc-groups branch after merging main (PR 27, 29) | `mvn verify -Dit.test=BrandingIT,OidcLoginIT` and the chart tests | 190 unit + 7 integration run, 0 failures; chart: 23 run, 0 failures |
+| 2026-12-11 | optional-brokers branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 313 run (186 unit + 127 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-135 did not compile before the implementation; T-136 failed with the old `application.yml`; T-138 failed before the chart change |
+| 2026-12-11 | optional-brokers branch after merging main (PR 27, 29); its tests renumbered T-135 to T-138 | `mvn verify -Dit.test=SmbOnlyIT,BrandingIT` and the chart tests | 188 unit + 4 integration run, 0 failures; chart: 23 run, 0 failures |
+| 2026-12-11 | optional-brokers branch after merging main (PR 30) | `mvn verify -Dit.test=SmbOnlyIT` and the chart tests | 191 unit + 2 integration run, 0 failures; chart passed |
+| 2026-12-11 | api-tokens branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 317 run (187 unit + 130 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-129 and T-131 did not compile before the implementation; T-132 failed before the chart change; T-130 found the duplicate audit entry for refused tokens before it was fixed |
+| 2026-12-11 | api-tokens branch after merging main (PR 27, 29) | `mvn verify -Dit.test=ApiTokenIT,BrandingIT` and the chart tests | 189 unit + 7 integration run, 0 failures; chart: 23 run, 0 failures |
+| 2026-12-11 | api-tokens branch after merging main (PR 30) | `mvn verify -Dit.test=ApiTokenIT,OidcLoginIT` and the chart tests | 192 unit + 10 integration run, 0 failures; chart passed |
+| 2026-12-11 | api-tokens branch after merging main (PR 28) | `mvn verify -Dit.test=ApiTokenIT,SmbOnlyIT` and the chart tests | 193 unit + 7 integration run, 0 failures; chart: 25 run, 0 failures |
+| 2026-12-11 | dead-letter-content branch (with main up to PR 29) | `mvn verify` | 317 run (189 unit + 128 integration), 0 failures, 0 errors, 0 skipped. T-133 did not compile before the implementation |
+| 2026-12-11 | dead-letter-content branch after merging main (PR 30) | `mvn verify -Dit.test=DeadLetterContentIT` and the chart tests | 192 unit + 2 integration run, 0 failures; chart passed |
+| 2026-12-11 | dead-letter-content branch after merging main (PR 28) | `mvn verify -Dit.test=DeadLetterContentIT,SmbOnlyIT` and the chart tests | 193 unit + 4 integration run, 0 failures; chart: 24 run, 0 failures |
+| 2026-12-11 | dead-letter-content branch after merging main (PR 33) | `mvn verify -Dit.test=DeadLetterContentIT,ApiTokenIT` and the chart tests | 195 unit + 7 integration run, 0 failures; chart: 25 run, 0 failures |
 | 2026-12-11 | releases branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 314 run (189 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-129 to T-132 failed before `dev/release.sh` existed; T-117 failed before the git commit was added; T-133 failed before the chart change |
 | 2026-12-11 | releases branch after merging `main` (PRs 27 and 29) | `mvn verify` and the chart tests | 317 run (191 unit + 126 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. The release tests were renumbered T-129 to T-133, because T-120 and T-121 came with PRs 27 and 29 |
 | 2026-12-11 | releases branch after merging `main` (PR 30) | `mvn verify` (unit and integration tests in two runs, because the local Docker daemon stopped during the first) and the chart tests | 324 run (194 unit + 130 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. Release tests renumbered T-129 to T-133, because T-124 to T-128 came with PR 30 |
+| 2026-12-11 | releases branch after merging `main` (PRs 28, 33, 34) | `ReleaseScriptTest`, `WebUiIT`, `BrandingIT` and the chart tests; the full `mvn verify` runs in the CI workflow of the pull request | Release tests renumbered T-139 to T-143, because T-129 to T-138 came with PRs 28, 33 and 34 |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -968,6 +1023,48 @@ Chromium (Playwright). Screenshots in the project files under `omb/oidc-groups/`
 | `gus` (no realm role, group `/IT/omb-operators`) logs in through Keycloak | Overview as `gus` with the role operator | Passed (01) |
 | `pat` (only in `/Partners/omb-operators`) logs in through Keycloak | Refused with 403 (the existing error page, as for `nora`) | Passed (02) |
 | `kate` (realm role `omb-operator`) logs in | Overview as operator: roles and groups work side by side | Passed (03) |
+## Manual live checks (bridge without RabbitMQ and IBM MQ)
+
+Run with only `docker compose up -d --wait postgres samba` (no RabbitMQ, no IBM MQ) and the bridge
+with `config/example-smb-only.yml` and `config/dev-local.yml`. Screenshots in the project files under
+`omb/optional-brokers/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| Readiness after the start | 200 `UP` with `db`, `rabbitConnections`, `ibmmqConnections`, `readinessState`; no `rabbit`, no `jms`; no RabbitMQ or IBM MQ line in the log | Passed (01) |
+| Upload `order-42.xml` to `outbox` with `smbclient` | Within 6 s the file is in `archive` | Passed (02) |
+| Editor as `ada` | Both `default` connections listed as switched off | Passed (03) |
+| `POST /api/config/validate` and `/api/config/test` with a route on the default RabbitMQ connection | Refused: `omb.routes[0].source: uses the default RabbitMQ connection, which is switched off (omb.rabbitmq.enabled=false); name a connection under omb.rabbitmq.connections` | Passed |
+| Start with `config/example-routes.yml` and `--omb.rabbitmq.enabled=false` | Start stops: `Cannot start with the configuration files: omb.routes[0].target: uses the default RabbitMQ connection, which is switched off (omb.rabbitmq.enabled=false)...` | Passed |
+## Manual live checks (API bearer tokens)
+
+Run with `docker compose up -d --wait postgres rabbitmq samba`, a Keycloak 26.4 on port 8181 with the test realm
+`src/test/resources/keycloak/omb-api-realm.json`, and the bridge with `config/example-routes.yml`,
+`config/dev-local.yml`, `issuer-uri=http://localhost:8181/realms/omb-api`, `audiences=omb-api` and
+`omb.api.basic-auth=false`. Tokens with `curl` (client credentials). Transcript in the project files under
+`omb/api-tokens/live-check.txt`, screenshot `omb/api-tokens/01-audit-log-token-client.png`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| `omb-deploy` token: `GET /api/config` | 200 with the configuration | Passed |
+| `omb-deploy` token: stop and start route `mq-to-rabbit` | 302; audit log shows `service-account-omb-deploy` with `route.stop` and `route.start`, no login entries | Passed (01) |
+| `omb-monitor` token (viewer): `GET /api/config` | 403 | Passed |
+| `other-app` token (admin role, audience `other-api`) | 401; one audit entry `bearer token`, "The aud claim is not valid", no token text | Passed (01) |
+| `curl -u ada:ada-pass` with Basic switched off | 401 | Passed |
+| Found during the check | A refused token also wrote a second entry "No AuthenticationProvider found for BearerTokenAuthenticationToken" from the login form's provider manager | Fixed (T-130 extended: such entries are skipped) |
+## Manual live checks (dead-letter content)
+
+Run with `docker compose up -d --wait postgres rabbitmq samba` and the bridge with `config/dev-local.yml` and a
+route whose dead-letter endpoint is the SMB directory `dlq-live`, holding a 131-byte PDF and a JSON file with
+umlauts (uploaded with `smbclient`). Chromium (Playwright), signed in as `otto` (operator), then `ada`.
+Screenshots in the project files under `omb/dead-letter-content/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| Dead-letter page | The PDF shows "Binary content, 131 bytes", the JSON its text; each has *Resend*, *Download*, *Delete* | Passed (01) |
+| Content opened | PDF as hex dump with ASCII column (`%PDF-1.4`), JSON as readable text with `Müller GmbH` | Passed (02) |
+| *Download* of the PDF | File `invoice-2026-0815.pdf`, byte-for-byte equal to the uploaded file; no console errors | Passed |
+| Audit log as `ada` | `otto`, `dead-letter.download`, route and file name, "131 bytes" | Passed (03) |
 
 ## Manual live checks (releases)
 

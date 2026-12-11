@@ -31,8 +31,16 @@ camel:
     name: omb
 
 management:
+  health:
+    # A switched-off default connection (omb.rabbitmq.enabled, omb.ibmmq.enabled) is not checked.
+    rabbit:
+      enabled: ${omb.rabbitmq.enabled:true}
+    jms:
+      enabled: ${omb.ibmmq.enabled:true}
   endpoint:
     health:
+      # The readiness group below names rabbit and jms, which do not exist while switched off.
+      validate-group-membership: false
       show-details: always
       probes:
         enabled: true

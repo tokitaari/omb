@@ -26,6 +26,22 @@ The first release: everything built so far.
   version is already released.
 - The web UI footer and `/actuator/info` show the git commit next to the version (#31), so builds
   between two releases, which carry the same version, can be told apart.
+- Dead letters can be downloaded from the web UI (#34) as the original bytes, under the
+  original SMB file name where known; every download is written to the audit log
+  (`dead-letter.download`).
+- Scripts can call the API with bearer tokens from the identity provider (#33), for example
+  from the client credentials flow of a Keycloak service account or an Entra ID app registration:
+  `spring.security.oauth2.resourceserver.jwt.issuer-uri` with the required `audiences` (Helm values
+  `api.jwt.issuerUri` and `api.jwt.audiences`). Roles come from the token like those of a web UI
+  login, the audit log names the client, and refused tokens are audited without the token. HTTP
+  Basic with local users can be switched off with `omb.api.basic-auth: false` (Helm value
+  `api.basicAuth`).
+- The default RabbitMQ and IBM MQ connections can be switched off (#28) with
+  `omb.rabbitmq.enabled: false` and `omb.ibmmq.enabled: false` (Helm values `rabbitmq.enabled`
+  and `ibmmq.enabled`, both `true` by default), so a bridge with only SMB shares, Service Bus or
+  named connections needs no such broker and becomes ready without one. A switched-off default
+  connection is never opened and not checked by readiness, the editor lists it as switched off,
+  and routes that would use it are refused at start-up, on validation and in the connection test.
 - Web UI roles can come from several claims and several identity-provider roles or groups each
   (#30): `omb.ui.oidc.roles-claims` (for example `[roles, groups]`) and
   `viewer-roles`, `operator-roles` and `admin-roles` (Helm values `ui.oidc.rolesClaims`,
@@ -241,6 +257,9 @@ The first release: everything built so far.
 - The version no longer ends in `-SNAPSHOT` (#31), and the Helm chart's default image is
   `ghcr.io/tokitaari/omb` instead of `omb`, so the chart installs the released image of its
   version without further settings.
+- The dead-letter page shows binary content, such as a PDF from an SMB share, as a hex dump of the
+  first 4 KB instead of unreadable text (#34), and text only up to 64 KB, so very large messages
+  no longer slow the page down.
 - The Helm values `ui.oidc.viewerRole`, `operatorRole` and `adminRole` are empty by default
   (#30); the bridge still uses `omb-viewer`, `omb-operator` and `omb-admin` unless a role is
   configured, so existing installations behave as before.

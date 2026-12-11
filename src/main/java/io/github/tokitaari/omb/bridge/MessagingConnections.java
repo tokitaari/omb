@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import io.github.tokitaari.omb.config.DefaultConnections;
 import io.github.tokitaari.omb.config.EndpointDefinition;
 import io.github.tokitaari.omb.config.EndpointType;
 import io.github.tokitaari.omb.config.IbmMqConnection;
@@ -66,6 +67,7 @@ public class MessagingConnections implements AutoCloseable {
     private final jakarta.jms.ConnectionFactory defaultIbmMqFactory;
     private final Duration confirmTimeout;
     private final TlsCertificateMetrics tlsMetrics;
+    private final DefaultConnections defaults;
     private final Map<Key, Rabbit> rabbit = new LinkedHashMap<>();
     private final Map<Key, IbmMq> ibmMq = new LinkedHashMap<>();
     private int sequence;
@@ -80,7 +82,16 @@ public class MessagingConnections implements AutoCloseable {
     public MessagingConnections(CamelContext camel, ConnectionFactory defaultRabbitFactory,
             ReliableRabbitSender defaultRabbitSender, jakarta.jms.ConnectionFactory defaultIbmMqFactory,
             Duration confirmTimeout, TlsCertificateMetrics tlsMetrics) {
+        this(camel, defaultRabbitFactory, defaultRabbitSender, defaultIbmMqFactory, confirmTimeout, tlsMetrics,
+                DefaultConnections.ON);
+    }
+
+    /** With {@code defaults}, a switched-off default connection is refused instead of being opened. */
+    public MessagingConnections(CamelContext camel, ConnectionFactory defaultRabbitFactory,
+            ReliableRabbitSender defaultRabbitSender, jakarta.jms.ConnectionFactory defaultIbmMqFactory,
+            Duration confirmTimeout, TlsCertificateMetrics tlsMetrics, DefaultConnections defaults) {
         this.camel = camel;
+        this.defaults = defaults;
         this.defaultRabbitFactory = defaultRabbitFactory;
         this.defaultRabbitSender = defaultRabbitSender;
         this.defaultIbmMqFactory = defaultIbmMqFactory;
@@ -97,6 +108,10 @@ public class MessagingConnections implements AutoCloseable {
     /** The RabbitMQ connection of the name; {@code settings} is null for the default connection. */
     public synchronized Rabbit rabbit(String name, RabbitMqConnection settings) {
         if (NamedConnections.DEFAULT.equals(name)) {
+            if (!defaults.rabbitMq()) {
+                throw new IllegalStateException("the default RabbitMQ connection is switched off ("
+                        + DefaultConnections.RABBITMQ_ENABLED + "=false)");
+            }
             return new Rabbit(DEFAULT_RABBITMQ_COMPONENT, defaultRabbitFactory, defaultRabbitSender);
         }
         Objects.requireNonNull(settings, () -> "rabbitmq connection '" + name + "' is not defined");
@@ -123,6 +138,10 @@ public class MessagingConnections implements AutoCloseable {
     /** The IBM MQ connection of the name; {@code settings} is null for the default connection. */
     public synchronized IbmMq ibmMq(String name, IbmMqConnection settings) {
         if (NamedConnections.DEFAULT.equals(name)) {
+            if (!defaults.ibmMq()) {
+                throw new IllegalStateException("the default IBM MQ connection is switched off ("
+                        + DefaultConnections.IBMMQ_ENABLED + "=false)");
+            }
             return new IbmMq(DEFAULT_IBMMQ_COMPONENT, defaultIbmMqFactory);
         }
         Objects.requireNonNull(settings, () -> "ibmmq connection '" + name + "' is not defined");

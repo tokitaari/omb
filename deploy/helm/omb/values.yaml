@@ -21,6 +21,9 @@ replicaCount: 1
 # endpoints without "connection". Passwords come from the Secret below. Further brokers and queue
 # managers are named connections in "config" (omb.rabbitmq.connections, omb.ibmmq.connections).
 rabbitmq:
+  # false: no default RabbitMQ connection, e.g. for a bridge with only SMB shares or named connections.
+  # Routes that use it are then refused, and readiness no longer checks it.
+  enabled: true
   host: rabbitmq
   port: 5672
   username: omb
@@ -33,6 +36,8 @@ rabbitmq:
   #     verifyHostname: true
   tls: {}
 ibmmq:
+  # false: no default IBM MQ connection (see rabbitmq.enabled).
+  enabled: true
   queueManager: QM1
   channel: DEV.APP.SVRCONN
   connName: ibmmq(1414)
@@ -111,6 +116,18 @@ ui:
     viewerRoles: []
     operatorRoles: []
     adminRoles: []
+
+# The configuration API (/api/config) for scripts, CI and GitOps tooling; it needs the admin role.
+api:
+  # HTTP Basic with local users (ui.usersSecret). Set false once scripts use bearer tokens.
+  basicAuth: true
+  # Bearer tokens (JWT) from the identity provider, e.g. the client credentials flow of a Keycloak
+  # service account or an Entra ID app registration. Roles are read like those of ui.oidc.
+  jwt:
+    # e.g. https://keycloak.example.com/realms/acme or https://login.microsoftonline.com/<tenant>/v2.0
+    issuerUri: ""
+    # Required with issuerUri: the audience of tokens meant for the bridge, e.g. [api://omb].
+    audiences: []
 
 # Customer branding of the web UI (see README, "Branding the web UI"). Without settings the UI keeps
 # its default look. Changes need a restart of the pod.

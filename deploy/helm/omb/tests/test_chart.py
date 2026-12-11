@@ -38,7 +38,7 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_image_defaults_to_the_released_image_of_the_chart_version(self):
-        # T-133: chart version = appVersion = release version; the image comes from the release workflow.
+        # T-143: chart version = appVersion = release version; the image comes from the release workflow.
         with open(os.path.join(CHART, "Chart.yaml")) as f:
             chart = yaml.safe_load(f)
         self.assertEqual(chart["version"], str(chart["appVersion"]))
@@ -134,6 +134,23 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("realm_access.roles", env["OMB_UI_OIDC_ROLES_CLAIM"]["value"])
         self.assertEqual("openid,profile", env["SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_SCOPE"]["value"])
 
+    def test_api_bearer_tokens_and_basic_auth_switch(self):
+        """T-132"""
+        env = {e["name"]: e.get("value") for e in container(render())["env"]}
+        self.assertEqual("true", env["OMB_API_BASIC_AUTH"])
+        self.assertNotIn("SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI", env)
+
+        docs = render("api.basicAuth=false", "api.jwt.issuerUri=https://login.example/tenant/v2.0",
+                      "api.jwt.audiences={api://omb,omb-api}")
+        env = {e["name"]: e.get("value") for e in container(docs)["env"]}
+        self.assertEqual("false", env["OMB_API_BASIC_AUTH"])
+        self.assertEqual("https://login.example/tenant/v2.0", env["SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI"])
+        self.assertEqual("api://omb", env["SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES_0_"])
+        self.assertEqual("omb-api", env["SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES_1_"])
+
+        result = render("api.jwt.issuerUri=https://login.example/tenant/v2.0", expect_failure=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("api.jwt.audiences is required with api.jwt.issuerUri", result.stderr)
     def test_web_ui_oidc_reads_several_claims_and_groups_per_role(self):
         """T-127"""
         base = ["ui.oidc.enabled=true", "ui.oidc.issuerUri=https://idp.example/realms/x", "ui.oidc.clientId=omb"]
@@ -232,6 +249,26 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("/etc/omb/tls/ibmmq/ca.crt", env["OMB_IBMMQ_TLS_CA"])
         self.assertEqual("TLS_AES_256_GCM_SHA384", env["OMB_IBMMQ_TLS_CIPHERSUITE"])
         self.assertEqual("CN=qm1", env["OMB_IBMMQ_TLS_PEERNAME"])
+
+    def test_default_rabbitmq_and_ibmmq_connections_can_be_switched_off(self):
+        """T-138"""
+        env = {e["name"]: e for e in container(render())["env"]}
+        self.assertEqual("true", env["OMB_RABBITMQ_ENABLED"]["value"])
+        self.assertEqual("true", env["OMB_IBMMQ_ENABLED"]["value"])
+        self.assertIn("RABBITMQ_HOST", env)
+        self.assertIn("IBMMQ_QMGR", env)
+        self.assertIn("RABBITMQ_PASSWORD", env)
+
+        env = {e["name"]: e for e in container(render(
+            "rabbitmq.enabled=false", "ibmmq.enabled=false",
+            "rabbitmq.tls.ca=/etc/omb/tls/rabbitmq/ca.crt", "ibmmq.tls.ca=/etc/omb/tls/ibmmq/ca.crt"))["env"]}
+        self.assertEqual("false", env["OMB_RABBITMQ_ENABLED"]["value"])
+        self.assertEqual("false", env["OMB_IBMMQ_ENABLED"]["value"])
+        for name in ["RABBITMQ_HOST", "RABBITMQ_PORT", "RABBITMQ_USER", "RABBITMQ_PASSWORD", "OMB_RABBITMQ_TLS_CA",
+                     "IBMMQ_QMGR", "IBMMQ_CHANNEL", "IBMMQ_CONN_NAME", "IBMMQ_USER", "IBMMQ_PASSWORD",
+                     "OMB_IBMMQ_TLS_CA"]:
+            self.assertNotIn(name, env)
+        self.assertIn("OMB_DB_PASSWORD", env)
 
     def test_certificate_expiry_alert_fires_before_the_configured_days(self):
         rule_doc = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
