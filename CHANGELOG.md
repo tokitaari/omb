@@ -14,6 +14,11 @@ change.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-11
+
+Security hardening of the bridge, its build and its deployment, and an optional built-in PostgreSQL
+database. Read the **Breaking** entries before updating.
+
 ### Added
 - The Helm chart can run its own PostgreSQL database (#35) with `postgresql.enabled: true`, managed by
   the CloudNativePG operator: one instance or a primary with standbys, synchronous replication and
@@ -393,5 +398,6 @@ The first release: everything built so far.
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/tokitaari/omb/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/tokitaari/omb/releases/tag/0.1.0
