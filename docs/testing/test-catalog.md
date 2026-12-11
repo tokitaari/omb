@@ -527,6 +527,11 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `footer.logo` gets a versioned URL and is served; alt text and link are kept; without a logo nothing is shown. Refused with the setting named: a footer logo without `assets-dir`, without `logo-alt`, as a `.css` file, or with an `ftp://` link. In the page the logo follows the footer text as `<a class="footer-logo" href="https://group.example" rel="noopener"><img ... alt="Member of the Example Group" title="Member of the Example Group"></a>`.
 - Did not compile before the implementation.
 
+### T-120 Optional dark-mode logos for the navigation bar and the footer
+- Class: `ui.branding.BrandingTest#darkModeLogosAreUsedInDarkModeAndFallBackToTheLightLogos`, `ui.branding.BrandingDarkLogoIT#inModeAutoTheBrowserPicksTheDarkLogosWhenTheSystemIsDark` and, for mode `dark`, `ui.branding.BrandingIT#loginPageAndPagesAfterLoginShowTheCustomerBranding`.
+- Expected: `logo-dark` and `footer.logo-dark` get versioned URLs and are served (SVG and PNG). Mode `auto`: the light logo is the image and the dark one a `<picture>` source with `media="(prefers-color-scheme: dark)"`, on the login page, in the navigation bar and in the footer (alt text and tooltip kept). Mode `dark`: the dark logo is the image, no `<picture>`; a footer logo without `logo-dark` stays the light one. Mode `light`: the dark logos are never used. Without dark logos the light logos are shown in every mode. Refused with the setting named: a dark logo without its light logo, without `assets-dir`, as a `.css` file, or a missing file.
+- Did not compile before the implementation.
+
 ### T-118 Helm chart: branding settings and files
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_branding_settings_become_omb_branding_and_files_come_from_a_configmap`.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.

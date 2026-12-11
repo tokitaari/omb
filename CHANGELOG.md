@@ -12,6 +12,10 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- The web UI can show its own logos in dark mode (#27): `omb.branding.logo-dark` and
+  `omb.branding.footer.logo-dark` (Helm values `logoDark` and `footer.logoDark`) are optional and
+  work like `colors-dark`, so without them the light logos are shown in dark mode too. In mode
+  `auto` the browser picks the logo that matches the system setting.
 - The web UI can carry a customer's branding (#26), configured under `omb.branding` (Helm value
   `branding.settings`): the product name in the navigation bar, tab titles and login page, a logo and
   favicon, the primary, navigation and background colors, a font with its own WOFF2 files, a footer

@@ -24,11 +24,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param footer           footer line
  * @param login            login page text
  * @param environment      badge in the navigation bar and tab titles, e.g. PROD
+ * @param logoDark         optional file name of the logo for dark mode; requires {@code logo}, which
+ *                         is shown in dark mode too when this is not set
  */
 @ConfigurationProperties(prefix = "omb.branding")
 public record BrandingProperties(String title, Boolean showTitleWithLogo, String assetsDir, String logo,
         String favicon, String customCss, Colors colors, Colors colorsDark, String mode, Font font, Footer footer,
-        Login login, Environment environment) {
+        Login login, Environment environment, String logoDark) {
 
     /**
      * @param primary       buttons and highlights
@@ -56,9 +58,11 @@ public record BrandingProperties(String title, Boolean showTitleWithLogo, String
      * @param logoAlt     text for screen readers and the tooltip, e.g. "Member of the Example Group";
      *                    required with a logo
      * @param logoUrl     optional link of the logo (https, http or mailto)
+     * @param logoDark    optional file name of the footer logo for dark mode; requires {@code logo},
+     *                    which is shown in dark mode too when this is not set
      */
     public record Footer(String text, List<Link> links, Boolean showVersion, Boolean poweredBy, String logo,
-            String logoAlt, String logoUrl) {
+            String logoAlt, String logoUrl, String logoDark) {
     }
 
     public record Link(String label, String url) {
