@@ -17,14 +17,14 @@ change.
 The first release: everything built so far.
 
 ### Added
-- Releases (#PR): the version in `pom.xml` is always the next release and equals the Helm chart's
+- Releases (#31): the version in `pom.xml` is always the next release and equals the Helm chart's
   `version` and `appVersion`. When a merge to `main` brings the CHANGELOG section of that version,
   the release workflow runs all tests and publishes the image `ghcr.io/tokitaari/omb:<version>`
   (linux/amd64 and linux/arm64) and a GitHub release with the tag `<version>`, this section as its
   text, and the jar, the Helm chart and their SHA-256 checksums attached. `dev/release.sh` checks
   that the versions fit together; every pull request runs it and all tests, and fails when its
   version is already released.
-- The web UI footer and `/actuator/info` show the git commit next to the version (#PR), so builds
+- The web UI footer and `/actuator/info` show the git commit next to the version (#31), so builds
   between two releases, which carry the same version, can be told apart.
 - The web UI can carry a customer's branding (#26), configured under `omb.branding` (Helm value
   `branding.settings`): the product name in the navigation bar, tab titles and login page, a logo and
@@ -223,7 +223,7 @@ The first release: everything built so far.
 - `CHANGELOG.md`.
 
 ### Changed
-- The version no longer ends in `-SNAPSHOT` (#PR), and the Helm chart's default image is
+- The version no longer ends in `-SNAPSHOT` (#31), and the Helm chart's default image is
   `ghcr.io/tokitaari/omb` instead of `omb`, so the chart installs the released image of its
   version without further settings.
 - The web UI has a footer with the bridge version and a default favicon, and destructive buttons
