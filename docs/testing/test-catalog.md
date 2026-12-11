@@ -606,6 +606,17 @@ No mocks are used: every test talks to a real broker or share.
 - Screenshots in the project files under `omb/built-in-postgresql/`.
 - Not run live: backups and recovery with the Barman Cloud plugin (its image and an S3 store were not reachable); they are covered by the render tests of T-170 only.
 
+### T-176 The image's Java runtime has every module the jar needs
+- Class: `dev.ImageJavaModulesIT` (integration test: runs after `mvn package`, on the packaged jar).
+- Steps: unpack `target/omb-<version>.jar`, run `jdeps --ignore-missing-deps --print-module-deps --multi-release 21 --recursive` of the JDK running the tests over `BOOT-INF/classes` with `BOOT-INF/lib/*`, read `ARG JAVA_MODULES` from the `Dockerfile`.
+- Expected: every module jdeps names is in the list (today `java.base`, `java.compiler`, `java.desktop`, `java.instrument`, `java.net.http`, `java.prefs`, `java.rmi`, `java.scripting`, `java.security.jgss`, `java.security.sasl`, `java.sql.rowset`, `java.xml.crypto`, `jdk.httpserver`, `jdk.jfr`, `jdk.management`, `jdk.unsupported`), and so are the modules loaded only at runtime: `jdk.charsets` (IBM MQ code pages), `jdk.crypto.ec` (elliptic-curve TLS), `jdk.localedata`, `jdk.naming.dns`, `jdk.security.auth`, `jdk.security.jgss`, `jdk.zipfs`.
+- First run before the implementation: failed ("Dockerfile has ARG JAVA_MODULES").
+
+### T-177 Helm chart: OpenShift's restricted-v2 security context constraint
+- Script: `deploy/helm/omb/tests/test_openshift.py` (5 tests), run with the other chart tests.
+- Expected: by default the pod runs as `65532:65532` with fsGroup `65532`, `runAsNonRoot` and seccomp `RuntimeDefault`; with the API `security.openshift.io/v1` present (`--api-versions`) or `openshift=true` the pod security context holds only `runAsNonRoot` and seccomp, so OpenShift assigns user, group and fsGroup; `openshift=false` keeps the ids even on OpenShift; the container keeps no privilege escalation, a read-only root filesystem and all capabilities dropped; an own `podSecurityContext.runAsUser` is kept.
+- First run before the implementation: 3 of 5 failed (the ids were 10001 and never left out).
+
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
 - Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
@@ -1216,3 +1227,21 @@ arm64 build needs QEMU, which this environment cannot install) and the image sta
 | Footer | "Version 0.1.0 (<short commit>)" | Passed (01) |
 | `/actuator/info` | `build.version` 0.1.0 and `git.commit.id` with the short commit | Passed (02) |
 | Workflows | `actionlint` with `shellcheck` reports nothing; `dev/release.sh check` and `notes` also run with bash 3.2 and busybox | Passed |
+
+## Manual live checks (hardened image)
+
+Image `omb:0.2.0` built from the new `Dockerfile` (base images through `mirror.gcr.io` with the same
+digests, because Docker Hub answered 429). Screenshots in the project files under `omb/hardened-image/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| Trivy 0.77.0, image before and after (same jar) | Fewer findings | Before (Temurin 21 JRE on Ubuntu 26.04): 155 in 43 OS packages (4 HIGH, glibc CVE-2026-136270) and 8 others; after: 10 LOW/UNKNOWN in `libc6`, no HIGH or CRITICAL in the OS (01) |
+| `trivy image --severity HIGH,CRITICAL --ignore-unfixed` | Only findings outside the base image | 1: `proton-j` 0.34.1 (CVE-2026-66274) in the jar, raised to 0.35.0 by PR 36 |
+| Image size | Smaller | 669 MB before, 347 MB after |
+| `e2e/kind-e2e.sh` with the new image | T-26 to T-30 pass | Passed |
+| `e2e/kind-e2e-postgresql.sh` with the new image | T-171 to T-175 pass (JDBC with TLS to CloudNativePG's ECDSA certificates) | Passed |
+| Docker, compose profiles `tls` and `servicebus`, container with `--user 1000680000:0` (a random id as on OpenShift), `--read-only`, `--cap-drop ALL`, no new privileges, `dev/loopback-setup.sh --verify` | IBM MQ, RabbitMQ and Service Bus loopbacks pass | DPCU1, DPCU2, DPCU3 passed; readiness `UP`; web UI as `ada` shows all six routes started, no console errors (02) |
+| Same container with `config/dev-tls.yml` | IBM MQ with TLS 1.3 (`TLS_AES_256_GCM_SHA384`) and RabbitMQ with mutual TLS work | A message to `tls.in` arrived in `DEV.QUEUE.2` of QM3, a message put to QM3 `DEV.QUEUE.1` arrived in `tls.out` |
+| Docker Hardened Images (`dhi/eclipse-temurin`) for comparison | Scan with Trivy | Not done: the registry `dhi.io` is not reachable from the build environment |
+| Seen during the check (also with the old image) | | The IBM MQ client cannot create its log file `mqjms.log` in the read-only `/app` and says so once at start; messages are not affected |
+

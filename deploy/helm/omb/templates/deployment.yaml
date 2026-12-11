@@ -47,7 +47,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
-        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        {{- include "omb.podSecurityContext" . | nindent 8 }}
       # Give in-flight messages time to finish before the pod is killed.
       terminationGracePeriodSeconds: 60
       containers:

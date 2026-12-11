@@ -15,6 +15,8 @@ change.
 ## [Unreleased]
 
 ### Added
+- The Helm chart runs on OpenShift (#PR2): it detects OpenShift (`openshift: auto`) and leaves out the
+  fixed user, group and fsGroup ids, which the `restricted-v2` security context constraint assigns.
 - The Helm chart can run its own PostgreSQL database (#35) with `postgresql.enabled: true`, managed by
   the CloudNativePG operator: one instance or a primary with standbys, synchronous replication and
   automatic failover, TLS with a verified server certificate and a generated password. Continuous
@@ -42,6 +44,12 @@ change.
   `ui.sessionTimeout`, default 30 minutes) (#32).
 
 ### Changed
+- The image is hardened (#PR2): its Java runtime is cut down with jlink from Eclipse Temurin 21 to
+  the modules the bridge needs, on the distroless base `gcr.io/distroless/base-nossl-debian13`
+  without shell or package manager, and both base images are pinned by digest. A scan with Trivy
+  finds 10 low or unrated findings in the operating system instead of 155, and the image is about half the
+  size. The image runs as user `nonroot` (65532), the Helm chart's default user, group and fsGroup
+  ids follow, and the image works with any other user id.
 - **Breaking:** route expressions (`filter`, `transform`, `file-name`) may only use message data:
   the body, headers, dates, ids and a few string methods (#32). Expressions that read environment
   variables, system or Spring properties, call beans or use reflection are refused, because whoever

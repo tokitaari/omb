@@ -237,13 +237,19 @@ resources:
   limits:
     memory: 768Mi
 
+# Runs as the image's user "nonroot" (65532). On OpenShift the user, group and fsGroup ids are
+# left out, because the restricted-v2 security context constraint assigns them from the namespace's
+# range (the image works with any user id).
 podSecurityContext:
   runAsNonRoot: true
-  runAsUser: 10001
-  runAsGroup: 10001
-  fsGroup: 10001
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
   seccompProfile:
     type: RuntimeDefault
+
+# OpenShift: auto detects it (API security.openshift.io/v1), true or false sets it.
+openshift: auto
 
 securityContext:
   allowPrivilegeEscalation: false
