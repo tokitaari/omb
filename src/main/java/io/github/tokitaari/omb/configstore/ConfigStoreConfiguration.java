@@ -54,6 +54,7 @@ public class ConfigStoreConfiguration {
     ActiveConfiguration activeConfiguration(ConfigStoreProperties settings, OmbProperties fromFiles,
             ConfigStore store, ConfigCodec codec, ConfigRules rules, ResourceLoader resources) throws IOException {
         if (settings.source() == ConfigSource.FILE) {
+            check(rules.checkDefaultConnections(fromFiles), "the configuration files");
             return new ActiveConfiguration(new ActiveConfiguration.Snapshot(fromFiles, fromFiles, 0));
         }
         ConfigStore.Version version = store.active().orElse(null);

@@ -254,6 +254,19 @@ endpoints on the default connection are shown as before. Readiness checks the na
 that routes use (health components `rabbitConnections` and `ibmmqConnections`), so the pod is not
 ready while one of them is down.
 
+#### Without a default RabbitMQ or IBM MQ connection
+
+A bridge that only connects SMB shares or Service Bus, or only uses named connections, needs no
+default broker. Switch the default connections off with `omb.rabbitmq.enabled: false` and
+`omb.ibmmq.enabled: false` (environment variables `OMB_RABBITMQ_ENABLED`, `OMB_IBMMQ_ENABLED`;
+Helm values `rabbitmq.enabled`, `ibmmq.enabled`; all `true` by default). A switched-off default
+connection is never opened, readiness no longer checks it (health components `rabbit` and `jms`
+disappear), and the editor lists it as *switched off*. Endpoints that would use it are refused: at
+start-up for configuration files, and when validating or applying in the editor or the API, for
+example `omb.routes[1].source: uses the default RabbitMQ connection, which is switched off
+(omb.rabbitmq.enabled=false); name a connection under omb.rabbitmq.connections`. The connection
+test reports the same for such an endpoint.
+
 ### TLS for RabbitMQ and IBM MQ
 
 Every RabbitMQ and IBM MQ connection can use TLS: a named connection with a `tls` block, the
@@ -390,7 +403,7 @@ ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-u
 
 `omb.config.source` decides where the routes and the named connections (SMB, Service Bus, RabbitMQ,
 IBM MQ) come from; the default RabbitMQ and IBM MQ connections always come from the deployment
-settings:
+settings and can be switched off there (see *Without a default RabbitMQ or IBM MQ connection*):
 
 - `file` (default): from the configuration files as above, for example the Helm value `config`
   kept in Git. Changes are rolled out like any other configuration change; at runtime the
@@ -638,7 +651,9 @@ helm install omb deploy/helm/omb \
   so the chart refuses `replicaCount` other than 1.
 - Probes: liveness `/actuator/health/liveness` (does not depend on brokers), readiness
   `/actuator/health/readiness` (RabbitMQ, IBM MQ, the named connections that routes use and the
-  database must be reachable).
+  database must be reachable). With `rabbitmq.enabled: false` or `ibmmq.enabled: false` the chart
+  sets no connection settings or password for that default connection and readiness does not check
+  it, e.g. for a bridge with only SMB shares.
 - Metrics: `/actuator/prometheus` (per-route counters such as `camel_exchanges_succeeded_total`);
   the Service has Prometheus scrape annotations, `metrics.serviceMonitor.enabled=true` adds a ServiceMonitor.
 - Alerting: `metrics.prometheusRule.enabled=true` adds a PrometheusRule with alert `OmbDeadLetters`

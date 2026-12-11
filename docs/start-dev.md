@@ -128,6 +128,7 @@ The three files add:
 | [config/example-routes.yml](../config/example-routes.yml) | four example routes between IBM MQ, RabbitMQ and the SMB share |
 | [config/dev-local.yml](../config/dev-local.yml) | the local web UI users |
 | [config/dev-oidc.yml](../config/dev-oidc.yml) | login with the Keycloak of the profile `keycloak` |
+| [config/example-smb-only.yml](../config/example-smb-only.yml) | a bridge with only the SMB share: RabbitMQ and IBM MQ switched off, so `docker compose up -d --wait postgres samba` is enough |
 
 The bridge is up when `curl http://localhost:8080/actuator/health` reports `"status":"UP"`.
 
