@@ -13,7 +13,7 @@ made the change.
 
 ### Added
 - Web UI roles can come from several claims and several identity-provider roles or groups each
-  (#PRNUM): `omb.ui.oidc.roles-claims` (for example `[roles, groups]`) and
+  (#30): `omb.ui.oidc.roles-claims` (for example `[roles, groups]`) and
   `viewer-roles`, `operator-roles` and `admin-roles` (Helm values `ui.oidc.rolesClaims`,
   `viewerRoles`, `operatorRoles`, `adminRoles`), so a customer's existing directory groups, such as
   Entra ID group object ids, LDAP distinguished names or Keycloak group paths, can be used without
@@ -218,7 +218,7 @@ made the change.
 
 ### Changed
 - The Helm values `ui.oidc.viewerRole`, `operatorRole` and `adminRole` are empty by default
-  (#PRNUM); the bridge still uses `omb-viewer`, `omb-operator` and `omb-admin` unless a role is
+  (#30); the bridge still uses `omb-viewer`, `omb-operator` and `omb-admin` unless a role is
   configured, so existing installations behave as before.
 - The web UI has a footer with the bridge version and a default favicon, and destructive buttons
   such as *Stop*, *Delete* and *Remove* are outlined in red, so they stay distinct from primary
