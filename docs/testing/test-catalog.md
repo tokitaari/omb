@@ -878,6 +878,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | api-tokens branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 317 run (187 unit + 130 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-129 and T-131 did not compile before the implementation; T-132 failed before the chart change; T-130 found the duplicate audit entry for refused tokens before it was fixed |
 | 2026-12-11 | api-tokens branch after merging main (PR 27, 29) | `mvn verify -Dit.test=ApiTokenIT,BrandingIT` and the chart tests | 189 unit + 7 integration run, 0 failures; chart: 23 run, 0 failures |
 | 2026-12-11 | api-tokens branch after merging main (PR 30) | `mvn verify -Dit.test=ApiTokenIT,OidcLoginIT` and the chart tests | 192 unit + 10 integration run, 0 failures; chart passed |
+| 2026-12-11 | api-tokens branch after merging main (PR 28) | `mvn verify -Dit.test=ApiTokenIT,SmbOnlyIT` and the chart tests | 193 unit + 7 integration run, 0 failures; chart: 25 run, 0 failures |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
