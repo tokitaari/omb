@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<html lang="en" th:attr="data-theme=${branding.dataTheme}" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head th:replace="~{layout :: head('Overview')}"></head>
 <body>
 <header th:replace="~{layout :: nav}"></header>
@@ -48,5 +48,6 @@
     </table>
   </section>
 </main>
+<footer th:replace="~{layout :: footer}"></footer>
 </body>
 </html>

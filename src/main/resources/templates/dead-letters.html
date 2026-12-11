@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" th:attr="data-theme=${branding.dataTheme}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head('Dead letters')}"></head>
 <body>
 <header th:replace="~{layout :: nav}"></header>
@@ -60,5 +60,6 @@
     <pre class="preview" th:text="${#strings.abbreviate(d.bodyText, 300)}">preview</pre>
   </article>
 </main>
+<footer th:replace="~{layout :: footer}"></footer>
 </body>
 </html>

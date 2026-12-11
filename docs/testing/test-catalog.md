@@ -187,7 +187,7 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `camel_exchanges_succeeded_total{...routeId="obs"...} 1.0` and JVM metrics (`jvm_memory_used_bytes`) are present.
 
 ### T-25 Helm chart render tests
-- Script: `deploy/helm/omb/tests/test_chart.py` (13 tests, see also T-34 and T-48), run with `python3 -m unittest discover -s deploy/helm/omb/tests` (needs `helm`).
+- Script: `deploy/helm/omb/tests/test_chart.py` (13 tests, see also T-34, T-48 and T-118), run with `python3 -m unittest discover -s deploy/helm/omb/tests` (needs `helm`).
 - Expected: `helm lint --strict` passes; one replica with `Recreate` strategy; `replicaCount=2` is refused with "replicaCount must be 1"; liveness, readiness and startup probes on the `management` port use the actuator health groups; routes come from a ConfigMap mounted at `/config` and loaded via `SPRING_CONFIG_ADDITIONAL_LOCATION`; passwords come from the (existing) Secret via `secretKeyRef`, never from the ConfigMap; pod runs as non-root with read-only root filesystem, no privilege escalation and an `emptyDir` for `/tmp`; Service carries Prometheus scrape annotations; `ServiceMonitor` only when enabled.
 
 ### T-26 to T-30 End-to-end test in kind
@@ -485,6 +485,48 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: a 400 KB message is parked after one attempt (`message-error`) and `small` arrives in `sb.me.out`.
 - Before the change the large message was retried with 10 s delays, so nothing was parked within 8 s.
 
+### T-109 Without branding settings the UI keeps its name
+- Class: `ui.branding.BrandingTest#withoutSettingsTheUiKeepsItsNameAndColorsAndOnlyTheFooterShowsTheVersion`.
+- Expected: title "Open Message Bridge", no logo, default favicon `/favicon.svg`, mode `auto`, no environment badge, footer text, links, "powered by" or welcome text; the footer shows the version; the theme style sheet sets no colors or fonts; no warnings.
+
+### T-110 Colors become CSS variables; dark mode follows the system
+- Class: `ui.branding.BrandingTest#colorsBecomeCssVariablesWithAReadableTextColorAndDarkOverrides`.
+- Expected: `--primary`, `--nav-bg`, `--bg` carry the configured colors (lower case); button and navigation text become white on dark and black on light colors; the dark block (for `prefers-color-scheme: dark` unless `data-theme=light`, and for `data-theme=dark`) carries `colors-dark.primary` and keeps the light navigation colors but not the light page background; without `colors-dark` the light primary carries over; mode `DARK` becomes `dark`, mode `night` is refused naming `omb.branding.mode`.
+
+### T-111 Invalid colors, texts and links stop the start
+- Class: `ui.branding.BrandingTest#invalidColorsTextsAndLinksAreRefused`.
+- Expected: refused with the setting named: a color that is not `#rrggbb` (also an attempt to inject CSS), a title over 80 characters, a font family with quotes or braces, a `javascript:` link, 4 footer links, an environment label over 16 characters and an invalid badge color.
+
+### T-112 Footer, login text, environment badge and "powered by"
+- Class: `ui.branding.BrandingTest#footerLoginTextEnvironmentBadgeAndPoweredBy`.
+- Expected: footer text, links (https and mailto), no version with `show-version: false`, "powered by" on; welcome text keeps its line break; tab title `[PROD] Overview · Open Message Bridge`; badge color with white text; without a color the badge is gray.
+
+### T-113 Files are read from the assets folder and get versioned URLs
+- Class: `ui.branding.BrandingTest#filesAreReadFromTheAssetsFolderAndServedUnderVersionedUrls`.
+- Expected: logo, favicon and custom CSS URLs are `/branding/assets/<file>?v=<12 hex digits>`; content types `image/svg+xml`, `image/png`, `font/woff2`, `text/css;charset=UTF-8`; other files in the folder and `../` names are not served; `@font-face` rules for weights 400 and 700 and `--font:"Inter", system-ui, ...`; a changed logo gets a new URL.
+
+### T-114 Bad files are refused; poor contrast is reported
+- Class: `ui.branding.BrandingTest#badFilesAreRefusedAndPoorContrastIsReported` and `#contrastRatioMatchesWcag`.
+- Expected: refused with the setting named: files without `assets-dir`, a missing folder, a missing file, `../logo.svg`, a `.txt` logo, an `.svg` as custom CSS, a 600 KB logo (limit 512 KB), an `.svg` as font. Gray on gray navigation and a dark page background start but are reported with "4.5", once and not again under `colors-dark`. Contrast 21:1 for black on white and 4.48:1 for `#777777` on white.
+
+### T-115 Login page and pages after login carry the branding
+- Class: `ui.branding.BrandingIT#loginPageAndPagesAfterLoginShowTheCustomerBranding`; full branding with a temporary assets folder, mode `dark`.
+- Expected: login page with tab title `[PROD] Log in · ACME Message Hub`, `<html lang="en" data-theme="dark">`, favicon, theme and custom style sheet links, logo, title, badge and the welcome text escaped (`<b>` shown as text); the overview shows only the logo in the navigation bar (title hidden next to it), the badge and the footer with the escaped link and "Powered by Open Message Bridge"; `/branding/theme.css` holds the colors and the font.
+
+### T-116 Only configured files are served, also before login
+- Class: `ui.branding.BrandingIT#onlyConfiguredFilesAreServedAndSvgCannotRunScripts`.
+- Expected: without login the SVG logo is served with `image/svg+xml`, `nosniff`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` and one day of caching; PNG, WOFF2 and CSS with their types; a file in the folder that is not configured gives 404, an encoded `../` name a 4xx.
+
+### T-117 Without branding the UI keeps its name and shows the version
+- Class: `ui.WebUiIT#withoutBrandingTheUiKeepsItsNameAndShowsTheVersionInTheFooter`.
+- Expected: login page with `Log in · Open Message Bridge`, `<html lang="en">` without `data-theme`, heading "Open Message Bridge", favicon `/favicon.svg`, no logo or badge; overview with the name in the navigation bar and a footer "Version 0.1.0-SNAPSHOT", no "Powered by"; `/favicon.svg` and `/branding/theme.css` are served.
+- Failed on `main` before the change (no favicon, no footer).
+
+### T-118 Helm chart: branding settings and files
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_branding_settings_become_omb_branding_and_files_come_from_a_configmap`.
+- Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
+- Failed before the chart change.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -752,6 +794,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | tls-editor branch, second full run (compose stack stopped) | `mvn verify` | 270 run (159 unit + 111 integration), 0 failures, 0 errors, 0 skipped |
 | 2026-12-11 | shared-dead-letters branch | `mvn verify` | 279 run (164 unit + 115 integration), 0 failures, 0 errors, 0 skipped (T-97 to T-100 and the changed T-82 failed before the implementation; see T-101 for the Service Bus class) |
 | 2026-12-11 | message-errors branch | `mvn verify` | 299 run (177 unit + 122 integration), 2 failures: `DeadLetterDetailsIT` (T-31, T-32) used a failing transform to test retries, which is now a message error parked after one attempt. The test now uses a missing target queue; `DeadLetterDetailsIT` alone afterwards: 2 run, 0 failures. The new tests T-102 to T-108 failed before the implementation (T-102: 6 of 8) |
+| 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -821,4 +864,24 @@ Run with `docker compose up -d --wait`, queue `DEV.LIVE.SMALL` with `MAXMSGL(100
 | Dead-letter page of `live-mq-size` | Only the 2000-byte message, marked *Message error, not retried*, reason 2030 `MQRC_MSG_TOO_BIG_FOR_Q` | Passed (02) |
 | Route form: enter `java.lang.NumberFormatException` in *Also park at once* and save to the draft | The draft contains `dead-letter-immediately-on` | Passed (03, 04) |
 | Found during the check | The page said "1 attempts"; now "1 attempt" | Fixed |
+
+## Manual live checks (web UI branding)
+
+Run with `docker compose up -d --wait` and two bridges with `config/example-routes.yml` and
+`config/dev-local.yml`: one without branding on port 8080, one on port 8081 with
+`config/branding-example.yml`, the files of `dev/branding-example` and the Inter font
+(`@fontsource/inter`, regular and bold WOFF2, not part of the repository) as `font.family`,
+`font.regular` and `font.bold`. Chromium (Playwright) at 1280x800, light and dark color scheme,
+signed in as `ada`. Screenshots in the project files under `omb/branding/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| Default login and overview | Look as before; footer "Version 0.1.0-SNAPSHOT"; favicon `/favicon.svg`; outlined *Stop* buttons | Passed (01, 02) |
+| ACME login page | Logo on the navigation color, PROD badge, title, welcome text in two lines, red *Log in* button, footer with text, 2 links, version and "Powered by" | Passed (03) |
+| ACME overview and configuration | Logo only, PROD badge, `#1a1a1a` navigation bar with the red line from `custom.css`, page `#f7f7f7`, font Inter 400 and 700 loaded, tab title `[PROD] Overview · ACME Message Hub` | Passed (04, 08) |
+| ACME and default in dark mode | Dark page; ACME keeps its navigation bar `#1a1a1a`, primary `#ff6b81`; default uses the built-in dark palette | Passed (05, 06, 07) |
+| Browser console and network on all 8 pages | No errors, no failed requests | Passed |
+| Start with `colors.primary=red` | Start fails: "omb.branding.colors.primary must be a color like #rrggbb, not 'red'" | Passed |
+| Start with navigation `#999999` on `#777777` | Starts; one warning "Branding: omb.branding.colors.nav-text #999999 on omb.branding.colors.nav-background #777777 has a contrast of 1.6:1 ..." | Passed |
+| Found during the check | In dark mode the built-in palette replaced the brand's navigation color; a white logo was invisible on the white login card; with a red brand color *Edit* and *Remove* looked alike; the contrast warning was repeated under `colors-dark` | Fixed (T-110, T-114 extended; login logo on the navigation color; outlined destructive buttons) |
 

@@ -215,5 +215,25 @@ class ChartTest(unittest.TestCase):
         self.assertTrue(rules["OmbTlsCertificateExpiresSoon"]["expr"].endswith("< 2592000"))
 
 
+    # T-118 Customer branding of the web UI
+    def test_branding_settings_become_omb_branding_and_files_come_from_a_configmap(self):
+        docs = render()
+        self.assertNotIn("branding.yml", docs[("ConfigMap", "omb")]["data"])
+        self.assertNotIn("branding", [v["name"] for v in deployment(docs)["spec"]["template"]["spec"]["volumes"]])
+
+        docs = render("branding.settings.title=ACME Message Hub", "branding.settings.colors.primary=#c8102e",
+                      "branding.settings.environment.label=PROD", "branding.existingConfigMap=omb-branding")
+        config = yaml.safe_load(docs[("ConfigMap", "omb")]["data"]["branding.yml"])
+        self.assertEqual({"title": "ACME Message Hub", "colors": {"primary": "#c8102e"},
+                          "environment": {"label": "PROD"}, "assets-dir": "/branding"}, config["omb"]["branding"])
+        env = {e["name"]: e.get("value") for e in container(docs)["env"]}
+        self.assertIn("optional:file:/config/branding.yml", env["SPRING_CONFIG_ADDITIONAL_LOCATION"].split(","))
+        volumes = {v["name"]: v for v in deployment(docs)["spec"]["template"]["spec"]["volumes"]}
+        self.assertEqual("omb-branding", volumes["branding"]["configMap"]["name"])
+        mounts = {m["name"]: m for m in container(docs)["volumeMounts"]}
+        self.assertEqual("/branding", mounts["branding"]["mountPath"])
+        self.assertTrue(mounts["branding"]["readOnly"])
+
+
 if __name__ == "__main__":
     unittest.main()

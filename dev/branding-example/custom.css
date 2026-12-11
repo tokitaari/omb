@@ -1,0 +1,2 @@
+/* Example of an extra style sheet: a thin brand-colored line under the navigation bar. */
+.nav { border-bottom: 3px solid var(--primary); }

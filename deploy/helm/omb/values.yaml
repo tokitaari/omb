@@ -103,6 +103,28 @@ ui:
     operatorRole: omb-operator
     adminRole: omb-admin
 
+# Customer branding of the web UI (see README, "Branding the web UI"). Without settings the UI keeps
+# its default look. Changes need a restart of the pod.
+branding:
+  # omb.branding settings, for example:
+  #   title: ACME Message Hub
+  #   logo: logo.svg              # files from existingConfigMap below
+  #   favicon: favicon.png
+  #   colors: {primary: "#c8102e", navBackground: "#1a1a1a"}
+  #   colorsDark: {primary: "#ff6b81"}
+  #   mode: auto                  # auto (follows the system), light or dark
+  #   font: {family: Inter, regular: inter-regular.woff2, bold: inter-bold.woff2}
+  #   footer: {text: "ACME Corp · IT Operations", links: [{label: Support, url: "https://support.acme.example"}], poweredBy: true}
+  #   login: {welcomeText: "Only for ACME operators."}
+  #   environment: {label: PROD, color: "#b3261e"}
+  settings: {}
+  # Name of an existing ConfigMap with the files (logo, favicon, fonts, custom CSS), mounted read-only
+  # at /branding, which becomes omb.branding.assets-dir. Create it with
+  #   kubectl create configmap omb-branding --from-file=logo.svg --from-file=favicon.png
+  # (binary files are kept; a ConfigMap holds at most 1 MiB). After changing it, restart the pod:
+  #   kubectl rollout restart deployment/<release>
+  existingConfigMap: ""
+
 # Bridge configuration (omb.smb, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections and
 # omb.routes), mounted as /config/application.yml.
 # Do not put passwords here; reference environment variables from the Secret instead.

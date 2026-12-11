@@ -59,7 +59,7 @@ spec:
               protocol: TCP
           env:
             - name: SPRING_CONFIG_ADDITIONAL_LOCATION
-              value: optional:file:/config/application.yml{{ if .Values.ui.usersSecret }},optional:file:/config-users/users.yml{{ end }}
+              value: optional:file:/config/application.yml{{ if or .Values.branding.settings .Values.branding.existingConfigMap }},optional:file:/config/branding.yml{{ end }}{{ if .Values.ui.usersSecret }},optional:file:/config-users/users.yml{{ end }}
             - name: JAVA_TOOL_OPTIONS
               value: {{ .Values.javaOpts | quote }}
             - name: RABBITMQ_HOST
@@ -164,6 +164,11 @@ spec:
               mountPath: /config-users
               readOnly: true
             {{- end }}
+            {{- if .Values.branding.existingConfigMap }}
+            - name: branding
+              mountPath: /branding
+              readOnly: true
+            {{- end }}
             {{- range $i, $secret := .Values.tls.secrets }}
             - name: tls-{{ $i }}
               mountPath: {{ $secret.mountPath }}
@@ -177,6 +182,11 @@ spec:
         - name: ui-users
           secret:
             secretName: {{ .Values.ui.usersSecret }}
+        {{- end }}
+        {{- if .Values.branding.existingConfigMap }}
+        - name: branding
+          configMap:
+            name: {{ .Values.branding.existingConfigMap }}
         {{- end }}
         {{- range $i, $secret := .Values.tls.secrets }}
         - name: tls-{{ $i }}

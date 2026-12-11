@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" th:attr="data-theme=${branding.dataTheme}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head('Configuration')}"></head>
 <body>
 <header th:replace="~{layout :: nav}"></header>
@@ -408,5 +408,6 @@
     });
   }
 </script>
+<footer th:replace="~{layout :: footer}"></footer>
 </body>
 </html>

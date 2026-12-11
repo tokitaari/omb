@@ -12,6 +12,20 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- The web UI can carry a customer's branding (#26), configured under `omb.branding` (Helm value
+  `branding.settings`): the product name in the navigation bar, tab titles and login page, a logo and
+  favicon, the primary, navigation and background colors, a font with its own WOFF2 files, a footer
+  line with up to 3 links and the bridge version, a welcome text on the login page and an extra style
+  sheet. Files come from a mounted folder (`omb.branding.assets-dir`, Helm value
+  `branding.existingConfigMap`), are read once at start-up and served by the bridge itself, never
+  from external sites, so the UI also works without internet access. Invalid colors, texts, links or
+  files stop the start with a message that names the setting, and colors with too little contrast
+  are logged as warnings.
+- The web UI has a dark mode (#26), which follows the system setting by default; `omb.branding.mode`
+  can fix it to `light` or `dark`, and `omb.branding.colors-dark` sets the brand colors for it.
+- The web UI can show an environment badge such as PROD or TEST (#26) in the navigation bar, on the
+  login page and in the browser tab title (`omb.branding.environment`), and an optional "Powered by
+  Open Message Bridge" line in the footer.
 - Message errors are parked at once (#25): a message whose filter or transform fails, whose body
   cannot be converted, whose SMB file name is refused, or which is too large for the target (IBM
   MQ reasons 2030 and 2031, RabbitMQ `larger than configured max size`, Service Bus message size
@@ -194,6 +208,9 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
+- The web UI has a footer with the bridge version and a default favicon, and destructive buttons
+  such as *Stop*, *Delete* and *Remove* are outlined in red, so they stay distinct from primary
+  buttons also with a red brand color (#26).
 - Routes with a dead-letter endpoint no longer retry message errors (#25): such a message used to
   block its route for all retries, or for good with `max-redeliveries: -1`. Routes without a
   dead-letter endpoint still retry them and log once per message that a dead-letter endpoint would

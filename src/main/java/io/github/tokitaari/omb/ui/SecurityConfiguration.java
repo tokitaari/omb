@@ -47,7 +47,9 @@ public class SecurityConfiguration {
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
                                 "/actuator/prometheus").permitAll()
-                        .requestMatchers("/login", "/error", "/css/**", "/webjars/**").permitAll()
+                        // The login page shows the branding, so its files are open too.
+                        .requestMatchers("/login", "/error", "/css/**", "/webjars/**", "/branding/**",
+                                "/favicon.svg").permitAll()
                         .requestMatchers("/actuator/**", "/audit", "/api/config", "/api/config/**",
                                 "/config", "/config/**")
                         .hasRole(Role.ADMIN.name())

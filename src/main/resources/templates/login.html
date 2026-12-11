@@ -1,9 +1,12 @@
 <!DOCTYPE html>
-<html xmlns:th="http://www.thymeleaf.org">
+<html lang="en" th:attr="data-theme=${branding.dataTheme}" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{layout :: head('Log in')}"></head>
 <body class="login">
 <main class="card narrow">
-  <h1>Open Message Bridge</h1>
+  <div class="logo-band" th:if="${branding.logoUrl}"><img class="logo" th:src="@{${branding.logoUrl}}" th:alt="${branding.title}"></div>
+  <p th:if="${branding.environmentLabel}"><span class="env" th:text="${branding.environmentLabel}">PROD</span></p>
+  <h1 th:text="${branding.title}">Open Message Bridge</h1>
+  <p class="welcome" th:if="${branding.welcomeText}" th:text="${branding.welcomeText}">Welcome</p>
   <p class="flash error" th:if="${param.error}">Wrong user name or password, or no permission.</p>
   <p class="flash ok" th:if="${param.logout}">You are logged out.</p>
   <div th:each="provider : ${providers}">
@@ -17,5 +20,6 @@
     <button class="button wide" type="submit">Log in</button>
   </form>
 </main>
+<footer th:replace="~{layout :: footer}"></footer>
 </body>
 </html>

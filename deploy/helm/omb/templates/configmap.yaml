@@ -7,3 +7,11 @@ metadata:
 data:
   application.yml: |
     {{- .Values.config | nindent 4 }}
+  {{- if or .Values.branding.settings .Values.branding.existingConfigMap }}
+  {{- $branding := deepCopy (.Values.branding.settings | default dict) }}
+  {{- if .Values.branding.existingConfigMap }}
+  {{- $_ := set $branding "assets-dir" "/branding" }}
+  {{- end }}
+  branding.yml: |
+    {{- dict "omb" (dict "branding" $branding) | toYaml | nindent 4 }}
+  {{- end }}
