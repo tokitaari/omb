@@ -984,6 +984,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | dead-letter-content branch after merging main (PR 33) | `mvn verify -Dit.test=DeadLetterContentIT,ApiTokenIT` and the chart tests | 195 unit + 7 integration run, 0 failures; chart: 25 run, 0 failures |
 | 2026-12-11 | security hardening branch (before merging PR 28 and 30; its tests were T-124 to T-143 then) | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 428 run (294 unit + 134 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. T-139 to T-141, T-158 and the warning case of T-154 failed or did not compile before their implementation; T-147 to T-149 were written together with it |
 | 2026-12-11 | security hardening branch after merging main (PR 28, 30); its tests renumbered T-139 to T-158 | `mvn verify` and the chart tests | 439 run (299 unit + 140 integration), 0 failures, 0 errors, 0 skipped; chart: 26 run, 0 failures. T-153 failed before broker passwords got an empty default |
+| 2026-12-11 | security hardening branch after merging main (PR 33, 34) | `mvn verify` and the chart tests | 450 run (303 unit + 147 integration), 0 failures, 0 errors, 0 skipped; chart passed. T-159 failed before the download was refused |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
