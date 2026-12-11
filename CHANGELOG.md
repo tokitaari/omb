@@ -12,6 +12,9 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Dead letters can be downloaded from the web UI (#34) as the original bytes, under the
+  original SMB file name where known; every download is written to the audit log
+  (`dead-letter.download`).
 - Scripts can call the API with bearer tokens from the identity provider (#33), for example
   from the client credentials flow of a Keycloak service account or an Entra ID app registration:
   `spring.security.oauth2.resourceserver.jwt.issuer-uri` with the required `audiences` (Helm values
@@ -237,6 +240,9 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
+- The dead-letter page shows binary content, such as a PDF from an SMB share, as a hex dump of the
+  first 4 KB instead of unreadable text (#34), and text only up to 64 KB, so very large messages
+  no longer slow the page down.
 - The Helm values `ui.oidc.viewerRole`, `operatorRole` and `adminRole` are empty by default
   (#30); the bridge still uses `omb-viewer`, `omb-operator` and `omb-admin` unless a role is
   configured, so existing installations behave as before.

@@ -3,10 +3,16 @@ package io.github.tokitaari.omb.ui;
 import java.security.Principal;
 import java.util.List;
 
+import io.github.tokitaari.omb.deadletter.DeadLetter;
 import io.github.tokitaari.omb.deadletter.DeadLetterNotFoundException;
 import io.github.tokitaari.omb.deadletter.DeadLetterService;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.stereotype.Controller;
@@ -14,8 +20,8 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** Pages of the web UI. Every change is written to the audit log, also when it fails. */
 @Controller
@@ -93,6 +99,31 @@ public class UiController {
         model.addAttribute("retentionText", retention == null ? null
                 : io.github.tokitaari.omb.config.ConfigCodec.duration(retention));
         return "dead-letters";
+    }
+
+    /** The original bytes of a dead letter as a file; every download is audited, since content may be confidential. */
+    @GetMapping("/routes/{routeId}/dead-letters/{id}/content")
+    ResponseEntity<byte[]> download(@PathVariable String routeId, @PathVariable String id, Principal user) {
+        if (!deadLetters.hasDeadLetters(routeId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "route has no dead-letter endpoint");
+        }
+        DeadLetter deadLetter;
+        try {
+            deadLetter = deadLetters.find(routeId, id);
+        } catch (DeadLetterNotFoundException e) {
+            auditLog.record(user.getName(), "dead-letter.download", routeId, id, false, e.getMessage());
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, e.getMessage());
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+        auditLog.record(user.getName(), "dead-letter.download", routeId, id, true, deadLetter.body().length + " bytes");
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(deadLetter.downloadName()).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .cacheControl(CacheControl.noStore())
+                .body(deadLetter.body());
     }
 
     @PostMapping("/routes/{routeId}/dead-letters/{id}/resend")
