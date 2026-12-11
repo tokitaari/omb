@@ -17,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code dev/release.sh} keeps the versions of the jar, the Helm chart, the CHANGELOG and the git
  * tag equal and tells the release workflow when to release. Each test builds a small project in a
  * temporary folder (pom.xml, Chart.yaml, CHANGELOG.md, git repository) and runs the script on it;
- * the last test runs it on this repository. See docs/testing/test-catalog.md (T-122 to T-125).
+ * the last test runs it on this repository. See docs/testing/test-catalog.md (T-129 to T-132).
  */
 class ReleaseScriptTest {
 
@@ -26,7 +26,7 @@ class ReleaseScriptTest {
     @TempDir
     Path dir;
 
-    // T-122 A version that is not released yet passes the checks and is not released
+    // T-129 A version that is not released yet passes the checks and is not released
     @Test
     void anUnreleasedNextVersionPassesTheChecksAndIsNotReleased() throws Exception {
         project("0.2.0", "0.2.0", "0.2.0", changelog("- Something new.", "0.1.0"));
@@ -38,7 +38,7 @@ class ReleaseScriptTest {
         assertThat(run("plan")).isEqualTo(new Result(0, "none"));
     }
 
-    // T-123 Versions that do not fit together are refused with a message that names the file
+    // T-130 Versions that do not fit together are refused with a message that names the file
     @Test
     void versionsThatDoNotFitTogetherAreRefused() throws Exception {
         project("0.2.0-SNAPSHOT", "0.2.0", "0.2.0", changelog("", "0.1.0"));
@@ -77,7 +77,7 @@ class ReleaseScriptTest {
         assertThat(run("pr-check").code()).isOne();
     }
 
-    // T-124 A cut version is released once; afterwards pull requests must raise the version
+    // T-131 A cut version is released once; afterwards pull requests must raise the version
     @Test
     void aCutVersionIsReleasedOnceAndThenTheVersionMustBeRaised() throws Exception {
         project("0.2.0", "0.2.0", "0.2.0", changelog("", "0.2.0", "0.1.0"));
@@ -101,7 +101,7 @@ class ReleaseScriptTest {
         });
     }
 
-    // T-125 This repository's versions fit together and the release notes are not empty
+    // T-132 This repository's versions fit together and the release notes are not empty
     @Test
     void thisRepositoryPassesTheChecks() throws Exception {
         Result version = run(Path.of("").toAbsolutePath(), "version");

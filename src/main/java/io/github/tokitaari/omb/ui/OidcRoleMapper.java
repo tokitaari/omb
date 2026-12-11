@@ -6,11 +6,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 /** Turns the roles or groups the identity provider puts into a claim into web UI roles. */
 public class OidcRoleMapper {
+
+    private static final Logger LOG = LoggerFactory.getLogger(OidcRoleMapper.class);
 
     private final UiProperties.Oidc settings;
 
@@ -20,21 +24,45 @@ public class OidcRoleMapper {
 
     public Set<GrantedAuthority> map(Map<String, Object> claims) {
         Set<GrantedAuthority> authorities = new LinkedHashSet<>();
-        for (String value : values(claims)) {
-            Role role = value.equals(settings.adminRole()) ? Role.ADMIN
-                    : value.equals(settings.operatorRole()) ? Role.OPERATOR
-                    : value.equals(settings.viewerRole()) ? Role.VIEWER
-                    : null;
-            if (role != null) {
-                authorities.add(new SimpleGrantedAuthority(role.authority()));
-            }
+        List<String> values = settings.claims().stream().flatMap(claim -> values(claims, claim).stream()).toList();
+        grant(authorities, values, settings.adminValues(), Role.ADMIN);
+        grant(authorities, values, settings.operatorValues(), Role.OPERATOR);
+        grant(authorities, values, settings.viewerValues(), Role.VIEWER);
+        if (groupsOverage(claims)) {
+            LOG.warn("The identity provider left out the groups of user {} because there are too many (Entra ID"
+                    + " groups overage); only roles in the token are used. Let the app registration emit only the"
+                    + " groups assigned to the application, or use app roles.", claims.get("sub"));
         }
         return authorities;
     }
 
-    private List<String> values(Map<String, Object> claims) {
+    /**
+     * Whether Entra ID replaced the {@code groups} claim by a reference ({@code _claim_names}) because the user is in
+     * too many groups; only relevant when a {@code groups} claim is read.
+     */
+    public boolean groupsOverage(Map<String, Object> claims) {
+        boolean readsGroups = settings.claims().stream().anyMatch(c -> c.equals("groups") || c.endsWith(".groups"));
+        return readsGroups && claims.get("_claim_names") instanceof Map<?, ?> names && names.containsKey("groups");
+    }
+
+    private static void grant(Set<GrantedAuthority> authorities, List<String> values, List<String> configured,
+            Role role) {
+        if (values.stream().anyMatch(value -> configured.stream().anyMatch(name -> matches(name, value)))) {
+            authorities.add(new SimpleGrantedAuthority(role.authority()));
+        }
+    }
+
+    /**
+     * Exact match; a configured name without a slash also matches the Keycloak path of a top-level group of that
+     * name, never a sub-group, so {@code omb-admins} is not granted by {@code /Partners/omb-admins}.
+     */
+    static boolean matches(String configured, String value) {
+        return value.equals(configured) || (!configured.startsWith("/") && value.equals("/" + configured));
+    }
+
+    private static List<String> values(Map<String, Object> claims, String claim) {
         Object current = claims;
-        for (String part : settings.rolesClaim().split("\\.")) {
+        for (String part : claim.split("\\.")) {
             if (!(current instanceof Map<?, ?> map)) {
                 return List.of();
             }
