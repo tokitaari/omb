@@ -519,8 +519,8 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-117 Without branding the UI keeps its name and shows the version
 - Class: `ui.WebUiIT#withoutBrandingTheUiKeepsItsNameAndShowsTheVersionInTheFooter`.
-- Expected: login page with `Log in · Open Message Bridge`, `<html lang="en">` without `data-theme`, heading "Open Message Bridge", favicon `/favicon.svg`, no logo or badge; overview with the name in the navigation bar and a footer "Version 0.1.0-SNAPSHOT", no "Powered by"; `/favicon.svg` and `/branding/theme.css` are served.
-- Failed on `main` before the change (no favicon, no footer).
+- Expected: login page with `Log in · Open Message Bridge`, `<html lang="en">` without `data-theme`, heading "Open Message Bridge", favicon `/favicon.svg`, no logo or badge; overview with the name in the navigation bar and a footer "Version <version> (<short commit>)" with the version from `build-info.properties` and the commit from `git.properties`, no "Powered by"; `/favicon.svg` and `/branding/theme.css` are served; `/actuator/info` shows `build.version` and `git.commit.id` (the short commit).
+- Failed on `main` before the change (no favicon, no footer). The commit was added with the release process: the test did not start before (no `GitProperties` bean).
 
 ### T-119 An optional logo in the footer
 - Class: `ui.branding.BrandingTest#theFooterCanShowALogoWithAltTextAndLink` and, in the page, `ui.branding.BrandingIT#loginPageAndPagesAfterLoginShowTheCustomerBranding`.
@@ -532,9 +532,32 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
 - Failed before the chart change.
 
+### T-120 A version that is not released yet passes the checks
+- Class: `dev.ReleaseScriptTest#anUnreleasedNextVersionPassesTheChecksAndIsNotReleased`; runs `dev/release.sh -C <temp folder>` on a small project (pom.xml, Chart.yaml, CHANGELOG.md, git repository).
+- Steps: pom, chart version and appVersion `0.2.0`, CHANGELOG with an entry under `[Unreleased]` and release `0.1.0`, tag `0.1.0`.
+- Expected: `version` prints `0.2.0`; `check` and `pr-check` pass; `plan` prints `none`.
+
+### T-121 Versions that do not fit together are refused
+- Class: `dev.ReleaseScriptTest#versionsThatDoNotFitTogetherAreRefused`.
+- Expected: `check` exits with 1 and a message naming the file for: `0.2.0-SNAPSHOT` in the pom ("MAJOR.MINOR.PATCH"), a chart `version` or `appVersion` that differs from the pom, `0.3.0` after release `0.1.0` ("0.1.1, 0.2.0 or 1.0.0"), a CHANGELOG release newer than the pom, entries left under `[Unreleased]` of a cut version, a released version without its link at the end, no `## [Unreleased]` section. `pr-check` fails as well.
+
+### T-122 A cut version is released once; then the version must be raised
+- Class: `dev.ReleaseScriptTest#aCutVersionIsReleasedOnceAndThenTheVersionMustBeRaised`.
+- Steps: pom `0.2.0`, CHANGELOG with sections `0.2.0` and `0.1.0`, tag `0.1.0`; then tag `0.2.0`.
+- Expected: before the tag `plan` prints `release`, `notes 0.2.0` and `notes 0.1.0` print exactly their section, `notes 9.9.9` fails naming the version; after the tag `plan` prints `none`, `check` passes and `pr-check` fails with "0.2.0 is already released" and the files to change.
+
+### T-123 This repository's versions fit together
+- Class: `dev.ReleaseScriptTest#thisRepositoryPassesTheChecks`.
+- Expected: the pom version is `MAJOR.MINOR.PATCH`, `check` passes without output, and if the version has a CHANGELOG section, its release notes have subsections and no other version's heading.
+
+### T-124 Helm chart: the default image is the released image of the chart version
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_image_defaults_to_the_released_image_of_the_chart_version`.
+- Expected: `Chart.yaml` `version` equals `appVersion`; by default the container image is `ghcr.io/tokitaari/omb:<version>`; `image.repository` and `image.tag` still replace it.
+- Failed before the chart change (image `omb:0.1.0`).
+
 ## Manual live checks (step 1)
 
-Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
+Run against `docker compose up -d` and `java -jar target/omb-*.jar`:
 
 | Check | Expected | Result 2026-12-09 |
 |---|---|---|
