@@ -96,7 +96,8 @@ class DevQuickstartIT {
     }
 
     @ParameterizedTest
-    @CsvSource({"kim, kim-pass, admin", "kate, kate-pass, operator", "vic, vic-pass, viewer"})
+    @CsvSource({"kim, kim-pass, admin", "kate, kate-pass, operator", "vic, vic-pass, viewer",
+            "gus, gus-pass, operator"})
     void documentedKeycloakUserLogsInWithItsRole(String user, String password, String role) throws Exception {
         HttpResponse<String> page = logInWithKeycloak(browser(), user, password);
 
@@ -107,6 +108,13 @@ class DevQuickstartIT {
     @Test
     void keycloakUserWithoutBridgeRoleIsRefused() throws Exception {
         HttpResponse<String> page = logInWithKeycloak(browser(), "nora", "nora-pass");
+
+        assertThat(page.statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void keycloakUserInAGroupOfTheSameNameElsewhereIsRefused() throws Exception {
+        HttpResponse<String> page = logInWithKeycloak(browser(), "pat", "pat-pass");
 
         assertThat(page.statusCode()).isEqualTo(403);
     }

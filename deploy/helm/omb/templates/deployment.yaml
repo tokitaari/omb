@@ -124,6 +124,13 @@ spec:
               value: {{ .operatorRole | quote }}
             - name: OMB_UI_OIDC_ADMIN_ROLE
               value: {{ .adminRole | quote }}
+            {{- /* Indexed variables: Spring would split a single value at commas, e.g. in an LDAP group DN. */}}
+            {{- range $setting, $env := dict "rolesClaims" "ROLESCLAIMS" "viewerRoles" "VIEWERROLES" "operatorRoles" "OPERATORROLES" "adminRoles" "ADMINROLES" }}
+            {{- range $i, $value := (index $.Values.ui.oidc $setting | default list) }}
+            - name: OMB_UI_OIDC_{{ $env }}_{{ $i }}_
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- range .Values.secrets.extraEnv }}

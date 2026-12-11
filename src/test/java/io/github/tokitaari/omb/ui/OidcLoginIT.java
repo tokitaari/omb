@@ -28,8 +28,8 @@ import org.testcontainers.utility.MountableFile;
 
 /**
  * Login through a real OIDC provider (Keycloak): roles come from the provider, users without
- * a bridge role are refused, and the login page offers the provider. See
- * docs/testing/test-catalog.md (T-48).
+ * a bridge role are refused, and the login page offers the provider. Roles and groups are read from
+ * two claims; Keycloak sends groups as full paths. See docs/testing/test-catalog.md (T-48, T-128).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         "omb.routes[0].id=oidc-route",
@@ -40,7 +40,11 @@ import org.testcontainers.utility.MountableFile;
         "spring.security.oauth2.client.registration.keycloak.client-id=omb-ui",
         "spring.security.oauth2.client.registration.keycloak.client-secret=omb-ui-secret",
         "spring.security.oauth2.client.registration.keycloak.client-name=Keycloak",
-        "spring.security.oauth2.client.registration.keycloak.scope=openid,profile"
+        "spring.security.oauth2.client.registration.keycloak.scope=openid,profile",
+        "omb.ui.oidc.roles-claims[0]=roles",
+        "omb.ui.oidc.roles-claims[1]=groups",
+        "omb.ui.oidc.operator-roles[0]=omb-operator",
+        "omb.ui.oidc.operator-roles[1]=/IT/omb-operators"
 })
 @DirtiesContext
 class OidcLoginIT {
@@ -88,6 +92,23 @@ class OidcLoginIT {
     @Test
     void userWithoutBridgeRoleIsRefused() throws Exception {
         HttpResponse<String> page = logIn(browser(), "nora", "nora-pass");
+
+        assertThat(page.statusCode()).isEqualTo(403);
+    }
+
+    /** T-128 */
+    @Test
+    void userInAConfiguredGroupCanOperate() throws Exception {
+        HttpResponse<String> page = logIn(browser(), "gus", "gus-pass");
+
+        assertThat(page.statusCode()).isEqualTo(200);
+        assertThat(page.body()).contains("gus", "operator", "oidc-route", "Stop");
+    }
+
+    /** T-128 */
+    @Test
+    void userInAGroupOfTheSameNameElsewhereIsRefused() throws Exception {
+        HttpResponse<String> page = logIn(browser(), "pat", "pat-pass");
 
         assertThat(page.statusCode()).isEqualTo(403);
     }

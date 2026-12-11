@@ -5,6 +5,8 @@
 #   kate / kate-pass  operator
 #   vic  / vic-pass   viewer
 #   nora / nora-pass  no bridge role: Keycloak accepts her, the bridge refuses her
+#   gus  / gus-pass   operator through the Keycloak group /IT/omb-operators
+#   pat  / pat-pass   only in /Partners/omb-operators: refused, it is not the configured group
 #
 # Run with: java -jar target/omb-*.jar \
 #   --spring.config.additional-location=file:config/example-routes.yml,file:config/dev-local.yml,file:config/dev-oidc.yml
@@ -21,3 +23,10 @@ spring:
         provider:
           keycloak:
             issuer-uri: http://localhost:8180/realms/omb
+omb:
+  ui:
+    oidc:
+      roles-claims: [roles, groups]
+      viewer-roles: [omb-viewer]
+      operator-roles: [omb-operator, /IT/omb-operators]
+      admin-roles: [omb-admin]
