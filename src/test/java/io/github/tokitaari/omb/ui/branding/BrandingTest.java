@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Customer branding: defaults, validation of colors, texts, links and files, the generated theme
- * style sheet and the contrast warnings. See docs/testing/test-catalog.md (T-109 to T-114).
+ * style sheet and the contrast warnings. See docs/testing/test-catalog.md (T-109 to T-114, T-119).
  */
 class BrandingTest {
 
@@ -113,12 +113,12 @@ class BrandingTest {
                 new Font("Inter\"; } * { x", null, null), null, null, null)))
                 .hasMessageContaining("omb.branding.font.family");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
-                null, new Footer(null, List.of(new Link("Help", "javascript:alert(1)")), null, null), null, null)))
+                null, new Footer(null, List.of(new Link("Help", "javascript:alert(1)")), null, null, null, null, null), null, null)))
                 .hasMessageContaining("omb.branding.footer.links[0].url").hasMessageContaining("https");
         List<Link> four = List.of(new Link("a", "https://a.example"), new Link("b", "https://b.example"),
                 new Link("c", "https://c.example"), new Link("d", "https://d.example"));
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
-                null, new Footer(null, four, null, null), null, null)))
+                null, new Footer(null, four, null, null, null, null, null), null, null)))
                 .hasMessageContaining("omb.branding.footer.links").hasMessageContaining("at most 3");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
                 null, null, null, new Environment("PRODUCTION-CLUSTER-EU-WEST", null))))
@@ -134,7 +134,7 @@ class BrandingTest {
         Branding branding = load(new BrandingProperties(null, null, null, null, null, null, null, null, null, null,
                 new Footer("ACME Corp · IT Operations",
                         List.of(new Link("Support", "https://support.acme.example"),
-                                new Link("Mail", "mailto:it@acme.example")), false, true),
+                                new Link("Mail", "mailto:it@acme.example")), false, true, null, null, null),
                 new Login("Only for ACME operators.\nCall 1234 for access."),
                 new Environment("PROD", "#B3261E")));
 
@@ -233,6 +233,39 @@ class BrandingTest {
         assertThat(poor.warnings()).anySatisfy(warning -> assertThat(warning).contains("colors.background"));
         // Colors carried over to dark mode are reported once, under the setting that holds them.
         assertThat(poor.warnings()).noneMatch(warning -> warning.contains("colors-dark"));
+    }
+
+    // T-119 An optional logo in the footer, with alt text and link
+    @Test
+    void theFooterCanShowALogoWithAltTextAndLink() throws IOException {
+        Files.writeString(dir.resolve("group.svg"), SVG);
+
+        Branding branding = load(new BrandingProperties(null, null, dir.toString(), null, null, null, null, null,
+                null, null, new Footer("ACME Corp · IT Operations", null, null, null, "group.svg",
+                        "Member of the Example Group", "https://group.example"), null, null));
+
+        assertThat(branding.footerLogoUrl()).matches("/branding/assets/group\\.svg\\?v=[0-9a-f]{12}");
+        assertThat(branding.footerLogoAlt()).isEqualTo("Member of the Example Group");
+        assertThat(branding.footerLogoLink()).isEqualTo("https://group.example");
+        assertThat(branding.asset("group.svg")).isPresent();
+        // Without a logo there is nothing to show.
+        assertThat(load(props()).footerLogoUrl()).isNull();
+
+        // The logo needs the assets folder, an image type and an alt text; the link follows the link rules.
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
+                null, new Footer(null, null, null, null, "group.svg", "Group", null), null, null)))
+                .hasMessageContaining("omb.branding.assets-dir");
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, null, null,
+                null, null, null, new Footer(null, null, null, null, "group.svg", null, null), null, null)))
+                .hasMessageContaining("omb.branding.footer.logo-alt").hasMessageContaining("required");
+        Files.writeString(dir.resolve("group.css"), "x");
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, null, null,
+                null, null, null, new Footer(null, null, null, null, "group.css", "Group", null), null, null)))
+                .hasMessageContaining("omb.branding.footer.logo").hasMessageContaining(".svg, .png");
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, null, null,
+                null, null, null, new Footer(null, null, null, null, "group.svg", "Group", "ftp://group.example"),
+                null, null)))
+                .hasMessageContaining("omb.branding.footer.logo-url").hasMessageContaining("https");
     }
 
     @Test

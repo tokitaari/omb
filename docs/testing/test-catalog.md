@@ -522,6 +522,11 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: login page with `Log in · Open Message Bridge`, `<html lang="en">` without `data-theme`, heading "Open Message Bridge", favicon `/favicon.svg`, no logo or badge; overview with the name in the navigation bar and a footer "Version 0.1.0-SNAPSHOT", no "Powered by"; `/favicon.svg` and `/branding/theme.css` are served.
 - Failed on `main` before the change (no favicon, no footer).
 
+### T-119 An optional logo in the footer
+- Class: `ui.branding.BrandingTest#theFooterCanShowALogoWithAltTextAndLink` and, in the page, `ui.branding.BrandingIT#loginPageAndPagesAfterLoginShowTheCustomerBranding`.
+- Expected: `footer.logo` gets a versioned URL and is served; alt text and link are kept; without a logo nothing is shown. Refused with the setting named: a footer logo without `assets-dir`, without `logo-alt`, as a `.css` file, or with an `ftp://` link. In the page the logo follows the footer text as `<a class="footer-logo" href="https://group.example" rel="noopener"><img ... alt="Member of the Example Group" title="Member of the Example Group"></a>`.
+- Did not compile before the implementation.
+
 ### T-118 Helm chart: branding settings and files
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_branding_settings_become_omb_branding_and_files_come_from_a_configmap`.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
@@ -795,6 +800,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | shared-dead-letters branch | `mvn verify` | 279 run (164 unit + 115 integration), 0 failures, 0 errors, 0 skipped (T-97 to T-100 and the changed T-82 failed before the implementation; see T-101 for the Service Bus class) |
 | 2026-12-11 | message-errors branch | `mvn verify` | 299 run (177 unit + 122 integration), 2 failures: `DeadLetterDetailsIT` (T-31, T-32) used a failing transform to test retries, which is now a message error parked after one attempt. The test now uses a missing target queue; `DeadLetterDetailsIT` alone afterwards: 2 run, 0 failures. The new tests T-102 to T-108 failed before the implementation (T-102: 6 of 8) |
 | 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
+| 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -883,5 +889,6 @@ signed in as `ada`. Screenshots in the project files under `omb/branding/`.
 | Browser console and network on all 8 pages | No errors, no failed requests | Passed |
 | Start with `colors.primary=red` | Start fails: "omb.branding.colors.primary must be a color like #rrggbb, not 'red'" | Passed |
 | Start with navigation `#999999` on `#777777` | Starts; one warning "Branding: omb.branding.colors.nav-text #999999 on omb.branding.colors.nav-background #777777 has a contrast of 1.6:1 ..." | Passed |
+| Footer logo `group.svg` with alt text and link (added later the same day) | Logo right after "ACME Corp · IT Operations", loaded, alt and tooltip "Member of the Example Group", link `https://group.example/`, readable in light and dark mode, no console errors | Passed (09) |
 | Found during the check | In dark mode the built-in palette replaced the brand's navigation color; a white logo was invisible on the white login card; with a red brand color *Edit* and *Remove* looked alike; the contrast warning was repeated under `colors-dark` | Fixed (T-110, T-114 extended; login logo on the navigation color; outlined destructive buttons) |
 

@@ -64,6 +64,9 @@ public final class Branding {
     private final String mode;
     private final String footerText;
     private final List<Link> footerLinks;
+    private final String footerLogoUrl;
+    private final String footerLogoAlt;
+    private final String footerLogoLink;
     private final String version;
     private final boolean poweredBy;
     private final String welcomeText;
@@ -82,6 +85,9 @@ public final class Branding {
         mode = b.mode;
         footerText = b.footerText;
         footerLinks = List.copyOf(b.footerLinks);
+        footerLogoUrl = b.footerLogoUrl;
+        footerLogoAlt = b.footerLogoAlt;
+        footerLogoLink = b.footerLogoLink;
         version = b.version;
         poweredBy = b.poweredBy;
         welcomeText = b.welcomeText;
@@ -119,6 +125,18 @@ public final class Branding {
             b.footerText = text(footer.text(), "omb.branding.footer.text", 200);
             b.footerLinks = links(footer.links());
             b.poweredBy = Boolean.TRUE.equals(footer.poweredBy());
+            String footerLogo = b.asset("footer.logo", footer.logo(), IMAGES, 512);
+            if (footerLogo != null) {
+                b.footerLogoUrl = b.url(footerLogo);
+                b.footerLogoAlt = text(footer.logoAlt(), "omb.branding.footer.logo-alt", 100);
+                if (b.footerLogoAlt == null) {
+                    throw new IllegalArgumentException("omb.branding.footer.logo-alt is required with "
+                            + "omb.branding.footer.logo, e.g. \"Member of the Example Group\"");
+                }
+                if (!blank(footer.logoUrl())) {
+                    b.footerLogoLink = url(footer.logoUrl(), "omb.branding.footer.logo-url");
+                }
+            }
         }
         boolean showVersion = footer == null || footer.showVersion() == null || footer.showVersion();
         b.version = showVersion ? version : null;
@@ -159,6 +177,7 @@ public final class Branding {
 
     private static Path assetsDir(BrandingProperties p) {
         boolean needsFiles = p.logo() != null || p.favicon() != null || p.customCss() != null
+                || (p.footer() != null && p.footer().logo() != null)
                 || (p.font() != null && (p.font().regular() != null || p.font().bold() != null));
         if (p.assetsDir() == null || p.assetsDir().isBlank()) {
             if (needsFiles) {
@@ -302,14 +321,18 @@ public final class Branding {
             if (label == null) {
                 throw new IllegalArgumentException(key + ".label is required");
             }
-            String url = link.url() == null ? "" : link.url().trim();
-            if (url.length() > 500 || !URL.matcher(url).matches()) {
-                throw new IllegalArgumentException(key + ".url must start with https://, http:// or mailto:, "
-                        + "not '" + link.url() + "'");
-            }
-            result.add(new Link(label, url));
+            result.add(new Link(label, url(link.url(), key + ".url")));
         }
         return result;
+    }
+
+    private static String url(String value, String key) {
+        String url = value == null ? "" : value.trim();
+        if (url.length() > 500 || !URL.matcher(url).matches()) {
+            throw new IllegalArgumentException(key + " must start with https://, http:// or mailto:, not '"
+                    + value + "'");
+        }
+        return url;
     }
 
     private static String text(String value, String key, int max) {
@@ -388,6 +411,20 @@ public final class Branding {
         return footerLinks;
     }
 
+    /** Path of the footer logo, without context path; null without one. */
+    public String footerLogoUrl() {
+        return footerLogoUrl;
+    }
+
+    public String footerLogoAlt() {
+        return footerLogoAlt;
+    }
+
+    /** Link of the footer logo; null if the logo is not linked. */
+    public String footerLogoLink() {
+        return footerLogoLink;
+    }
+
     /** The bridge version for the footer; null if hidden or unknown. */
     public String version() {
         return version;
@@ -437,6 +474,9 @@ public final class Branding {
         String mode;
         String footerText;
         List<Link> footerLinks = List.of();
+        String footerLogoUrl;
+        String footerLogoAlt;
+        String footerLogoLink;
         String version;
         boolean poweredBy;
         String welcomeText;

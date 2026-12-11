@@ -41,6 +41,9 @@ import org.springframework.test.web.servlet.MockMvc;
         "omb.branding.footer.links[0].label=Support",
         "omb.branding.footer.links[0].url=https://support.acme.example/omb?a=1&b=2",
         "omb.branding.footer.powered-by=true",
+        "omb.branding.footer.logo=group.svg",
+        "omb.branding.footer.logo-alt=Member of the Example Group",
+        "omb.branding.footer.logo-url=https://group.example",
         "omb.branding.login.welcome-text=Only for ACME operators. <b>not bold</b>",
         "omb.branding.environment.label=PROD",
         "omb.branding.environment.color=#b3261e"
@@ -59,6 +62,7 @@ class BrandingIT {
         try {
             Path dir = Files.createTempDirectory("omb-branding");
             Files.writeString(dir.resolve("logo.svg"), SVG);
+            Files.writeString(dir.resolve("group.svg"), SVG);
             Files.write(dir.resolve("favicon.png"), new byte[] {(byte) 0x89, 'P', 'N', 'G'});
             Files.writeString(dir.resolve("custom.css"), ".nav { border-bottom: 3px solid gold; }");
             Files.write(dir.resolve("inter-regular.woff2"), new byte[] {'w', 'O', 'F', '2'});
@@ -103,7 +107,12 @@ class BrandingIT {
                 .contains("<span class=\"env\">PROD</span>")
                 .contains("<footer class=\"footer\">", "ACME Corp · IT Operations",
                         "<a href=\"https://support.acme.example/omb?a=1&amp;b=2\" rel=\"noopener\">Support</a>",
-                        "Powered by Open Message Bridge");
+                        "Powered by Open Message Bridge")
+                // T-119: the footer logo follows the text, linked, with alt text and tooltip.
+                .containsPattern("ACME Corp · IT Operations</span>\\s*<a class=\"footer-logo\" "
+                        + "href=\"https://group.example\" rel=\"noopener\"><img src=\"/branding/assets/group\\.svg"
+                        + "\\?v=[0-9a-f]{12}\" alt=\"Member of the Example Group\" "
+                        + "title=\"Member of the Example Group\"></a>");
 
         String css = mvc.perform(get("/branding/theme.css")).andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", "text/css;charset=UTF-8"))

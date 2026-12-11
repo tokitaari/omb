@@ -540,6 +540,9 @@ omb:
           url: https://support.acme.example
       show-version: true             # default true
       powered-by: true               # "Powered by Open Message Bridge", default false
+      logo: group.svg                # optional small logo after the text, e.g. of a parent group
+      logo-alt: Member of the Example Group   # required with logo: screen readers and tooltip
+      logo-url: https://group.example         # optional link of the logo
     login:
       welcome-text: Only for ACME operators.
     environment:
@@ -551,6 +554,8 @@ omb:
   login page shows them. Only the configured files are served, never other files in the folder.
   The bridge loads nothing from external sites, so the UI also works in clusters without internet
   access; this is also why fonts must be files and cannot be a Google Fonts or CDN link.
+- The footer logo is shown 22 pixels high on the page background in light and dark mode, so pick
+  a logo that reads on both, such as a mid-gray one.
 - SVG files are served with a Content-Security-Policy that keeps scripts in them from running.
 - The bridge does not start when a color, text, link or file is invalid; the message names the
   setting. Colors with too little contrast for text (below WCAG AA, 4.5:1) start but are logged as

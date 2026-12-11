@@ -15,7 +15,8 @@ made the change.
 - The web UI can carry a customer's branding (#26), configured under `omb.branding` (Helm value
   `branding.settings`): the product name in the navigation bar, tab titles and login page, a logo and
   favicon, the primary, navigation and background colors, a font with its own WOFF2 files, a footer
-  line with up to 3 links and the bridge version, a welcome text on the login page and an extra style
+  line with up to 3 links, an optional small logo (for example of a parent group, with alt text and
+  link) and the bridge version, a welcome text on the login page and an extra style
   sheet. Files come from a mounted folder (`omb.branding.assets-dir`, Helm value
   `branding.existingConfigMap`), are read once at start-up and served by the bridge itself, never
   from external sites, so the UI also works without internet access. Invalid colors, texts, links or

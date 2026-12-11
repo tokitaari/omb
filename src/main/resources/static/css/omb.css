@@ -106,6 +106,9 @@ pre.diff .file { color:var(--muted); }
 .footer { margin-top:auto; display:flex; flex-wrap:wrap; gap:6px 18px; justify-content:center; padding:14px 24px; font-size:13px;
   color:var(--muted); border-top:1px solid var(--line); }
 .footer a { color:var(--muted); }
+.footer { align-items:center; }
+.footer-logo { display:inline-flex; align-items:center; }
+.footer-logo img { height:22px; max-width:160px; object-fit:contain; display:block; }
 /* The logo is made for the navigation bar, so the login page shows it on the same background. */
 .login .logo-band { background:var(--nav-bg); margin:-14px -16px 14px; padding:16px; border-radius:6px 6px 0 0; text-align:center; }
 .login .logo { display:inline-block; max-height:48px; max-width:240px; vertical-align:middle; }

@@ -52,8 +52,13 @@ public record BrandingProperties(String title, Boolean showTitleWithLogo, String
      * @param links       up to 3 links (https, http or mailto)
      * @param showVersion show the bridge version; default true
      * @param poweredBy   add "Powered by Open Message Bridge"; default false
+     * @param logo        file name of a small logo after the text (.svg, .png, .jpg, .webp), e.g. of a parent group
+     * @param logoAlt     text for screen readers and the tooltip, e.g. "Member of the Example Group";
+     *                    required with a logo
+     * @param logoUrl     optional link of the logo (https, http or mailto)
      */
-    public record Footer(String text, List<Link> links, Boolean showVersion, Boolean poweredBy) {
+    public record Footer(String text, List<Link> links, Boolean showVersion, Boolean poweredBy, String logo,
+            String logoAlt, String logoUrl) {
     }
 
     public record Link(String label, String url) {

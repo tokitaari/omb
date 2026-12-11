@@ -25,6 +25,9 @@ omb:
         - label: Runbook
           url: https://wiki.acme.example/omb
       powered-by: true
+      logo: group.svg
+      logo-alt: Member of the Example Group
+      logo-url: https://group.example
     login:
       welcome-text: |-
         Only for ACME operators.

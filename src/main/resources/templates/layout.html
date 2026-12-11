@@ -33,8 +33,10 @@
   <p class="flash error" th:if="${error}" th:text="${error}"></p>
 </div>
 <footer th:fragment="footer" class="footer"
-        th:if="${branding.footerText != null or !branding.footerLinks.isEmpty() or branding.version != null or branding.poweredBy}">
+        th:if="${branding.footerText != null or branding.footerLogoUrl != null or !branding.footerLinks.isEmpty() or branding.version != null or branding.poweredBy}">
   <span th:if="${branding.footerText}" th:text="${branding.footerText}">ACME Corp</span>
+  <a th:if="${branding.footerLogoUrl != null and branding.footerLogoLink != null}" class="footer-logo" th:href="${branding.footerLogoLink}" rel="noopener"><img th:src="@{${branding.footerLogoUrl}}" th:alt="${branding.footerLogoAlt}" th:title="${branding.footerLogoAlt}"></a>
+  <span th:if="${branding.footerLogoUrl != null and branding.footerLogoLink == null}" class="footer-logo"><img th:src="@{${branding.footerLogoUrl}}" th:alt="${branding.footerLogoAlt}" th:title="${branding.footerLogoAlt}"></span>
   <a th:each="link : ${branding.footerLinks}" th:href="${link.url}" rel="noopener" th:text="${link.label}">Support</a>
   <span th:if="${branding.version}" th:text="'Version ' + ${branding.version}">Version 1.0</span>
   <span th:if="${branding.poweredBy}">Powered by Open Message Bridge</span>
