@@ -19,8 +19,9 @@ import org.springframework.test.context.DynamicPropertySource;
 /**
  * File-name expressions as written in Spring configuration: {@code $simple{...}} works, and a name
  * that SMB cannot store as a plain file (here a colon, which SMB treats as an alternate data
- * stream) is rejected instead of being written where nobody finds it.
- * See docs/testing/test-catalog.md (T-20, T-21).
+ * stream) is rejected instead of being written where nobody finds it. A name taken from message
+ * data that would leave the target directory is parked too, and nothing is written outside.
+ * See docs/testing/test-catalog.md (T-20, T-21, T-121).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=dated-files",
@@ -40,7 +41,16 @@ import org.springframework.test.context.DynamicPropertySource;
         "omb.routes[1].redelivery.max-redeliveries=1",
         "omb.routes[1].redelivery.initial-delay=100ms",
         "omb.routes[1].dead-letter.type=rabbitmq",
-        "omb.routes[1].dead-letter.queue=omb.fn.dlq"
+        "omb.routes[1].dead-letter.queue=omb.fn.dlq",
+        "omb.routes[2].id=name-from-header",
+        "omb.routes[2].source.type=rabbitmq",
+        "omb.routes[2].source.queue=omb.fn.header",
+        "omb.routes[2].target.type=smb",
+        "omb.routes[2].target.connection=test",
+        "omb.routes[2].target.directory=fn-header/inbox",
+        "omb.routes[2].target.file-name=$simple{header.orderFile}",
+        "omb.routes[2].dead-letter.type=rabbitmq",
+        "omb.routes[2].dead-letter.queue=omb.fn.header.dlq"
 })
 @DirtiesContext
 class SmbFileNameIT {
@@ -58,6 +68,8 @@ class SmbFileNameIT {
         brokers.declareRabbitQueue("omb.fn.dated");
         brokers.declareRabbitQueue("omb.fn.bad");
         brokers.declareRabbitQueue("omb.fn.dlq");
+        brokers.declareRabbitQueue("omb.fn.header");
+        brokers.declareRabbitQueue("omb.fn.header.dlq");
     }
 
     @AfterAll
@@ -65,6 +77,8 @@ class SmbFileNameIT {
         brokers.deleteRabbitQueue("omb.fn.dated");
         brokers.deleteRabbitQueue("omb.fn.bad");
         brokers.deleteRabbitQueue("omb.fn.dlq");
+        brokers.deleteRabbitQueue("omb.fn.header");
+        brokers.deleteRabbitQueue("omb.fn.header.dlq");
         brokers.close();
     }
 
@@ -84,5 +98,18 @@ class SmbFileNameIT {
 
         assertThat(brokers.receiveFromRabbit("omb.fn.dlq", 1, 15_000)).containsExactly("must not vanish");
         assertThat(brokers.listSmbFiles("fn-bad")).isEmpty();
+    }
+
+    @Test
+    void fileNameFromMessageDataCannotLeaveTheTargetDirectory() {
+        brokers.writeSmbFile("fn-header", "keep.txt", "original");
+        brokers.publishToRabbitWithHeaders("omb.fn.header", "attack", java.util.Map.of("orderFile", "../keep.txt"));
+        brokers.publishToRabbitWithHeaders("omb.fn.header", "fine", java.util.Map.of("orderFile", "day/order-1.txt"));
+
+        assertThat(brokers.receiveFromRabbit("omb.fn.header.dlq", 1, 15_000)).containsExactly("attack");
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(brokers.readSmbFile("fn-header\\inbox\\day", "order-1.txt")).isEqualTo("fine"));
+        assertThat(brokers.readSmbFile("fn-header", "keep.txt")).isEqualTo("original");
+        assertThat(brokers.listSmbFiles("fn-header")).containsExactly("keep.txt");
     }
 }
