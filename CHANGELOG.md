@@ -19,6 +19,12 @@ made the change.
   login, the audit log names the client, and refused tokens are audited without the token. HTTP
   Basic with local users can be switched off with `omb.api.basic-auth: false` (Helm value
   `api.basicAuth`).
+- The default RabbitMQ and IBM MQ connections can be switched off (#28) with
+  `omb.rabbitmq.enabled: false` and `omb.ibmmq.enabled: false` (Helm values `rabbitmq.enabled`
+  and `ibmmq.enabled`, both `true` by default), so a bridge with only SMB shares, Service Bus or
+  named connections needs no such broker and becomes ready without one. A switched-off default
+  connection is never opened and not checked by readiness, the editor lists it as switched off,
+  and routes that would use it are refused at start-up, on validation and in the connection test.
 - Web UI roles can come from several claims and several identity-provider roles or groups each
   (#30): `omb.ui.oidc.roles-claims` (for example `[roles, groups]`) and
   `viewer-roles`, `operator-roles` and `admin-roles` (Helm values `ui.oidc.rolesClaims`,

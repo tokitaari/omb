@@ -65,6 +65,9 @@ spec:
               value: optional:file:/config/application.yml{{ if or .Values.branding.settings .Values.branding.existingConfigMap }},optional:file:/config/branding.yml{{ end }}{{ if .Values.ui.usersSecret }},optional:file:/config-users/users.yml{{ end }}
             - name: JAVA_TOOL_OPTIONS
               value: {{ .Values.javaOpts | quote }}
+            - name: OMB_RABBITMQ_ENABLED
+              value: {{ include "omb.rabbitmqEnabled" . | quote }}
+            {{- if eq (include "omb.rabbitmqEnabled" .) "true" }}
             - name: RABBITMQ_HOST
               value: {{ .Values.rabbitmq.host | quote }}
             - name: RABBITMQ_PORT
@@ -75,6 +78,10 @@ spec:
             - name: OMB_RABBITMQ_TLS_{{ $key | upper }}
               value: {{ $value | quote }}
             {{- end }}
+            {{- end }}
+            - name: OMB_IBMMQ_ENABLED
+              value: {{ include "omb.ibmmqEnabled" . | quote }}
+            {{- if eq (include "omb.ibmmqEnabled" .) "true" }}
             - name: IBMMQ_QMGR
               value: {{ .Values.ibmmq.queueManager | quote }}
             - name: IBMMQ_CHANNEL
@@ -86,6 +93,7 @@ spec:
             {{- range $key, $value := .Values.ibmmq.tls }}
             - name: OMB_IBMMQ_TLS_{{ $key | upper }}
               value: {{ $value | quote }}
+            {{- end }}
             {{- end }}
             - name: OMB_API_BASIC_AUTH
               value: {{ ne (toString .Values.api.basicAuth) "false" | quote }}
@@ -107,7 +115,10 @@ spec:
               value: {{ .Values.database.url | quote }}
             - name: OMB_DB_USER
               value: {{ .Values.database.username | quote }}
-            {{- range list "RABBITMQ_PASSWORD" "IBMMQ_PASSWORD" "OMB_DB_PASSWORD" }}
+            {{- $passwords := list "OMB_DB_PASSWORD" }}
+            {{- if eq (include "omb.rabbitmqEnabled" .) "true" }}{{ $passwords = append $passwords "RABBITMQ_PASSWORD" }}{{ end }}
+            {{- if eq (include "omb.ibmmqEnabled" .) "true" }}{{ $passwords = append $passwords "IBMMQ_PASSWORD" }}{{ end }}
+            {{- range $passwords }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef:

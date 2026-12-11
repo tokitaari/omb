@@ -241,6 +241,26 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("TLS_AES_256_GCM_SHA384", env["OMB_IBMMQ_TLS_CIPHERSUITE"])
         self.assertEqual("CN=qm1", env["OMB_IBMMQ_TLS_PEERNAME"])
 
+    def test_default_rabbitmq_and_ibmmq_connections_can_be_switched_off(self):
+        """T-138"""
+        env = {e["name"]: e for e in container(render())["env"]}
+        self.assertEqual("true", env["OMB_RABBITMQ_ENABLED"]["value"])
+        self.assertEqual("true", env["OMB_IBMMQ_ENABLED"]["value"])
+        self.assertIn("RABBITMQ_HOST", env)
+        self.assertIn("IBMMQ_QMGR", env)
+        self.assertIn("RABBITMQ_PASSWORD", env)
+
+        env = {e["name"]: e for e in container(render(
+            "rabbitmq.enabled=false", "ibmmq.enabled=false",
+            "rabbitmq.tls.ca=/etc/omb/tls/rabbitmq/ca.crt", "ibmmq.tls.ca=/etc/omb/tls/ibmmq/ca.crt"))["env"]}
+        self.assertEqual("false", env["OMB_RABBITMQ_ENABLED"]["value"])
+        self.assertEqual("false", env["OMB_IBMMQ_ENABLED"]["value"])
+        for name in ["RABBITMQ_HOST", "RABBITMQ_PORT", "RABBITMQ_USER", "RABBITMQ_PASSWORD", "OMB_RABBITMQ_TLS_CA",
+                     "IBMMQ_QMGR", "IBMMQ_CHANNEL", "IBMMQ_CONN_NAME", "IBMMQ_USER", "IBMMQ_PASSWORD",
+                     "OMB_IBMMQ_TLS_CA"]:
+            self.assertNotIn(name, env)
+        self.assertIn("OMB_DB_PASSWORD", env)
+
     def test_certificate_expiry_alert_fires_before_the_configured_days(self):
         rule_doc = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
         rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}

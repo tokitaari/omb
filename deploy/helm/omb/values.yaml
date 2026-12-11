@@ -21,6 +21,9 @@ replicaCount: 1
 # endpoints without "connection". Passwords come from the Secret below. Further brokers and queue
 # managers are named connections in "config" (omb.rabbitmq.connections, omb.ibmmq.connections).
 rabbitmq:
+  # false: no default RabbitMQ connection, e.g. for a bridge with only SMB shares or named connections.
+  # Routes that use it are then refused, and readiness no longer checks it.
+  enabled: true
   host: rabbitmq
   port: 5672
   username: omb
@@ -33,6 +36,8 @@ rabbitmq:
   #     verifyHostname: true
   tls: {}
 ibmmq:
+  # false: no default IBM MQ connection (see rabbitmq.enabled).
+  enabled: true
   queueManager: QM1
   channel: DEV.APP.SVRCONN
   connName: ibmmq(1414)
