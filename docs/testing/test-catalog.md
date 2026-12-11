@@ -721,6 +721,31 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: with `omb.ui.hide-dead-letter-content=true` the page has no *Download* link, `GET /routes/hidden-content/dead-letters/<id>/content` answers 403 without the content, and the audit log has `dead-letter.download` `failed` with detail `content hidden (omb.ui.hide-dead-letter-content)`.
 - Failed before the fix (the page offered *Download*, from PR 34).
 
+### T-165 Helm chart: no service account token
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_pod_does_not_mount_a_service_account_token_by_default`.
+- Expected: `automountServiceAccountToken: false` in the pod by default, `true` when set.
+- Failed before the chart change.
+
+### T-166 Helm chart: optional NetworkPolicy
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_network_policy_is_optional_and_limits_traffic`.
+- Expected: no NetworkPolicy by default; with `networkPolicy.enabled=true` ingress to port `http` only from `ingressFrom`, to port `management` only from `metricsFrom`, egress to DNS (53 UDP/TCP) and the `egressPorts`.
+- Failed before the chart change.
+
+### T-167 Helm chart: warning for passwords in values
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_notes_warn_when_the_chart_creates_the_secret_from_values`.
+- Expected: the install notes warn when the chart creates Secret `omb` from values, and not with `secrets.existingSecret`.
+- Failed before the chart change.
+
+### T-168 Database migrations with Flyway
+- Class: `idempotency.DatabaseMigrationIT` (PostgreSQL in Testcontainers).
+- Expected: a new database gets all tables; a database made by the earlier `schema.sql` (with rows) is marked as version 0 (`0 BASELINE`, `1 SQL`) and keeps its rows; a database with only some of the tables gets the missing ones; with a migration user owning the tables, the bridge's user can insert into `OMB_AUDIT_LOG` but `UPDATE` and `DELETE` fail with `permission denied`.
+- Failed before Flyway was added.
+
+### T-169 Helm chart: optional migration user
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_optional_migration_user_owns_the_tables`.
+- Expected: no `OMB_DB_MIGRATION_*` env by default; with `database.migrationUsername` the user name as value and the password from key `OMB_DB_MIGRATION_PASSWORD` of the Secret, which the chart fills from `secrets.databaseMigrationPassword`.
+- Failed before the chart change.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-*.jar`:

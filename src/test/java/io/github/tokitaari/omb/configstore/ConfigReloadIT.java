@@ -93,7 +93,8 @@ class ConfigReloadIT {
         try (var db = java.sql.DriverManager.getConnection(TestInfrastructure.POSTGRES.getJdbcUrl(),
                 TestInfrastructure.POSTGRES.getUsername(), TestInfrastructure.POSTGRES.getPassword());
                 var sql = db.createStatement()) {
-            sql.execute("DROP TABLE IF EXISTS OMB_CONFIG_VERSION");
+            sql.execute("DO $$ BEGIN IF to_regclass('omb_config_version') IS NOT NULL THEN "
+                    + "TRUNCATE OMB_CONFIG_VERSION RESTART IDENTITY; END IF; END $$");
         }
     }
 

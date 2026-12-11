@@ -6,10 +6,19 @@ spring:
     url: ${OMB_DB_URL:jdbc:postgresql://localhost:5432/omb}
     username: ${OMB_DB_USER:omb}
     password: ${OMB_DB_PASSWORD}
-  sql:
-    init:
-      # Creates the duplicate-detection table if it does not exist.
-      mode: always
+  flyway:
+    # Versioned table changes in db/migration. A database without history table (created by an
+    # earlier version with schema.sql) is marked as version 0; version 1 then adds only the tables
+    # and indexes it lacks (CREATE ... IF NOT EXISTS).
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: "0"
+    # Optional separate owner of the tables, e.g. from a Secret; the bridge's user then gets only the
+    # grants of db/migration/afterMigrate.sql (no UPDATE or DELETE on the audit log).
+    user: ${OMB_DB_MIGRATION_USER:${spring.datasource.username}}
+    password: ${OMB_DB_MIGRATION_PASSWORD:${spring.datasource.password}}
+    placeholders:
+      appUser: ${spring.datasource.username}
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}

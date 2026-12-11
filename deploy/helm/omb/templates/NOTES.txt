@@ -3,3 +3,9 @@ Open Message Bridge {{ .Chart.AppVersion }} deployed as {{ include "omb.fullname
 Web UI:  port {{ .Values.service.port }} (http); expose only this port through your ingress, with TLS.
 Health:  kubectl port-forward svc/{{ include "omb.fullname" . }} {{ .Values.service.managementPort }} && curl localhost:{{ .Values.service.managementPort }}/actuator/health
 Metrics: /actuator/prometheus on port {{ .Values.service.managementPort }} (management)
+{{- if not .Values.secrets.existingSecret }}
+
+WARNING: the chart created Secret {{ include "omb.fullname" . }} from passwords in the values. Values files
+end up in Git and every password stays in the Helm release history. Prefer secrets.existingSecret,
+filled by External Secrets, Sealed Secrets or your vault.
+{{- end }}

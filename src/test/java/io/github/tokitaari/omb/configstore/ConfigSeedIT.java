@@ -22,7 +22,8 @@ class ConfigSeedIT {
     @Test
     void anUnsafeSeedStopsTheStartAndIsNotStored() throws Exception {
         try (var db = connection(); var sql = db.createStatement()) {
-            sql.execute("DROP TABLE IF EXISTS OMB_CONFIG_VERSION");
+            sql.execute("DO $$ BEGIN IF to_regclass('omb_config_version') IS NOT NULL THEN "
+                    + "TRUNCATE OMB_CONFIG_VERSION RESTART IDENTITY; END IF; END $$");
         }
         Map<String, Object> properties = new HashMap<>();
         TestInfrastructure.register((name, value) -> properties.put(name, value.get()));

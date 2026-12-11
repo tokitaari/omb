@@ -776,6 +776,19 @@ helm install omb deploy/helm/omb \
   fires when a TLS certificate of a RabbitMQ or IBM MQ connection expires within
   `metrics.prometheusRule.certificateExpiryDays` (default `14`) or has expired.
 - The PostgreSQL database for duplicate detection, route state and audit log is provided by the operator.
+- Database migrations: the bridge creates and updates its tables with Flyway at start-up
+  (`db/migration`). An existing database from an earlier version keeps its data and only gets the tables it lacks. By
+  default the bridge's user owns the tables. With `database.migrationUsername` (password under key
+  `OMB_DB_MIGRATION_PASSWORD` in the Secret) that user owns the tables and runs the migrations, and the
+  bridge's user only gets the rights it needs: it can read and add audit log entries but not change
+  or delete them.
+- Hardening: the pod mounts no service account token (`automountServiceAccountToken`, default
+  `false`), because the bridge never calls the Kubernetes API. `networkPolicy.enabled=true` adds a
+  NetworkPolicy: port `http` only from `networkPolicy.ingressFrom`, port `management` only from
+  `networkPolicy.metricsFrom`, and outgoing traffic only to DNS and `networkPolicy.egressPorts`
+  (default 5432, 5672, 5671, 1414, 445, 443). Keep passwords in an existing Secret
+  (`secrets.existingSecret`): when the chart creates the Secret from values, the passwords end up in
+  the values file and the Helm release history, and the install notes warn about it.
 - Web UI login: `ui.usersSecret` names a Secret with key `users.yml` (local users, see above);
   `ui.oidc.enabled=true` with `ui.oidc.issuerUri`, `ui.oidc.clientId` and the client secret under
   key `OIDC_CLIENT_SECRET` in the Secret enables OIDC (redirect URI
@@ -796,6 +809,30 @@ Releases are listed under [GitHub releases](https://github.com/tokitaari/omb/rel
 changes in [CHANGELOG.md](CHANGELOG.md). The jar, the Helm chart, the image
 `ghcr.io/tokitaari/omb` and the git tag of a release carry the same version; how a release is
 made is described in [docs/releasing.md](docs/releasing.md).
+
+## Supply chain
+
+- The workflow `.github/workflows/ci.yml` also scans every pull request with
+  [Trivy](https://trivy.dev/): the libraries in the jar and the container image. It fails on HIGH
+  and CRITICAL vulnerabilities that have a fix. The release workflow runs the same scans before it
+  publishes anything. All actions of both workflows are pinned to a commit.
+- Each build makes a CycloneDX software bill of materials: it is inside the jar (served by the
+  actuator at `/actuator/sbom/application` on port `management` when the `sbom` endpoint is exposed)
+  and attached to each GitHub release as `omb-<version>.cdx.json`, covered by `SHA256SUMS`. The
+  image carries an SBOM and a provenance attestation.
+- Released images are signed with [Sigstore cosign](https://docs.sigstore.dev/) without a key (the
+  identity is the release workflow). Check an image before deploying it:
+
+  ```sh
+  cosign verify ghcr.io/tokitaari/omb:<version> \
+    --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  ```
+
+- Dependabot (`.github/dependabot.yml`) opens weekly pull requests for Maven dependencies, GitHub
+  Actions and the container base image. Security updates also need "Dependabot alerts" and
+  "Dependabot security updates" switched on under Settings > Code security.
+- The base image in the `Dockerfile` is pinned by digest; Dependabot updates the digest.
 
 ## Tests
 

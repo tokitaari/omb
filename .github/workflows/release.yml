@@ -1,7 +1,9 @@
 # Releases the version in pom.xml when a merge to main brings its CHANGELOG.md section
 # "## [x.y.z] - <date>" and the git tag x.y.z does not exist yet: runs all tests, then publishes
 # the image ghcr.io/tokitaari/omb:x.y.z and the GitHub release x.y.z (which creates the tag) with
-# the jar, the Helm chart and their SHA-256 checksums. See docs/releasing.md.
+# the jar, the Helm chart, the SBOM and their SHA-256 checksums. Before publishing it scans the jar
+# and the image with Trivy; the pushed image carries an SBOM and provenance attestation and is
+# signed with Sigstore cosign (keyless). See docs/releasing.md.
 name: Release
 
 on:
@@ -11,6 +13,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Trivy 0.77.0
+  TRIVY_IMAGE: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 concurrency:
   group: release
@@ -24,7 +30,7 @@ jobs:
       release: ${{ steps.plan.outputs.release }}
       version: ${{ steps.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - id: plan
@@ -46,20 +52,21 @@ jobs:
     permissions:
       contents: write   # create the tag and the release
       packages: write   # push the image to ghcr.io
+      id-token: write   # keyless cosign signature of the image
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       IMAGE: ghcr.io/tokitaari/omb
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - uses: azure/setup-helm@v5
-      - uses: actions/setup-python@v7
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: Unit and integration tests, jar
@@ -72,6 +79,7 @@ jobs:
         run: |
           mkdir dist
           cp "target/omb-$VERSION.jar" dist/
+          cp target/classes/META-INF/sbom/application.cdx.json "dist/omb-$VERSION.cdx.json"
           helm package deploy/helm/omb --destination dist
           test -f "dist/omb-$VERSION.tgz"
           (cd dist && sha256sum -- * > SHA256SUMS)
@@ -82,10 +90,22 @@ jobs:
             echo "- Image: \`$IMAGE:$VERSION\` (linux/amd64, linux/arm64)"
             echo "- Helm chart: \`helm install omb https://github.com/tokitaari/omb/releases/download/$VERSION/omb-$VERSION.tgz\`"
             echo "- Jar: \`java -jar omb-$VERSION.jar\` (Java 21)"
+            echo "- Software bill of materials: \`omb-$VERSION.cdx.json\` (CycloneDX)"
+            echo "- Verify the image: \`cosign verify $IMAGE:$VERSION --certificate-identity-regexp '^https://github.com/tokitaari/omb/\\.github/workflows/release\\.yml@' --certificate-oidc-issuer https://token.actions.githubusercontent.com\`"
           } > release-notes.md
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - name: Scan the libraries in the jar (fails on fixable HIGH and CRITICAL)
+        run: |
+          mkdir -p scan && cp "target/omb-$VERSION.jar" scan/
+          docker run --rm -v "$PWD/scan:/scan:ro" "$TRIVY_IMAGE" \
+            rootfs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /scan
+      - name: Scan the container image (fails on fixable HIGH and CRITICAL)
+        run: |
+          docker build -t omb:scan .
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+            image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 omb:scan
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -97,17 +117,25 @@ jobs:
             exit 1
           fi
       - name: Image
-        uses: docker/build-push-action@v7
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          sbom: true
+          provenance: mode=max
           labels: |
             org.opencontainers.image.title=Open Message Bridge
             org.opencontainers.image.source=https://github.com/tokitaari/omb
             org.opencontainers.image.version=${{ env.VERSION }}
             org.opencontainers.image.revision=${{ github.sha }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the image (keyless, identity of this workflow)
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
       - name: GitHub release and tag
         env:
           GH_TOKEN: ${{ github.token }}
