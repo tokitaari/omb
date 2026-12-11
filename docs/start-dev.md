@@ -157,6 +157,8 @@ Open http://localhost:8080. Every password is `<name>-pass`.
 | `kate` | "Log in with Keycloak" | operator | as `otto` |
 | `vic` | "Log in with Keycloak" | viewer | as `vera` |
 | `nora` | "Log in with Keycloak" | none | Keycloak accepts her, the bridge refuses her with 403 |
+| `gus` | "Log in with Keycloak" | operator | as `otto`, through the Keycloak group `/IT/omb-operators` instead of a role |
+| `pat` | "Log in with Keycloak" | none | only in `/Partners/omb-operators`, which is not the configured group: refused with 403 |
 
 Logging out of the bridge does not end the Keycloak session, so the next "Log in with Keycloak"
 logs in the same user again. To switch Keycloak users, use a private browser window or sign out at

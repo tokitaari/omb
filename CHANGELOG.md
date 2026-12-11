@@ -12,6 +12,14 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Web UI roles can come from several claims and several identity-provider roles or groups each
+  (#30): `omb.ui.oidc.roles-claims` (for example `[roles, groups]`) and
+  `viewer-roles`, `operator-roles` and `admin-roles` (Helm values `ui.oidc.rolesClaims`,
+  `viewerRoles`, `operatorRoles`, `adminRoles`), so a customer's existing directory groups, such as
+  Entra ID group object ids, LDAP distinguished names or Keycloak group paths, can be used without
+  new roles or attributes. A configured name without a slash also matches a Keycloak top-level group
+  path, never a group of that name elsewhere in the tree. When Entra ID leaves out the groups of a
+  user in too many groups, the bridge logs a warning.
 - The web UI can show its own logos in dark mode (#27): `omb.branding.logo-dark` and
   `omb.branding.footer.logo-dark` (Helm values `logoDark` and `footer.logoDark`) are optional and
   work like `colors-dark`, so without them the light logos are shown in dark mode too. In mode
@@ -216,6 +224,9 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
+- The Helm values `ui.oidc.viewerRole`, `operatorRole` and `adminRole` are empty by default
+  (#30); the bridge still uses `omb-viewer`, `omb-operator` and `omb-admin` unless a role is
+  configured, so existing installations behave as before.
 - The web UI has a footer with the bridge version and a default favicon, and destructive buttons
   such as *Stop*, *Delete* and *Remove* are outlined in red, so they stay distinct from primary
   buttons also with a red brand color (#26).
