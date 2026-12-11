@@ -54,8 +54,11 @@ spec:
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           ports:
-            - name: management
+            - name: http
               containerPort: 8080
+              protocol: TCP
+            - name: management
+              containerPort: 8081
               protocol: TCP
           env:
             - name: SPRING_CONFIG_ADDITIONAL_LOCATION
@@ -84,6 +87,16 @@ spec:
             - name: OMB_IBMMQ_TLS_{{ $key | upper }}
               value: {{ $value | quote }}
             {{- end }}
+            - name: OMB_SESSION_TIMEOUT
+              value: {{ .Values.ui.sessionTimeout | quote }}
+            - name: OMB_UI_HIDEDEADLETTERCONTENT
+              value: {{ .Values.ui.hideDeadLetterContent | quote }}
+            - name: OMB_UI_LOGIN_MAXFAILURES
+              value: {{ .Values.ui.login.maxFailures | quote }}
+            - name: OMB_UI_LOGIN_MAXADDRESSFAILURES
+              value: {{ .Values.ui.login.maxAddressFailures | quote }}
+            - name: OMB_UI_LOGIN_LOCKDURATION
+              value: {{ .Values.ui.login.lockDuration | quote }}
             - name: OMB_CONFIG_SOURCE
               value: {{ include "omb.configSource" . | quote }}
             {{- if eq (include "omb.configSource" .) "database" }}

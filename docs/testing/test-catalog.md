@@ -68,7 +68,7 @@ No mocks are used: every test talks to a real broker or share.
 ### T-04 Health endpoint
 - Class: `HealthEndpointIT.healthReportsRabbitMqAndIbmMqAsUp`
 - Proves: `/actuator/health` (used later by Kubernetes probes) reports both broker connections.
-- Steps: start the app on a random port; GET `/actuator/health`; parse the JSON.
+- Steps: start the app on a random port; GET `/actuator/health` on the management port as a local admin (HTTP Basic); parse the JSON.
 - Expected: `status`, `components.rabbit.status` and `components.jms.status` are `UP`; `components.jms.details.provider` contains `IBM MQ`.
 
 ### T-05 Route configuration validation (unit test)
@@ -173,7 +173,7 @@ No mocks are used: every test talks to a real broker or share.
 - Background: found in the live check. `${date:now:...}` in Spring configuration became `now:...`; the colon made SMB write the content into an alternate data stream of an empty file, the message was acknowledged and the data was effectively lost. Before the fix this test failed.
 
 ### T-22 SMB file-name validation (unit test)
-- Class: `bridge.SmbFileNameValidationTest` (15 cases)
+- Class: `bridge.SmbFileNameValidationTest#acceptsValidNames`, `#rejectsInvalidNames` (15 cases; T-120 adds more)
 - Expected: names like `order-1.xml`, `Lieferschein 5001.txt`, `sub/dir/file.txt` are accepted; names containing `: * ? " < > | \`, a tab, or blank names are rejected.
 
 ### T-23 Health groups for Kubernetes probes
@@ -231,7 +231,7 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-39 to T-44 Web UI
 - Class: `ui.WebUiIT` (6 tests, MockMvc against the full application); route `ui-rabbit` (RabbitMQ → initially missing queue, dead letter RabbitMQ `omb.ui.dlq`); local users `vera` (viewer, bcrypt hash) and `olga` (operator, `{noop}`).
-- T-39 `anonymousUsersMustLogInButProbesAndMetricsStayOpen`: `/` redirects to `/login`; liveness, readiness and Prometheus answer 200 without login; the login page has the form.
+- T-39 `anonymousUsersMustLogIn`: `/` redirects to `/login`; the login page has the form. (Probes and metrics moved to the management port: T-04, T-23, T-125.)
 - T-40 `localUsersLogInWithHashedOrPlainPasswordsAndWrongPasswordsFail`: both users log in with their roles; wrong password and unknown user are refused.
 - T-41 `viewerSeesRoutesAndConnectionsButCannotOperate`: overview shows route, source, target, `Started` and the connections; stop (403), dead letters (403) and audit log (403) are refused; the route keeps running.
 - T-42 `operatorStopsAndStartsARouteThatStaysStoppedAcrossRestartsAndIsAudited`: POST without CSRF token is refused; stop → Camel status `Stopped` and `OMB_ROUTE_STATE.stopped = true`; start → `Started` and `false`; audit log has `route.stop`, `route.start` by `olga`.
@@ -530,6 +530,93 @@ No mocks are used: every test talks to a real broker or share.
 ### T-118 Helm chart: branding settings and files
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_branding_settings_become_omb_branding_and_files_come_from_a_configmap`.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
+- Failed before the chart change.
+
+### T-120 SMB file names cannot leave the target directory (unit test)
+- Class: `bridge.SmbFileNameValidationTest#rejectsNamesThatLeaveTheDirectoryOrAreReserved`, `#acceptsNamesThatOnlyLookSimilar` (23 cases).
+- Expected: refused as message error: `../x.txt`, `../../etc/passwd`, `sub/../../x.txt`, `a/./b.txt`, `/abs.txt`, `sub//x.txt`, `sub/`, `..`, `.`, `.omb-tmp-order.xml`, `sub/.omb-tmp-x`, `CON`, `nul.txt`, `sub/COM1.log`, `LPT9`, `aux.tar.gz`, `prn`. Accepted: `..x.txt`, `x..txt`, `sub/con-tract.pdf`, `CONSOLE.txt`, `omb-tmp-x`, `.hidden`.
+- 17 of the cases failed before the fix.
+
+### T-121 A file name from message data cannot write outside the directory
+- Class: `bridge.SmbFileNameIT#fileNameFromMessageDataCannotLeaveTheTargetDirectory`.
+- Setup: route `name-from-header` writes to `fn-header/inbox` with `file-name: $simple{header.orderFile}`; `fn-header/keep.txt` holds `original`.
+- Expected: a message with `orderFile=../keep.txt` goes to the dead-letter queue, `keep.txt` still holds `original` and no other file appears in `fn-header`; a message with `orderFile=day/order-1.txt` is written to `fn-header/inbox/day/order-1.txt`.
+- Failed before the fix: the message was not parked (the file was written outside the target directory).
+
+### T-122 Route expressions may only use message data (unit test)
+- Class: `config.ExpressionPolicyTest` (55 cases).
+- Expected: allowed are all expressions the repository's examples and tests use (`${body}`, `$simple{body.toUpperCase()}`, `${header.type} == 'order'`, `report-$simple{date:now:yyyy}-$simple{header.CamelSpringRabbitmqMessageId}.txt`, `${body.substring(0, 3)}`, `${body} regex '^[0-9]+$'`, ...). Refused with one error naming the token: `${env:...}`, `$simple{env:...}`, `${sysenv.*}`, `${sys.*}`, `${properties:*}`, `${bean:*}`, `${ref:*}`, `${camelContext.*}`, `${exchange.*}`, `${type:*}`, `getClass()`/`.class`, `${exchangeProperty.*}`, nested `${...}`, `${exception.*}`, `${bodyAs(java.io.File)}`, `${variable.*}`, `wait()`, `notify`. The error lists what is allowed. Filter, transform and target file name of every route are checked.
+- Background: checked live with Camel 4.24 before the fix: `${env:HOME}`, `${sysenv.HOME}`, `${properties:user.home}`, `${sys.user.home}`, `${camelContext.name}` and `${body.getClass().forName("java.lang.Runtime")}` all evaluate.
+- Did not compile before the implementation.
+
+### T-123 Database mode refuses an expression that reads a secret
+- Class: `configstore.ConfigReloadIT#invalidOrUnsafeConfigurationIsRejectedAndNothingChanges` (extended).
+- Expected: `PUT /api/config` with `transform: "${env:OMB_DB_PASSWORD}"` answers 400 with `omb.routes[2].transform: ${env:OMB_DB_PASSWORD} is not allowed.`; still one version.
+
+### T-124 File mode checks expressions at start
+- Class: `configstore.ExpressionPolicyStartTest`.
+- Expected: file mode with `${sysenv.OMB_DB_PASSWORD}` does not start ("Cannot start with the route configuration: omb.routes[0].transform: ..."); with `omb.config.unrestricted-expressions=true` it starts; database mode with that setting refuses to start.
+
+### T-125 Probes and metrics on the management port; health details for admins only
+- Class: `HealthEndpointIT` (3 tests); `ObservabilityIT`, `bridge.NamedConnectionsIT` and `tls.TlsBridgeIT` set `management.endpoint.health.show-details=always` because they read the components.
+- Expected: the web port answers 404 for `/actuator/health` (also for an admin); on the management port anonymous users and viewers see `status: UP` without `components`, admins see the components; `/actuator/health/readiness` is `{"status":"UP"}` without login.
+
+### T-126 Login throttling (unit test)
+- Class: `ui.LoginThrottleTest` (6 tests, clock under test control).
+- Expected: 5 failures lock the user name for that address only (any case), for 15 minutes, then the count starts again; a successful login resets the count; 20 failures from one address with different names lock the address; failures older than the lock duration are forgotten; `failed` reports when a lock starts.
+
+### T-127 Only slow password hashes for local users (unit test)
+- Class: `ui.UiPropertiesTest`.
+- Expected: `{bcrypt}`, `{argon2}`, `{pbkdf2}`, `{scrypt}` (also with `@SpringSecurity_v5_8`) are accepted; `{noop}`, `{sha256}`, `{MD5}`, `{SHA-1}`, `{ldap}`, no prefix and an empty hash are refused with a message that shows how to create a bcrypt hash.
+
+### T-128 Failed logins are locked over real HTTP
+- Class: `ui.SecurityHardeningIT#repeatedFailedLoginsLockTheUserNameForThatClient`, `#aClientTryingManyUserNamesIsLocked` (with `max-failures=3`, `max-address-failures=6`; client addresses via `X-Forwarded-For` from the trusted local proxy).
+- Expected: after 3 wrong form logins from 203.0.113.5 the right password redirects to `/login?locked=15`; HTTP Basic gets 429 with `Retry-After` of about 900 s; the same user from 203.0.113.6 and another user from 203.0.113.5 still log in; the page shows "Too many failed logins. Try again in 15 minutes."; `?locked=<b>x` shows nothing; the audit log has `login.locked` with the address and failed logins carry "(from 203.0.113.5)". 6 Basic failures with different names lock 203.0.113.77 for everyone, not 203.0.113.78.
+
+### T-129 Security headers and no inline code
+- Class: `ui.SecurityHardeningIT#pagesCarrySecurityHeadersAndNoInlineCode`.
+- Expected: the login page sends the Content-Security-Policy, `Referrer-Policy: same-origin`, a `Permissions-Policy`, `X-Frame-Options: DENY`, `nosniff`; `/js/omb.js` is served without login; `/login`, `/`, `/config` and `/audit` contain no inline `<script>`, no `on...=` handler, no `style="` and no `javascript:`.
+
+### T-130 Session cookie behind a TLS proxy
+- Class: `ui.SecurityHardeningIT#behindATlsProxyTheSessionCookieIsSecure`.
+- Expected: over plain HTTP the cookie is `HttpOnly; SameSite=Lax` without `Secure`; with `X-Forwarded-Proto: https` it is also `Secure` and HSTS is sent; the login redirect is relative (`/login`).
+- T-128 to T-130 were written together with the implementation and not run against `main`.
+
+### T-131 Opening a dead-letter page is audited
+- Class: `ui.WebUiIT#operatorReviewsResendsAndDeletesDeadLettersAndAdminSeesTheAuditLog` (extended).
+- Expected: an audit entry `dead-letter.view` by `olga` for route `ui-rabbit` with detail `2 dead letters shown`.
+
+### T-132 Dead-letter content can be hidden
+- Class: `ui.DeadLetterContentHiddenIT`.
+- Expected: with `omb.ui.hide-dead-letter-content=true` the page of a dead letter with body `IBAN DE89 ...` contains neither `IBAN` nor `DE89`, but "Content hidden", the header `ombDeadLetterReason` and the reason `unroutable`.
+
+### T-133 Audit entries are log lines too (unit test)
+- Class: `ui.AuditLogTest`.
+- Expected: each `record` writes one INFO line of logger `omb.audit`, e.g. `olga dead-letter.resend ok route=orders target=ID:42` and `eve login failed: Bad credentials (from 203.0.113.5)`, with key-value pairs `omb.audit.user`, `.action`, `.outcome`, `.route`, `.target`.
+
+### T-134 No fallback passwords (unit test)
+- Class: `config.NoDefaultPasswordsTest`.
+- Expected: `application.yml` has `${OMB_DB_PASSWORD}`, `${RABBITMQ_PASSWORD}`, `${IBMMQ_PASSWORD}` without default; `config/dev-local.yml` sets the three passwords of the compose stack.
+
+### T-135 TLS versions and a warning without host name check (unit test)
+- Class: `tls.TlsContextsTest#offersOnlyTls12And13`, `#warnsWhenHostNameVerificationIsOff`.
+- Expected: the SSL context offers only `TLSv1.3` and `TLSv1.2` (true before the change: the JDK default, now pinned by the test); `verify-hostname: false` logs one WARN, a normal context none. The warning test failed before the change.
+
+### T-136 Overview names connections without host name check (unit test)
+- Class: `ui.WeakTlsOverviewTest`.
+- Expected: `ibmmq:central`, `rabbitmq:default`, `rabbitmq:partner` are listed; connections with host name check or without TLS are not; empty when none.
+
+### T-137 Connection tests are audited
+- Class: `configstore.ConfigEditorIT#theConnectionTestFindsMissingQueues` (extended).
+- Expected: an audit entry `config.test` by `ada`, outcome `failed`, detail like `2 checks, 1 failed: ... omb.ed.missing ...`.
+
+### T-138 Unexpected API errors keep internals in the log (unit test)
+- Class: `configstore.ConfigApiErrorsTest`.
+- Expected: a `RuntimeException` with a database host in its text gives 500 and `Internal error; the bridge log has the details under reference <uuid>.` without the host.
+
+### T-139 Helm chart: separate ports and login settings
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_web_ui_and_management_use_separate_ports`, `test_login_and_session_settings`, `test_metrics_are_scrapeable` (extended).
+- Expected: container ports `http` 8080 and `management` 8081; Service ports `http` 8080 and `management` 8081; all probes and the ServiceMonitor use `management`; scrape annotation port `8081`; env `OMB_SESSION_TIMEOUT` (`30m`), `OMB_UI_HIDEDEADLETTERCONTENT` (`false`), `OMB_UI_LOGIN_MAXFAILURES` (`5`), `OMB_UI_LOGIN_MAXADDRESSFAILURES` (`20`), `OMB_UI_LOGIN_LOCKDURATION` (`15m`), each settable.
 - Failed before the chart change.
 
 ## Manual live checks (step 1)

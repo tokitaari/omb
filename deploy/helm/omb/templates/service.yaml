@@ -7,12 +7,16 @@ metadata:
   annotations:
     prometheus.io/scrape: "true"
     prometheus.io/path: /actuator/prometheus
-    prometheus.io/port: "8080"
+    prometheus.io/port: {{ .Values.service.managementPort | quote }}
 spec:
   type: ClusterIP
   ports:
-    - name: management
+    - name: http
       port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+    - name: management
+      port: {{ .Values.service.managementPort }}
       targetPort: management
       protocol: TCP
   selector:

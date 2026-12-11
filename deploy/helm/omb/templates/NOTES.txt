@@ -1,4 +1,5 @@
 Open Message Bridge {{ .Chart.AppVersion }} deployed as {{ include "omb.fullname" . }}.
 
-Health:  kubectl port-forward svc/{{ include "omb.fullname" . }} 8080 && curl localhost:8080/actuator/health
-Metrics: /actuator/prometheus
+Web UI:  port {{ .Values.service.port }} (http); expose only this port through your ingress, with TLS.
+Health:  kubectl port-forward svc/{{ include "omb.fullname" . }} {{ .Values.service.managementPort }} && curl localhost:{{ .Values.service.managementPort }}/actuator/health
+Metrics: /actuator/prometheus on port {{ .Values.service.managementPort }} (management)

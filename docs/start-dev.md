@@ -23,7 +23,8 @@ The stack uses these ports on `localhost`; stop anything else that uses them:
 
 | Port | Service |
 |---|---|
-| 8080 | the bridge (web UI, API, actuator) |
+| 8080 | the bridge (web UI, API) |
+| 8081 | the bridge (health probes, Prometheus metrics) |
 | 5432 | PostgreSQL |
 | 5672, 15672 | RabbitMQ (AMQP, management UI) |
 | 1414, 9443 | IBM MQ (listener, web console) |
@@ -129,7 +130,7 @@ The three files add:
 | [config/dev-local.yml](../config/dev-local.yml) | the local web UI users |
 | [config/dev-oidc.yml](../config/dev-oidc.yml) | login with the Keycloak of the profile `keycloak` |
 
-The bridge is up when `curl http://localhost:8080/actuator/health` reports `"status":"UP"`.
+The bridge is up when `curl http://localhost:8081/actuator/health` reports `"status":"UP"`.
 
 Without Keycloak, start only `docker compose up -d` and leave out `file:config/dev-oidc.yml`. The
 bridge reads the Keycloak configuration at startup and does not start while Keycloak is down.
@@ -415,7 +416,7 @@ console https://localhost:9444/ibmmq/console). The certificate expiry metric lis
 loaded certificates:
 
 ```sh
-curl -s http://localhost:8080/actuator/prometheus | grep omb_tls
+curl -s http://localhost:8081/actuator/prometheus | grep omb_tls
 ```
 
 The script also writes the client certificate as PKCS12 file `dev/tls/certs/client.p12` (password
@@ -452,7 +453,7 @@ restarts), dead letters, the audit log and the configuration versions survive `s
 | Problem | Cause and fix |
 |---|---|
 | Bridge does not start, log says it cannot reach `http://localhost:8180/realms/omb` | Keycloak is not running or not ready yet. Start the profile `keycloak` and wait, or leave out `config/dev-oidc.yml`. |
-| `Port is already in use` / `address already in use` | Another program uses one of the ports in section 1. Stop it, or stop an older bridge (`lsof -i :8080`). |
+| `Port is already in use` / `address already in use` | Another program uses one of the ports in section 1. Stop it, or stop an older bridge (`lsof -i :8080 -i :8081`). |
 | A route shows *Stopped* right after the start | It was stopped in the web UI earlier; the state is kept in PostgreSQL. Start it again in the overview, or reset with `docker compose down`. |
 | Messages stay in `omb.in`, the route counts *Failed* | The target is missing or down: check the connections at the top of the overview and the bridge log. Messages are retried; with a dead-letter endpoint they end there after the last retry. |
 | Queues `omb.in` and so on are missing in RabbitMQ | The RabbitMQ container was created before the definitions existed. Recreate it: `docker compose up -d --force-recreate rabbitmq`. |

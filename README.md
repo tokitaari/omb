@@ -100,6 +100,16 @@ java -jar target/omb-0.1.0-SNAPSHOT.jar \
 Write Camel expressions as `$simple{...}` (for example `$simple{body}`, `$simple{date:now:yyyyMMdd}`).
 Spring resolves `${...}` in configuration itself and would change expressions such as `${date:now:yyyy}`.
 
+Expressions may only use message data: `body`, `header.<name>` (or `headers.<name>`,
+`header[<name>]`), `date:now:...` / `date:header.<name>:...`, `messageId`, `exchangeId`, `routeId`,
+`uuid`, `messageTimestamp`, and after the body or a header the string methods `substring`,
+`toUpperCase`, `toLowerCase`, `trim`, `strip`, `replace`, `length`, `startsWith`, `endsWith`,
+`contains`, `indexOf`, `isEmpty`, `isBlank`, `equals`, `equalsIgnoreCase` and `toString`. Everything
+else, such as `${env:...}`, `${sys...}`, `${bean:...}`, `${exchange...}` or `getClass()`, is refused,
+because it would let whoever edits routes read the secrets of the pod or run code. In file mode
+`omb.config.unrestricted-expressions: true` lifts the limit (logged at start); database mode always
+applies it.
+
 Delivery is at-least-once and ordered per route: a source message is only acknowledged after the
 target confirmed it (RabbitMQ publisher confirms with `mandatory`, IBM MQ transacted sessions,
 Service Bus send acknowledgement) or it was moved to the dead-letter endpoint. RabbitMQ queues and exchanges are not created by the bridge.
@@ -327,9 +337,12 @@ password via an environment variable, e.g. `password: ${OMB_SMB_PASSWORD}`.
 - **As target**, every message becomes one file in `directory`. The name comes from `file-name`
   (Camel Simple expression), otherwise the source file name, otherwise `<timestamp>-<id>.msg`.
   Files are written under a hidden temporary name and renamed when complete; an existing file with
-  the same name is replaced. Names containing `: * ? " < > | \` or control characters are rejected
-  (the message is retried or parked in the dead-letter endpoint), because SMB would otherwise store
-  the content in an alternate data stream that normal readers do not see.
+  the same name is replaced. Names containing `: * ? " < > | \` or control characters are rejected,
+  because SMB would otherwise store the content in an alternate data stream that normal readers do
+  not see. `/` creates subdirectories, but a name must stay inside `directory`: names starting with
+  `/`, with an empty, `.` or `..` part, starting with `.omb-tmp-` or naming a Windows device (`CON`,
+  `NUL`, `COM1`, ...) are rejected too. A rejected name is a message error: the message goes straight
+  to the dead-letter endpoint.
 
 ### Azure Service Bus
 
@@ -473,15 +486,22 @@ The bridge serves a web UI on its HTTP port (8080):
 - **Stop and start routes** (role `operator`). A stopped route consumes nothing; it stays stopped
   after a restart until it is started again (table `OMB_ROUTE_STATE`).
 - **Dead letters** (role `operator`): up to 100 per route with failure details and content;
-  resend or delete each message.
+  resend or delete each message. Opening the page is audited (`dead-letter.view`).
+  `omb.ui.hide-dead-letter-content: true` hides the content and keeps failure details and headers,
+  e.g. when messages hold personal data.
 - **Audit log** (role `admin`): logins, failed logins and every change, with user and outcome
   (table `OMB_AUDIT_LOG`).
 
-Roles include the lower ones (`admin` > `operator` > `viewer`). `/actuator/health/**`,
-`/actuator/info` and `/actuator/prometheus` stay open for probes and Prometheus; everything else
-needs a login.
+Roles include the lower ones (`admin` > `operator` > `viewer`). Everything on the web port 8080
+needs a login. Probes and metrics are on the management port 8081 (`OMB_MANAGEMENT_PORT`):
+`/actuator/health/**`, `/actuator/info` and `/actuator/prometheus` answer without login there, but
+health shows only the status; the components with broker hosts and errors need an admin login
+(`curl -u <admin>:<password> http://localhost:8081/actuator/health`). Route only port 8080 through
+the ingress.
 
-**Local users** are configured under `omb.ui.users` with a password hash:
+**Local users** are configured under `omb.ui.users` with a slow password hash: `{bcrypt}`,
+`{argon2}`, `{pbkdf2}` or `{scrypt}`. Plain text (`{noop}`) and fast hashes such as `{sha256}` are
+refused at start:
 
 ```yaml
 omb:
@@ -491,6 +511,13 @@ omb:
         password: "{bcrypt}$2a$10$..."   # e.g. htpasswd -bnBC 10 "" 'secret' | tr -d ':\n'
         roles: [operator]
 ```
+
+Failed logins of local users (form and HTTP Basic) lock that user name for the client address
+after 5 failures, and a client address that tries many user names after 20, both for 15 minutes
+(`omb.ui.login.max-failures`, `max-address-failures`, `lock-duration`). A locked form login shows
+"Too many failed logins", HTTP Basic gets 429 with `Retry-After`; each lock is audited
+(`login.locked`). The lock counts in memory, which fits the single replica; prefer OIDC for people
+and keep local users for scripts and emergency access.
 
 **OIDC** (Keycloak, Microsoft Entra ID, ...) is switched on with the standard Spring Boot
 properties `spring.security.oauth2.client.registration.<id>.*` and
@@ -568,6 +595,31 @@ omb:
   `--primary`, `--nav-bg`, `--nav-fg`, `--bg`, `--surface` and `--font` (see
   `src/main/resources/static/css/omb.css`). It is not checked, so test it with every update.
 
+### Security of the web UI
+
+- **Headers**: a Content-Security-Policy that allows only the bridge's own scripts, styles, fonts and
+  images (no inline code, no framing), `Referrer-Policy: same-origin`, a restrictive
+  `Permissions-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and HSTS on
+  HTTPS.
+- **Behind an ingress** the bridge trusts `X-Forwarded-For` and `X-Forwarded-Proto` only from private
+  addresses (the proxy), so it sees the real client address for login locks, the session cookie is
+  `Secure` behind TLS and the OIDC redirect URI uses `https`. The ingress must overwrite these
+  headers, not pass on what the client sent. The session cookie is `HttpOnly` and `SameSite=Lax`;
+  sessions end after 30 idle minutes (`OMB_SESSION_TIMEOUT`, Helm `ui.sessionTimeout`).
+- **Audit trail**: every audit entry is also one log line of logger `omb.audit`, with the fields
+  `omb.audit.user`, `.action`, `.outcome`, `.route` and `.target` as key-value pairs. With
+  `logging.structured.format.console: ecs` the bridge logs JSON that a log collector can forward to
+  a SIEM. Keep that copy as the trail of record: the table `OMB_AUDIT_LOG` can be changed by
+  whoever owns the database tables.
+- **Connection tests** are audited (`config.test`), because they connect to the hosts of a draft
+  from inside the cluster. Unexpected API errors answer with a reference to the log line instead of
+  the exception text.
+- **TLS** without host name verification (`verify-hostname: false`) logs a warning and is named on
+  the overview. Only TLS 1.2 and 1.3 are offered.
+- **Passwords**: there are no built-in fallback passwords; the database, RabbitMQ and IBM MQ
+  passwords must come from the environment (Kubernetes Secret). `config/dev-local.yml` holds the
+  passwords of the local compose stack.
+
 ## Kubernetes
 
 Build the image and install the Helm chart:
@@ -596,11 +648,16 @@ helm install omb deploy/helm/omb \
   `podLabels: {azure.workload.identity/use: "true"}`.
 - Exactly one replica with the `Recreate` strategy: each route has a single consumer to keep order,
   so the chart refuses `replicaCount` other than 1.
-- Probes: liveness `/actuator/health/liveness` (does not depend on brokers), readiness
+- Ports: the Service has port `http` (8080, web UI and API; the only one for the ingress) and port
+  `management` (8081, probes and metrics; keep it inside the cluster).
+- Probes on port `management`: liveness `/actuator/health/liveness` (does not depend on brokers), readiness
   `/actuator/health/readiness` (RabbitMQ, IBM MQ, the named connections that routes use and the
   database must be reachable).
-- Metrics: `/actuator/prometheus` (per-route counters such as `camel_exchanges_succeeded_total`);
+- Metrics: `/actuator/prometheus` on port `management` (per-route counters such as `camel_exchanges_succeeded_total`);
   the Service has Prometheus scrape annotations, `metrics.serviceMonitor.enabled=true` adds a ServiceMonitor.
+- Web UI security: `ui.sessionTimeout` (default `30m`), `ui.hideDeadLetterContent` (default
+  `false`), `ui.login.maxFailures`, `ui.login.maxAddressFailures` and `ui.login.lockDuration`
+  (defaults `5`, `20`, `15m`).
 - Alerting: `metrics.prometheusRule.enabled=true` adds a PrometheusRule with alert `OmbDeadLetters`
   (severity `warning`), which fires for a route as soon as a message was dead-lettered within
   `metrics.prometheusRule.window` (default `15m`), and alert `OmbTlsCertificateExpiresSoon`, which
