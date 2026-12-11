@@ -85,6 +85,8 @@ public class ConfigRules {
             endpoint(errors, "omb.routes[" + i + "].target", route.target());
             endpoint(errors, "omb.routes[" + i + "].dead-letter", route.deadLetter());
         }
+        // Routes edited at runtime may only use message data in expressions; no escape hatch here.
+        errors.addAll(ExpressionPolicy.check(config));
         return errors;
     }
 

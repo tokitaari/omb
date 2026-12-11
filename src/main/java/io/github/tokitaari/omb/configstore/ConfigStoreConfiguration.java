@@ -11,6 +11,7 @@ import io.github.tokitaari.omb.config.ActiveConfiguration;
 import io.github.tokitaari.omb.config.ConfigCodec;
 import io.github.tokitaari.omb.config.ConfigFormat;
 import io.github.tokitaari.omb.config.ConfigRules;
+import io.github.tokitaari.omb.config.ExpressionPolicy;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.ui.AuditLog;
 import org.apache.camel.CamelContext;
@@ -54,7 +55,17 @@ public class ConfigStoreConfiguration {
     ActiveConfiguration activeConfiguration(ConfigStoreProperties settings, OmbProperties fromFiles,
             ConfigStore store, ConfigCodec codec, ConfigRules rules, ResourceLoader resources) throws IOException {
         if (settings.source() == ConfigSource.FILE) {
+            List<String> expressions = ExpressionPolicy.check(fromFiles);
+            if (settings.unrestrictedExpressions()) {
+                expressions.forEach(error -> LOG.warn("omb.config.unrestricted-expressions=true allows {}", error));
+            } else {
+                check(expressions, "the route configuration");
+            }
             return new ActiveConfiguration(new ActiveConfiguration.Snapshot(fromFiles, fromFiles, 0));
+        }
+        if (settings.unrestrictedExpressions()) {
+            throw new IllegalStateException("omb.config.unrestricted-expressions is only allowed with"
+                    + " omb.config.source=file: in database mode web UI admins edit the routes");
         }
         ConfigStore.Version version = store.active().orElse(null);
         if (version == null) {
