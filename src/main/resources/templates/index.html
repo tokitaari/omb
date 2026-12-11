@@ -13,6 +13,11 @@
         <span th:text="${c.key}">rabbit</span> <strong th:text="${c.value}">UP</strong>
       </li>
     </ul>
+    <p class="flash warning" th:unless="${withoutHostnameCheck.isEmpty()}">
+      TLS without host name check (<code>verify-hostname: false</code>):
+      <th:block th:each="n, it : ${withoutHostnameCheck}"><code th:text="${n}">rabbitmq:partner</code><span th:unless="${it.last}">, </span></th:block>.
+      Any certificate of the trusted CA is accepted for these connections.
+    </p>
     <h2>Routes</h2>
     <p class="hint">Counters since the last start of the bridge. Refreshes every 5 seconds.</p>
     <table>

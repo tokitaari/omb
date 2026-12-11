@@ -38,8 +38,16 @@ public class RouteOverview {
     private final CamelContext camel;
     private final MeterRegistry meters;
     private final HealthEndpoint health;
+    private final Map<String, io.github.tokitaari.omb.config.TlsSettings> defaultTls;
 
     public RouteOverview(Supplier<OmbProperties> properties, CamelContext camel, MeterRegistry meters, HealthEndpoint health) {
+        this(properties, camel, meters, health, Map.of());
+    }
+
+    /** @param defaultTls TLS of the default connections from the deployment settings, e.g. {@code rabbitmq:default} */
+    public RouteOverview(Supplier<OmbProperties> properties, CamelContext camel, MeterRegistry meters, HealthEndpoint health,
+            Map<String, io.github.tokitaari.omb.config.TlsSettings> defaultTls) {
+        this.defaultTls = defaultTls;
         this.properties = properties;
         this.camel = camel;
         this.meters = meters;
@@ -61,6 +69,23 @@ public class RouteOverview {
                     deadLettered));
         }
         return views;
+    }
+
+    /** Connections that use TLS with {@code verify-hostname: false}, sorted, e.g. {@code rabbitmq:partner}. */
+    public List<String> withoutHostnameCheck() {
+        java.util.TreeSet<String> names = new java.util.TreeSet<>();
+        defaultTls.forEach((name, tls) -> addIfUnchecked(names, name, tls));
+        OmbProperties config = properties.get();
+        config.rabbitmq().connections().forEach((name, c) -> addIfUnchecked(names, "rabbitmq:" + name, c.tls()));
+        config.ibmmq().connections().forEach((name, c) -> addIfUnchecked(names, "ibmmq:" + name, c.tls()));
+        return List.copyOf(names);
+    }
+
+    private static void addIfUnchecked(java.util.Set<String> names, String name,
+            io.github.tokitaari.omb.config.TlsSettings tls) {
+        if (io.github.tokitaari.omb.config.TlsSettings.on(tls) && !tls.verifyHostname()) {
+            names.add(name);
+        }
     }
 
     /** Connection name to status, e.g. {@code rabbit -> UP}. */

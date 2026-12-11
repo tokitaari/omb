@@ -149,12 +149,18 @@ public class ConfigService {
      *
      * @throws ConfigInvalidException if the configuration has errors
      */
-    public List<ConnectionTester.Check> testConnections(String text, ConfigFormat format) {
+    public List<ConnectionTester.Check> testConnections(String text, ConfigFormat format, String user) {
         Validation validation = validate(text, format);
         if (!validation.valid()) {
             throw new ConfigInvalidException(validation.errors());
         }
-        return connections.test(rules.resolve(codec.read(text, format).config()));
+        List<ConnectionTester.Check> checks = connections.test(rules.resolve(codec.read(text, format).config()));
+        // The test connects to hosts named in the draft, from inside the cluster: record who did it.
+        List<String> failed = checks.stream().filter(c -> !c.ok()).map(ConnectionTester.Check::endpoint).toList();
+        audit.record(user, "config.test", null, null, failed.isEmpty(),
+                checks.size() + (checks.size() == 1 ? " check, " : " checks, ") + failed.size() + " failed"
+                        + (failed.isEmpty() ? "" : ": " + String.join(", ", failed)));
+        return checks;
     }
 
     public List<ConfigStore.VersionInfo> versions() {

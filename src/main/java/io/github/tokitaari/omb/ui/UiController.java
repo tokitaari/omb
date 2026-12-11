@@ -129,6 +129,7 @@ public class UiController {
     private void addOverview(Model model) {
         model.addAttribute("routes", overview.routes());
         model.addAttribute("connections", overview.connections());
+        model.addAttribute("withoutHostnameCheck", overview.withoutHostnameCheck());
     }
 
     @FunctionalInterface
