@@ -527,30 +527,40 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `footer.logo` gets a versioned URL and is served; alt text and link are kept; without a logo nothing is shown. Refused with the setting named: a footer logo without `assets-dir`, without `logo-alt`, as a `.css` file, or with an `ftp://` link. In the page the logo follows the footer text as `<a class="footer-logo" href="https://group.example" rel="noopener"><img ... alt="Member of the Example Group" title="Member of the Example Group"></a>`.
 - Did not compile before the implementation.
 
+### T-120 Optional dark-mode logos for the navigation bar and the footer
+- Class: `ui.branding.BrandingTest#darkModeLogosAreUsedInDarkModeAndFallBackToTheLightLogos`, `ui.branding.BrandingDarkLogoIT#inModeAutoTheBrowserPicksTheDarkLogosWhenTheSystemIsDark` and, for mode `dark`, `ui.branding.BrandingIT#loginPageAndPagesAfterLoginShowTheCustomerBranding`.
+- Expected: `logo-dark` and `footer.logo-dark` get versioned URLs and are served (SVG and PNG). Mode `auto`: the light logo is the image and the dark one a `<picture>` source with `media="(prefers-color-scheme: dark)"`, on the login page, in the navigation bar and in the footer (alt text and tooltip kept). Mode `dark`: the dark logo is the image, no `<picture>`; a footer logo without `logo-dark` stays the light one. Mode `light`: the dark logos are never used. Without dark logos the light logos are shown in every mode. Refused with the setting named: a dark logo without its light logo, without `assets-dir`, as a `.css` file, or a missing file.
+- Did not compile before the implementation.
+
+### T-121 The environment badge can have its own color in dark mode
+- Class: `ui.branding.BrandingTest#theEnvironmentBadgeCanHaveItsOwnColorInDarkMode`.
+- Expected: `environment.color-dark` goes with a readable text color (black on `#ffb4ab`) into the dark block (system setting and `data-theme=dark`), while `environment.color` stays in `:root`; without `color-dark` no dark block is written, so the light badge color carries over; `color-dark` alone keeps the gray badge in light mode; `red` is refused naming `omb.branding.environment.color-dark`.
+- Did not compile before the implementation.
+
 ### T-118 Helm chart: branding settings and files
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_branding_settings_become_omb_branding_and_files_come_from_a_configmap`.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
 - Failed before the chart change.
 
-### T-120 A version that is not released yet passes the checks
+### T-122 A version that is not released yet passes the checks
 - Class: `dev.ReleaseScriptTest#anUnreleasedNextVersionPassesTheChecksAndIsNotReleased`; runs `dev/release.sh -C <temp folder>` on a small project (pom.xml, Chart.yaml, CHANGELOG.md, git repository).
 - Steps: pom, chart version and appVersion `0.2.0`, CHANGELOG with an entry under `[Unreleased]` and release `0.1.0`, tag `0.1.0`.
 - Expected: `version` prints `0.2.0`; `check` and `pr-check` pass; `plan` prints `none`.
 
-### T-121 Versions that do not fit together are refused
+### T-123 Versions that do not fit together are refused
 - Class: `dev.ReleaseScriptTest#versionsThatDoNotFitTogetherAreRefused`.
 - Expected: `check` exits with 1 and a message naming the file for: `0.2.0-SNAPSHOT` in the pom ("MAJOR.MINOR.PATCH"), a chart `version` or `appVersion` that differs from the pom, `0.3.0` after release `0.1.0` ("0.1.1, 0.2.0 or 1.0.0"), a CHANGELOG release newer than the pom, entries left under `[Unreleased]` of a cut version, a released version without its link at the end, no `## [Unreleased]` section. `pr-check` fails as well.
 
-### T-122 A cut version is released once; then the version must be raised
+### T-124 A cut version is released once; then the version must be raised
 - Class: `dev.ReleaseScriptTest#aCutVersionIsReleasedOnceAndThenTheVersionMustBeRaised`.
 - Steps: pom `0.2.0`, CHANGELOG with sections `0.2.0` and `0.1.0`, tag `0.1.0`; then tag `0.2.0`.
 - Expected: before the tag `plan` prints `release`, `notes 0.2.0` and `notes 0.1.0` print exactly their section, `notes 9.9.9` fails naming the version; after the tag `plan` prints `none`, `check` passes and `pr-check` fails with "0.2.0 is already released" and the files to change.
 
-### T-123 This repository's versions fit together
+### T-125 This repository's versions fit together
 - Class: `dev.ReleaseScriptTest#thisRepositoryPassesTheChecks`.
 - Expected: the pom version is `MAJOR.MINOR.PATCH`, `check` passes without output, and if the version has a CHANGELOG section, its release notes have subsections and no other version's heading.
 
-### T-124 Helm chart: the default image is the released image of the chart version
+### T-126 Helm chart: the default image is the released image of the chart version
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_image_defaults_to_the_released_image_of_the_chart_version`.
 - Expected: `Chart.yaml` `version` equals `appVersion`; by default the container image is `ghcr.io/tokitaari/omb:<version>`; `image.repository` and `image.tag` still replace it.
 - Failed before the chart change (image `omb:0.1.0`).
@@ -824,7 +834,9 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | message-errors branch | `mvn verify` | 299 run (177 unit + 122 integration), 2 failures: `DeadLetterDetailsIT` (T-31, T-32) used a failing transform to test retries, which is now a message error parked after one attempt. The test now uses a missing target queue; `DeadLetterDetailsIT` alone afterwards: 2 run, 0 failures. The new tests T-102 to T-108 failed before the implementation (T-102: 6 of 8) |
 | 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
 | 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
-| 2026-12-11 | releases branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 314 run (189 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-120 to T-123 failed before `dev/release.sh` existed; T-117 failed before the git commit was added; T-124 failed before the chart change |
+| 2026-12-11 | dark-mode logos branch | `mvn verify` | 312 run (186 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-120 did not compile before the implementation; live check with `config/branding-example.yml`: the browser loads `logo.svg`/`group.svg` in light and `logo-dark.svg`/`group-dark.svg` in dark system mode |
+| 2026-12-11 | dark-mode logos branch, badge color | `mvn verify` | 313 run (187 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-121 did not compile before the implementation; live check: `/branding/theme.css` has `--env-bg:#b3261e` in `:root` and `#ffd166` with black text in the dark blocks |
+| 2026-12-11 | releases branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 314 run (189 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-122 to T-125 failed before `dev/release.sh` existed; T-117 failed before the git commit was added; T-126 failed before the chart change |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 

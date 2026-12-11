@@ -70,7 +70,7 @@ dev/release.sh notes 0.1.0
 - `notes` prints the CHANGELOG section of a version.
 
 The workflow `.github/workflows/ci.yml` runs `pr-check`, `mvn verify` and the Helm chart tests on
-every pull request. `ReleaseScriptTest` (T-120 to T-123) tests the script.
+every pull request. `ReleaseScriptTest` (T-122 to T-125) tests the script.
 
 ## If a release fails
 

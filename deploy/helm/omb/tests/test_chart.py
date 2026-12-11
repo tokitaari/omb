@@ -38,7 +38,7 @@ class ChartTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_image_defaults_to_the_released_image_of_the_chart_version(self):
-        # T-124: chart version = appVersion = release version; the image comes from the release workflow.
+        # T-126: chart version = appVersion = release version; the image comes from the release workflow.
         with open(os.path.join(CHART, "Chart.yaml")) as f:
             chart = yaml.safe_load(f)
         self.assertEqual(chart["version"], str(chart["appVersion"]))
