@@ -119,7 +119,7 @@ branding:
   #            logo: group.svg, logoAlt: "Member of the Example Group", logoUrl: "https://group.example",
   #            logoDark: group-dark.svg}
   #   login: {welcomeText: "Only for ACME operators."}
-  #   environment: {label: PROD, color: "#b3261e"}
+  #   environment: {label: PROD, color: "#b3261e", colorDark: "#ffd166"}  # colorDark optional, default color
   settings: {}
   # Name of an existing ConfigMap with the files (logo, favicon, fonts, custom CSS), mounted read-only
   # at /branding, which becomes omb.branding.assets-dir. Create it with

@@ -38,3 +38,4 @@ omb:
     environment:
       label: PROD
       color: "#b3261e"
+      color-dark: "#ffd166"
