@@ -12,6 +12,12 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- The default RabbitMQ and IBM MQ connections can be switched off (#PRNUM) with
+  `omb.rabbitmq.enabled: false` and `omb.ibmmq.enabled: false` (Helm values `rabbitmq.enabled`
+  and `ibmmq.enabled`, both `true` by default), so a bridge with only SMB shares, Service Bus or
+  named connections needs no such broker and becomes ready without one. A switched-off default
+  connection is never opened and not checked by readiness, the editor lists it as switched off,
+  and routes that would use it are refused at start-up, on validation and in the connection test.
 - The web UI can carry a customer's branding (#26), configured under `omb.branding` (Helm value
   `branding.settings`): the product name in the navigation bar, tab titles and login page, a logo and
   favicon, the primary, navigation and background colors, a font with its own WOFF2 files, a footer

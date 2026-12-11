@@ -532,6 +532,25 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
 - Failed before the chart change.
 
+### T-120 Endpoints on a switched-off default connection are refused
+- Class: `config.ConfigRulesTest#endpointsOnASwitchedOffDefaultConnectionAreRefused`.
+- Expected: with both default connections on, a configuration with an SMB-only route, a route on the default RabbitMQ connection and a route from a named RabbitMQ connection to the default IBM MQ connection passes. With `omb.rabbitmq.enabled=false` and `omb.ibmmq.enabled=false`, `check` and `checkDefaultConnections` report exactly `omb.routes[1].source` (default RabbitMQ) and `omb.routes[2].target` (default IBM MQ), each naming the setting and where to define a named connection; SMB endpoints and the named connection pass. With IBM MQ switched on again only the RabbitMQ error remains. Without the settings both default connections are on.
+- Did not compile before the implementation.
+
+### T-121 An SMB-only bridge is ready and moves files without brokers
+- Class: `bridge.SmbOnlyIT#anSmbOnlyBridgeIsReadyAndMovesFilesWithoutBrokers`; PostgreSQL and Samba only, both default connections switched off and pointed at a closed port.
+- Expected: `/actuator/health/readiness` answers 200 `UP` with `db` and without `rabbit` or `jms`; no `ibmMqConnectionFactory` bean; a file in `smbonly-in` arrives unchanged in `smbonly-out`; the editor lists both default connections as `switched off (omb.<system>.enabled=false)`.
+- Failed before the implementation: the start stopped with "Health contributor 'jms' defined in 'management.endpoint.health.group.readiness.include' does not exist" (checked again by restoring the old `application.yml`).
+
+### T-122 A route on a switched-off default connection stops the start
+- Class: `bridge.SmbOnlyIT#aRouteOnASwitchedOffDefaultConnectionStopsTheStart`.
+- Expected: a bridge started from configuration files with a RabbitMQ to IBM MQ route on the default connections and both switched off does not start; the cause names `omb.routes[0].source` (RabbitMQ) and `omb.routes[0].target` (IBM MQ).
+
+### T-123 Helm chart: default connections can be switched off
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_default_rabbitmq_and_ibmmq_connections_can_be_switched_off`.
+- Expected: by default `OMB_RABBITMQ_ENABLED` and `OMB_IBMMQ_ENABLED` are `true` and the host, queue manager and password variables are set. With `rabbitmq.enabled=false` and `ibmmq.enabled=false` both are `false`, and none of `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `OMB_RABBITMQ_TLS_*`, `IBMMQ_QMGR`, `IBMMQ_CHANNEL`, `IBMMQ_CONN_NAME`, `IBMMQ_USER`, `IBMMQ_PASSWORD`, `OMB_IBMMQ_TLS_*` is set; `OMB_DB_PASSWORD` stays.
+- Failed before the chart change.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -801,6 +820,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | message-errors branch | `mvn verify` | 299 run (177 unit + 122 integration), 2 failures: `DeadLetterDetailsIT` (T-31, T-32) used a failing transform to test retries, which is now a message error parked after one attempt. The test now uses a missing target queue; `DeadLetterDetailsIT` alone afterwards: 2 run, 0 failures. The new tests T-102 to T-108 failed before the implementation (T-102: 6 of 8) |
 | 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
 | 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
+| 2026-12-11 | optional-brokers branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 313 run (186 unit + 127 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-120 did not compile before the implementation; T-121 failed with the old `application.yml`; T-123 failed before the chart change |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -892,3 +912,16 @@ signed in as `ada`. Screenshots in the project files under `omb/branding/`.
 | Footer logo `group.svg` with alt text and link (added later the same day) | Logo right after "ACME Corp · IT Operations", loaded, alt and tooltip "Member of the Example Group", link `https://group.example/`, readable in light and dark mode, no console errors | Passed (09) |
 | Found during the check | In dark mode the built-in palette replaced the brand's navigation color; a white logo was invisible on the white login card; with a red brand color *Edit* and *Remove* looked alike; the contrast warning was repeated under `colors-dark` | Fixed (T-110, T-114 extended; login logo on the navigation color; outlined destructive buttons) |
 
+## Manual live checks (bridge without RabbitMQ and IBM MQ)
+
+Run with only `docker compose up -d --wait postgres samba` (no RabbitMQ, no IBM MQ) and the bridge
+with `config/example-smb-only.yml` and `config/dev-local.yml`. Screenshots in the project files under
+`omb/optional-brokers/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| Readiness after the start | 200 `UP` with `db`, `rabbitConnections`, `ibmmqConnections`, `readinessState`; no `rabbit`, no `jms`; no RabbitMQ or IBM MQ line in the log | Passed (01) |
+| Upload `order-42.xml` to `outbox` with `smbclient` | Within 6 s the file is in `archive` | Passed (02) |
+| Editor as `ada` | Both `default` connections listed as switched off | Passed (03) |
+| `POST /api/config/validate` and `/api/config/test` with a route on the default RabbitMQ connection | Refused: `omb.routes[0].source: uses the default RabbitMQ connection, which is switched off (omb.rabbitmq.enabled=false); name a connection under omb.rabbitmq.connections` | Passed |
+| Start with `config/example-routes.yml` and `--omb.rabbitmq.enabled=false` | Start stops: `Cannot start with the configuration files: omb.routes[0].target: uses the default RabbitMQ connection, which is switched off (omb.rabbitmq.enabled=false)...` | Passed |

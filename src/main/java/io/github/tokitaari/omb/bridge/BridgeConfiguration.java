@@ -6,6 +6,7 @@ import java.time.Duration;
 import javax.sql.DataSource;
 
 import io.github.tokitaari.omb.config.ActiveConfiguration;
+import io.github.tokitaari.omb.config.DefaultConnections;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.tls.TlsCertificateMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -17,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Wires the configured bridge routes into Camel. */
@@ -36,9 +38,10 @@ public class BridgeConfiguration {
             ReliableRabbitSender reliableRabbitSender,
             @Qualifier("ibmMqConnectionFactory") ObjectProvider<jakarta.jms.ConnectionFactory> ibmMqConnectionFactory,
             @Value("${omb.rabbitmq.confirm-timeout:10s}") Duration confirmTimeout,
-            ObjectProvider<TlsCertificateMetrics> tlsCertificateMetrics) {
+            ObjectProvider<TlsCertificateMetrics> tlsCertificateMetrics, Environment environment) {
         return new MessagingConnections(camelContext, connectionFactory, reliableRabbitSender,
-                ibmMqConnectionFactory.getIfAvailable(), confirmTimeout, tlsCertificateMetrics.getIfAvailable());
+                ibmMqConnectionFactory.getIfAvailable(), confirmTimeout, tlsCertificateMetrics.getIfAvailable(),
+                DefaultConnections.of(environment));
     }
 
     @Bean(destroyMethod = "close")
