@@ -12,7 +12,7 @@ made the change.
 ## [Unreleased]
 
 ### Added
-- Dead letters can be downloaded from the web UI (#PRNUM) as the original bytes, under the
+- Dead letters can be downloaded from the web UI (#34) as the original bytes, under the
   original SMB file name where known; every download is written to the audit log
   (`dead-letter.download`).
 - The web UI can show its own logos in dark mode (#27): `omb.branding.logo-dark` and
@@ -220,7 +220,7 @@ made the change.
 
 ### Changed
 - The dead-letter page shows binary content, such as a PDF from an SMB share, as a hex dump of the
-  first 4 KB instead of unreadable text (#PRNUM), and text only up to 64 KB, so very large messages
+  first 4 KB instead of unreadable text (#34), and text only up to 64 KB, so very large messages
   no longer slow the page down.
 - The web UI has a footer with the bridge version and a default favicon, and destructive buttons
   such as *Stop*, *Delete* and *Remove* are outlined in red, so they stay distinct from primary
