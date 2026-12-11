@@ -809,3 +809,16 @@ Run with `docker compose --profile servicebus up -d --wait`, `dev/loopback-setup
 | Dead-letter page of `DPCU2-rabbit-to-smb` | Only its own dead letter (`STATUS_ACCESS_DENIED`), sharing note with the other route | Passed (03) |
 | Dead-letter page of `DPCU1-ibm-to-smb` (own queue) | No sharing note | Passed (04) |
 | Share repaired, *Resend* on `DPCU2-rabbit-to-smb` | The message arrives in `smb_from_DPCU2`; the page shows no dead letters; `DPCU2-smb-to-rabbit` still shows its own; the queue holds 2 messages (that one and the one put by hand) | Passed (05, 06) |
+
+## Manual live checks (message errors)
+
+Run with `docker compose up -d --wait`, queue `DEV.LIVE.SMALL` with `MAXMSGL(1000)` on QM1, and the bridge in database mode seeded with two routes: `live-transform` (RabbitMQ `live.in` → `live.out`, transform `$simple{body.substring(5)}`, retry forever) and `live-mq-size` (RabbitMQ `live.mq.in` → IBM MQ `DEV.LIVE.SMALL`, 5 retries from 10 s); both park dead letters in the shared RabbitMQ queue `live.dlq`. Signed in as `ada`. Screenshots in the project files under `omb/message-errors/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| Publish `abc`, `1234567` to `live.in` and a 2000-byte message and `small` to `live.mq.in` | Within 4 s: `live.out` holds `67`, `DEV.LIVE.SMALL` holds 1 message, `live.dlq` holds 2 messages | Passed |
+| Dead-letter page of `live-transform` | Only `abc`, marked *Message error, not retried*, "1 attempt", reason names the transform | Passed (01) |
+| Dead-letter page of `live-mq-size` | Only the 2000-byte message, marked *Message error, not retried*, reason 2030 `MQRC_MSG_TOO_BIG_FOR_Q` | Passed (02) |
+| Route form: enter `java.lang.NumberFormatException` in *Also park at once* and save to the draft | The draft contains `dead-letter-immediately-on` | Passed (03, 04) |
+| Found during the check | The page said "1 attempts"; now "1 attempt" | Fixed |
+

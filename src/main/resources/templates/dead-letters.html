@@ -38,7 +38,7 @@
       <span class="badge" th:if="${d.headers['ombDeadLetterKind'] == 'message-error'}"
             title="The message itself caused the failure, so it was parked after the first attempt">Message error, not retried</span>
       <span th:if="${d.headers['ombDeadLetterAttempts'] != null}"
-            th:text="${d.headers['ombDeadLetterAttempts']} + ' attempts'">3 attempts</span>
+            th:text="${d.headers['ombDeadLetterAttempts']} + (${d.headers['ombDeadLetterAttempts'] == '1'} ? ' attempt' : ' attempts')">3 attempts</span>
       <span class="actions">
         <form th:if="${resendable}" th:action="@{/routes/{r}/dead-letters/{id}/resend(r=${routeId},id=${d.id})}" method="post">
           <button class="button">Resend</button>
