@@ -12,7 +12,7 @@ made the change.
 ## [Unreleased]
 
 ### Added
-- Scripts can call the API with bearer tokens from the identity provider (#PRNUM), for example
+- Scripts can call the API with bearer tokens from the identity provider (#33), for example
   from the client credentials flow of a Keycloak service account or an Entra ID app registration:
   `spring.security.oauth2.resourceserver.jwt.issuer-uri` with the required `audiences` (Helm values
   `api.jwt.issuerUri` and `api.jwt.audiences`). Roles come from the token like those of a web UI
