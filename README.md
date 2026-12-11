@@ -550,6 +550,7 @@ omb:
     environment:
       label: PROD                    # badge in the navigation bar, login page and tab titles
       color: "#b3261e"               # default gray
+      color-dark: "#ffd166"          # optional badge color in dark mode, default: color
 ```
 
 - Files are served by the bridge under `/branding/assets/...`, open without login because the
@@ -563,6 +564,8 @@ omb:
   the browser picks the logo that matches the system setting; with `mode: dark` the dark logos are
   always shown and with `mode: light` never. A dark navigation logo is useful when
   `colors-dark.nav-background` gives the navigation bar a different color in dark mode.
+- The same goes for `environment.color-dark`: the badge keeps `environment.color` in dark mode
+  unless it is set. Its text is black or white, whichever reads better.
 - SVG files are served with a Content-Security-Policy that keeps scripts in them from running.
 - The bridge does not start when a color, text, link or file is invalid; the message names the
   setting. Colors with too little contrast for text (below WCAG AA, 4.5:1) start but are logged as
