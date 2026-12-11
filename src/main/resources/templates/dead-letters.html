@@ -51,13 +51,13 @@
     </header>
     <p class="reason" th:text="${d.headers['ombDeadLetterReason'] ?: 'No failure details on this message.'}">reason</p>
     <details>
-      <summary th:text="'Content (' + ${d.body.length} + ' bytes)'">Content</summary>
-      <pre th:text="${d.bodyText}">body</pre>
+      <summary th:text="${hideContent} ? 'Content hidden (' + ${d.body.length} + ' bytes), headers' : 'Content (' + ${d.body.length} + ' bytes)'">Content</summary>
+      <pre th:unless="${hideContent}" th:text="${d.bodyText}">body</pre>
       <table class="headers">
         <tr th:each="h : ${d.headers}"><td th:text="${h.key}">k</td><td th:text="${h.value}">v</td></tr>
       </table>
     </details>
-    <pre class="preview" th:text="${#strings.abbreviate(d.bodyText, 300)}">preview</pre>
+    <pre class="preview" th:unless="${hideContent}" th:text="${#strings.abbreviate(d.bodyText, 300)}">preview</pre>
   </article>
 </main>
 <footer th:replace="~{layout :: footer}"></footer>

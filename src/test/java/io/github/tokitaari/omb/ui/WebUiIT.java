@@ -206,6 +206,10 @@ class WebUiIT {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(audit).contains("olga", "dead-letter.resend", "dead-letter.delete", parked.get(0).id(),
                 parked.get(1).id());
+        // T-131: reading message content is audited too.
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM OMB_AUDIT_LOG WHERE username = 'olga'"
+                + " AND action = 'dead-letter.view' AND route_id = 'ui-rabbit' AND detail = '2 dead letters shown'",
+                Integer.class)).isGreaterThanOrEqualTo(1);
     }
 
     private RouteOverview.RouteView route() {

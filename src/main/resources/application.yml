@@ -1,10 +1,11 @@
 spring:
   application:
     name: omb
+  # No fallback passwords: a missing variable stops the start. Local development: config/dev-local.yml.
   datasource:
     url: ${OMB_DB_URL:jdbc:postgresql://localhost:5432/omb}
     username: ${OMB_DB_USER:omb}
-    password: ${OMB_DB_PASSWORD:omb-secret}
+    password: ${OMB_DB_PASSWORD}
   sql:
     init:
       # Creates the duplicate-detection table if it does not exist.
@@ -13,7 +14,7 @@ spring:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:omb}
-    password: ${RABBITMQ_PASSWORD:omb-secret}
+    password: ${RABBITMQ_PASSWORD}
     # Required for guaranteed delivery to RabbitMQ (see ReliableRabbitSender).
     publisher-confirm-type: correlated
     publisher-returns: true
@@ -35,7 +36,7 @@ omb:
     channel: ${IBMMQ_CHANNEL:DEV.APP.SVRCONN}
     conn-name: ${IBMMQ_CONN_NAME:localhost(1414)}
     user: ${IBMMQ_USER:app}
-    password: ${IBMMQ_PASSWORD:omb-secret}
+    password: ${IBMMQ_PASSWORD}
 
 camel:
   main:

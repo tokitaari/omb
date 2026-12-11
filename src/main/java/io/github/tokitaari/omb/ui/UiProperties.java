@@ -13,9 +13,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param oidc  how roles are read from the identity provider; the provider itself is configured
  *              with the standard {@code spring.security.oauth2.client.*} properties
  * @param login brute-force protection of local users
+ * @param hideDeadLetterContent the dead-letter page shows failure details and headers but not the message
+ *              content, e.g. when messages hold personal data; default false
  */
 @ConfigurationProperties(prefix = "omb.ui")
-public record UiProperties(List<LocalUser> users, Oidc oidc, Login login) {
+public record UiProperties(List<LocalUser> users, Oidc oidc, Login login, boolean hideDeadLetterContent) {
 
     public UiProperties {
         users = users == null ? List.of() : List.copyOf(users);

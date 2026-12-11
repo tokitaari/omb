@@ -71,8 +71,8 @@ Run the application against it:
 
 ```sh
 mvn package -DskipITs
-java -jar target/omb-0.1.0-SNAPSHOT.jar
-curl http://localhost:8080/actuator/health
+java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file:config/dev-local.yml
+curl http://localhost:8081/actuator/health
 ```
 
 ## Configuring bridge routes
@@ -81,7 +81,8 @@ Routes are defined under `omb.routes` in any Spring Boot configuration source. S
 [config/example-routes.yml](config/example-routes.yml):
 
 ```sh
-java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file:config/example-routes.yml
+java -jar target/omb-0.1.0-SNAPSHOT.jar \
+  --spring.config.additional-location=file:config/example-routes.yml,file:config/dev-local.yml
 ```
 
 | Key | Meaning |
