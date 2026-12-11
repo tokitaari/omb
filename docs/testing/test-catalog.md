@@ -349,8 +349,8 @@ No mocks are used: every test talks to a real broker or share.
 - Mutation checks: abandoning instead of deferring passed messages makes the first test fail (Service Bus moved `dl-1` away after two deliveries); without mapping `ombDeadLetterSessionId` back on resend the session test fails.
 
 ### T-80 Local quick start logins
-- Class: `dev.DevQuickstartIT` (9 tests), bridge started with `config/dev-local.yml` and `config/dev-oidc.yml` (issuer moved to the test Keycloak's random port), Keycloak 26.4 with the dev realm `dev/keycloak/omb-realm.json`.
-- Expected: `ada`, `otto` and `vera` log in through the local form with their documented passwords and see the overview as admin, operator and viewer; a wrong password goes back to `/login?error`; the login page offers "Log in with Keycloak"; `kim`, `kate` and `vic` log in through Keycloak as admin, operator and viewer; `nora` (no bridge role) gets 403.
+- Class: `dev.DevQuickstartIT` (11 tests), bridge started with `config/dev-local.yml` and `config/dev-oidc.yml` (issuer moved to the test Keycloak's random port), Keycloak 26.4 with the dev realm `dev/keycloak/omb-realm.json`.
+- Expected: `ada`, `otto` and `vera` log in through the local form with their documented passwords and see the overview as admin, operator and viewer; a wrong password goes back to `/login?error`; the login page offers "Log in with Keycloak"; `kim`, `kate` and `vic` log in through Keycloak as admin, operator and viewer; `gus` logs in as operator through the group `/IT/omb-operators`; `nora` (no bridge role) and `pat` (only in `/Partners/omb-operators`) get 403.
 - Mutation check: with `ada` changed to operator in `config/dev-local.yml` the local login test fails.
 
 ### T-81 Local quick start files fit together
@@ -542,6 +542,27 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
 - Failed before the chart change.
 
+### T-124 Several claims and several roles or groups per bridge role
+- Class: `ui.OidcRoleMapperTest#readsSeveralClaimsAndSeveralGroupsPerRole`.
+- Expected: with `roles-claims: [roles, groups]` a viewer value in `roles` and an operator group in `groups` give both roles; a distinguished name with commas is matched as one value; two configured values give admin and viewer; configured lists replace the default names (`omb-viewer`, `omb-operator`, `omb-admin` give nothing); no case folding or partial matches; the single settings and the lists are combined, a claim named twice is read once.
+- Did not compile before the implementation.
+
+### T-125 Keycloak group paths are matched safely
+- Class: `ui.OidcRoleMapperTest#matchesKeycloakGroupPathsSafely`.
+- Expected: the configured name `omb-viewers` matches the top-level path `/omb-viewers`; `/IT/omb-operators` matches only its full path, not `omb-operators`; `/Partners/omb-admins` does not match `omb-admins`, `/IT/omb-viewers` does not match `omb-viewers`.
+
+### T-126 The Entra ID groups overage is recognized
+- Class: `ui.OidcRoleMapperTest#recognizesTheEntraIdGroupsOverage`.
+- Expected: `_claim_names` with `groups` is an overage when the `groups` claim is read (the bridge logs a warning); a normal `groups` claim, a malformed `_claim_names` and a configuration that does not read groups are not.
+
+### T-127 Helm chart: several claims and groups per role
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_web_ui_oidc_reads_several_claims_and_groups_per_role`.
+- Expected: by default `OMB_UI_OIDC_ROLES_CLAIM` is `roles`, the single role variables are empty (the bridge's defaults apply) and no list variables are set. `rolesClaims`, `adminRoles`, `operatorRoles` and `viewerRoles` become indexed variables such as `OMB_UI_OIDC_ADMINROLES_0_`, so a distinguished name with commas stays one value.
+- Failed before the chart change.
+
+### T-128 Login through a Keycloak group
+- Class: `ui.OidcLoginIT#userInAConfiguredGroupCanOperate` and `#userInAGroupOfTheSameNameElsewhereIsRefused`; test realm with a "Group Membership" mapper (claim `groups`, full path), bridge with `roles-claims: [roles, groups]` and `operator-roles: [omb-operator, /IT/omb-operators]`.
+- Expected: `gus`, who has no realm role but is in `/IT/omb-operators`, sees the overview as operator with *Stop*; `pat`, only in `/Partners/omb-operators`, gets 403. `kate` (realm role) still logs in as operator.
 ### T-133 Dead-letter content is shown as text or hex
 - Class: `deadletter.DeadLetterContentTest` (2 tests).
 - Expected: UTF-8 text with umlauts, tabs and line breaks and an empty body are printable; a PDF (marked as text by the SMB store), a NUL byte, invalid UTF-8 and an escape character are not. The hex dump has offset, 16 bytes in two groups of 8 and the ASCII column, and the last line is padded. Pages show at most 64 KB of text (never half a multi-byte character) and 4 KB as hex and say so. Download names: the original SMB file name with unsafe characters and leading dots replaced (`..\x"y.pdf` becomes `___x_y.pdf`), an id with an extension as it is, otherwise the id with `.txt` or `.bin`.
@@ -822,6 +843,8 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
 | 2026-12-11 | dark-mode logos branch | `mvn verify` | 312 run (186 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-120 did not compile before the implementation; live check with `config/branding-example.yml`: the browser loads `logo.svg`/`group.svg` in light and `logo-dark.svg`/`group-dark.svg` in dark system mode |
 | 2026-12-11 | dark-mode logos branch, badge color | `mvn verify` | 313 run (187 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-121 did not compile before the implementation; live check: `/branding/theme.css` has `--env-bg:#b3261e` in `:root` and `#ffd166` with black text in the dark blocks |
+| 2026-12-11 | oidc-groups branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 317 run (188 unit + 129 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-124 to T-126 did not compile before the implementation; T-127 failed before the chart change |
+| 2026-12-11 | oidc-groups branch after merging main (PR 27, 29) | `mvn verify -Dit.test=BrandingIT,OidcLoginIT` and the chart tests | 190 unit + 7 integration run, 0 failures; chart: 23 run, 0 failures |
 | 2026-12-11 | dead-letter-content branch (with main up to PR 29) | `mvn verify` | 317 run (189 unit + 128 integration), 0 failures, 0 errors, 0 skipped. T-133 did not compile before the implementation |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
@@ -914,6 +937,20 @@ signed in as `ada`. Screenshots in the project files under `omb/branding/`.
 | Footer logo `group.svg` with alt text and link (added later the same day) | Logo right after "ACME Corp · IT Operations", loaded, alt and tooltip "Member of the Example Group", link `https://group.example/`, readable in light and dark mode, no console errors | Passed (09) |
 | Found during the check | In dark mode the built-in palette replaced the brand's navigation color; a white logo was invisible on the white login card; with a red brand color *Edit* and *Remove* looked alike; the contrast warning was repeated under `colors-dark` | Fixed (T-110, T-114 extended; login logo on the navigation color; outlined destructive buttons) |
 
+## Manual live checks (OIDC groups)
+
+Run with `docker compose --profile keycloak up -d --wait postgres rabbitmq samba keycloak` (dev realm with the new
+groups and users) and the bridge with `config/dev-local.yml` and `config/dev-oidc.yml` without its `omb.ui.oidc`
+block; the role settings came from indexed environment variables as the Helm chart sets them
+(`OMB_UI_OIDC_ROLESCLAIMS_0_=roles`, `..._1_=groups`, `OMB_UI_OIDC_OPERATORROLES_0_=omb-operator`,
+`..._1_=/IT/omb-operators`, `OMB_UI_OIDC_ADMINROLES_0_=omb-admin`, `OMB_UI_OIDC_VIEWERROLES_0_=omb-viewer`).
+Chromium (Playwright). Screenshots in the project files under `omb/oidc-groups/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| `gus` (no realm role, group `/IT/omb-operators`) logs in through Keycloak | Overview as `gus` with the role operator | Passed (01) |
+| `pat` (only in `/Partners/omb-operators`) logs in through Keycloak | Refused with 403 (the existing error page, as for `nora`) | Passed (02) |
+| `kate` (realm role `omb-operator`) logs in | Overview as operator: roles and groups work side by side | Passed (03) |
 ## Manual live checks (dead-letter content)
 
 Run with `docker compose up -d --wait postgres rabbitmq samba` and the bridge with `config/dev-local.yml` and a

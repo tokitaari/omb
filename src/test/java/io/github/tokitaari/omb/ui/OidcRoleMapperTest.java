@@ -8,7 +8,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.GrantedAuthority;
 
-/** Maps identity-provider roles or groups to UI roles. See docs/testing/test-catalog.md (T-46). */
+/** Maps identity-provider roles or groups to UI roles. See docs/testing/test-catalog.md (T-46, T-124, T-125, T-126). */
 class OidcRoleMapperTest {
 
     private static List<String> map(UiProperties.Oidc oidc, Map<String, Object> claims) {
@@ -44,5 +44,58 @@ class OidcRoleMapperTest {
         assertThat(map(oidc, Map.of())).isEmpty();
         assertThat(map(oidc, Map.of("realm_access", "not a map"))).isEmpty();
         assertThat(map(oidc, Map.of("realm_access", Map.of("roles", 42)))).isEmpty();
+    }
+
+    /** T-124 */
+    @Test
+    void readsSeveralClaimsAndSeveralGroupsPerRole() {
+        UiProperties.Oidc oidc = new UiProperties.Oidc(null, List.of("roles", "groups"), null, null, null,
+                List.of("0b1c-viewers"), List.of("OMB Operators", "CN=OMB-Ops,OU=Groups,DC=corp,DC=example"),
+                List.of("4f2a-admins"));
+        // Viewer from the "roles" claim, operator from the "groups" claim.
+        assertThat(map(oidc, Map.of("roles", List.of("0b1c-viewers"), "groups", List.of("OMB Operators"))))
+                .containsExactly("ROLE_OPERATOR", "ROLE_VIEWER");
+        // Configured lists replace the default names.
+        assertThat(map(oidc, Map.of("roles", List.of("omb-viewer", "omb-operator", "omb-admin")))).isEmpty();
+        // A distinguished name with commas is one value, not three.
+        assertThat(map(oidc, Map.of("groups", List.of("CN=OMB-Ops,OU=Groups,DC=corp,DC=example"))))
+                .containsExactly("ROLE_OPERATOR");
+        assertThat(map(oidc, Map.of("groups", List.of("4f2a-admins", "0b1c-viewers"))))
+                .containsExactly("ROLE_ADMIN", "ROLE_VIEWER");
+        // Exact match only: no case folding, no partial names.
+        assertThat(map(oidc, Map.of("groups", List.of("omb operators", "4f2a-admins-old", "CN=OMB-Ops")))).isEmpty();
+        // The single settings still work next to the lists, and a claim named twice counts once.
+        UiProperties.Oidc both = new UiProperties.Oidc("groups", List.of("groups"), null, null, "omb-admin", null, null,
+                List.of("Admins"));
+        assertThat(map(both, Map.of("groups", List.of("Admins")))).containsExactly("ROLE_ADMIN");
+        assertThat(both.claims()).containsExactly("groups");
+        assertThat(both.adminValues()).containsExactly("omb-admin", "Admins");
+    }
+
+    /** T-125 */
+    @Test
+    void matchesKeycloakGroupPathsSafely() {
+        UiProperties.Oidc oidc = new UiProperties.Oidc("groups", null, null, null, null,
+                List.of("omb-viewers"), List.of("/IT/omb-operators"), List.of("omb-admins"));
+        // Keycloak sends full paths: a top-level group "/omb-viewers" matches the name "omb-viewers".
+        assertThat(map(oidc, Map.of("groups", List.of("/omb-viewers")))).containsExactly("ROLE_VIEWER");
+        // A sub-group needs its full path ...
+        assertThat(map(oidc, Map.of("groups", List.of("/IT/omb-operators")))).containsExactly("ROLE_OPERATOR");
+        assertThat(map(oidc, Map.of("groups", List.of("omb-operators")))).isEmpty();
+        // ... and a group of the same name elsewhere in the tree is not the configured one.
+        assertThat(map(oidc, Map.of("groups", List.of("/Partners/omb-admins", "/IT/omb-viewers")))).isEmpty();
+    }
+
+    /** T-126 */
+    @Test
+    void recognizesTheEntraIdGroupsOverage() {
+        OidcRoleMapper mapper = new OidcRoleMapper(new UiProperties.Oidc("groups", null, null, null, null, null, null,
+                null));
+        assertThat(mapper.groupsOverage(Map.of("_claim_names", Map.of("groups", "src1")))).isTrue();
+        assertThat(mapper.groupsOverage(Map.of("groups", List.of("a")))).isFalse();
+        assertThat(mapper.groupsOverage(Map.of("_claim_names", "broken"))).isFalse();
+        // Only relevant when groups are read at all.
+        assertThat(new OidcRoleMapper(new UiProperties.Oidc(null, null, null, null)).groupsOverage(
+                Map.of("_claim_names", Map.of("groups", "src1")))).isFalse();
     }
 }

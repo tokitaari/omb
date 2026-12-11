@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * Web UI login settings under {@code omb.ui}.
@@ -49,23 +50,75 @@ public record UiProperties(List<LocalUser> users, Oidc oidc) {
     }
 
     /**
-     * @param rolesClaim   claim holding the user's roles or groups; dots descend into nested
-     *                     claims (Keycloak: {@code realm_access.roles}); default {@code roles}
-     * @param viewerRole   identity-provider role or group for {@link Role#VIEWER}; default {@code omb-viewer}
-     * @param operatorRole for {@link Role#OPERATOR}; default {@code omb-operator}
-     * @param adminRole    for {@link Role#ADMIN}; default {@code omb-admin}
+     * How roles are read from the identity provider. Each role can be granted by several identity-provider roles
+     * or groups, read from one or more claims. Values are compared exactly; a configured name without a slash
+     * also matches a Keycloak top-level group path ({@code omb-admins} matches {@code /omb-admins}), while a
+     * sub-group must be configured with its full path ({@code /IT/omb-admins}).
+     *
+     * @param rolesClaim    claim holding the user's roles or groups; dots descend into nested
+     *                      claims (Keycloak: {@code realm_access.roles}); default {@code roles}
+     * @param rolesClaims   further claims, e.g. {@code [roles, groups]}; together with {@code rolesClaim}
+     * @param viewerRole    identity-provider role or group for {@link Role#VIEWER}; default {@code omb-viewer}
+     * @param operatorRole  for {@link Role#OPERATOR}; default {@code omb-operator}
+     * @param adminRole     for {@link Role#ADMIN}; default {@code omb-admin}
+     * @param viewerRoles   further roles or groups for {@link Role#VIEWER}, e.g. Entra ID group object ids
+     * @param operatorRoles further roles or groups for {@link Role#OPERATOR}
+     * @param adminRoles    further roles or groups for {@link Role#ADMIN}
      */
-    public record Oidc(String rolesClaim, String viewerRole, String operatorRole, String adminRole) {
+    public record Oidc(String rolesClaim, List<String> rolesClaims, String viewerRole, String operatorRole,
+            String adminRole, List<String> viewerRoles, List<String> operatorRoles, List<String> adminRoles) {
 
+        @ConstructorBinding
         public Oidc {
-            rolesClaim = blankToDefault(rolesClaim, "roles");
-            viewerRole = blankToDefault(viewerRole, "omb-viewer");
-            operatorRole = blankToDefault(operatorRole, "omb-operator");
-            adminRole = blankToDefault(adminRole, "omb-admin");
+            rolesClaims = clean(rolesClaims);
+            viewerRoles = clean(viewerRoles);
+            operatorRoles = clean(operatorRoles);
+            adminRoles = clean(adminRoles);
+            // A default name only applies while nothing is configured for the role.
+            rolesClaim = blankToDefault(rolesClaim, rolesClaims.isEmpty() ? "roles" : null);
+            viewerRole = blankToDefault(viewerRole, viewerRoles.isEmpty() ? "omb-viewer" : null);
+            operatorRole = blankToDefault(operatorRole, operatorRoles.isEmpty() ? "omb-operator" : null);
+            adminRole = blankToDefault(adminRole, adminRoles.isEmpty() ? "omb-admin" : null);
+        }
+
+        /** Only the single settings, as before the lists existed. */
+        public Oidc(String rolesClaim, String viewerRole, String operatorRole, String adminRole) {
+            this(rolesClaim, null, viewerRole, operatorRole, adminRole, null, null, null);
+        }
+
+        /** The claims to read, each once. */
+        public List<String> claims() {
+            return join(rolesClaim, rolesClaims);
+        }
+
+        public List<String> viewerValues() {
+            return join(viewerRole, viewerRoles);
+        }
+
+        public List<String> operatorValues() {
+            return join(operatorRole, operatorRoles);
+        }
+
+        public List<String> adminValues() {
+            return join(adminRole, adminRoles);
+        }
+
+        private static List<String> join(String single, List<String> more) {
+            java.util.LinkedHashSet<String> all = new java.util.LinkedHashSet<>();
+            if (single != null) {
+                all.add(single);
+            }
+            all.addAll(more);
+            return List.copyOf(all);
+        }
+
+        private static List<String> clean(List<String> values) {
+            return values == null ? List.of()
+                    : values.stream().filter(v -> v != null && !v.isBlank()).map(String::trim).distinct().toList();
         }
 
         private static String blankToDefault(String value, String fallback) {
-            return value == null || value.isBlank() ? fallback : value;
+            return value == null || value.isBlank() ? fallback : value.trim();
         }
     }
 }
