@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The overview names every connection that uses TLS without host name verification.
- * See docs/testing/test-catalog.md (T-155).
+ * See docs/testing/test-catalog.md (T-160).
  */
 class WeakTlsOverviewTest {
 

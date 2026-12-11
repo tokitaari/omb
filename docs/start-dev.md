@@ -67,7 +67,7 @@ Docker socket to be used*.
 A full run takes 10 to 15 minutes; the first run takes longer because the images are
 pulled.
 
-Faster variants, in this order: only build `target/omb-0.1.0-SNAPSHOT.jar`, unit tests only (no
+Faster variants, in this order: only build `target/omb-*.jar`, unit tests only (no
 Docker needed), one unit test class, one integration test class:
 
 ```sh
@@ -78,6 +78,9 @@ mvn verify -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=WebUiIT
 ```
 
 What each test proves is described in [docs/testing/test-catalog.md](testing/test-catalog.md).
+
+The jar is named after the version in `pom.xml`. After that version changes, run `mvn clean`
+once, so that `target/omb-*.jar` matches only the new jar.
 
 ## 3. Start the local infrastructure
 
@@ -118,7 +121,7 @@ RabbitMQ creates the user `omb` and the queues `omb.in`, `omb.out`, `omb.files` 
 
 ```sh
 mvn package -DskipTests
-java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=\
+java -jar target/omb-*.jar --spring.config.additional-location=\
 file:config/example-routes.yml,file:config/dev-local.yml,file:config/dev-oidc.yml
 ```
 
@@ -292,7 +295,7 @@ connection string of the emulator:
 
 ```sh
 export OMB_SB_CONNECTION='Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;'
-java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=\
+java -jar target/omb-*.jar --spring.config.additional-location=\
 file:routes.local.yml,file:config/dev-local.yml,file:config/dev-oidc.yml
 ```
 
@@ -351,7 +354,7 @@ Start the bridge with the loopback routes:
 export OMB_LOOPBACK_SMB_PASSWORD='omb-secret'
 export OMB_LOOPBACK_SB_CONNECTION='Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;'
 SPRING_CONFIG_ADDITIONALLOCATION=file:config/loopback-test.yml,file:config/dev-local.yml \
-  java -jar target/omb-0.1.0-SNAPSHOT.jar
+  java -jar target/omb-*.jar
 ```
 
 In a second terminal, send one file per pair and see PASS or FAIL:
@@ -400,7 +403,7 @@ relative to it, and with the base stack running for PostgreSQL and the default c
 
 ```sh
 export OMB_RABBITMQ_SECURE_PASSWORD=omb-secret OMB_IBMMQ_SECURE_PASSWORD=omb-secret
-java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=\
+java -jar target/omb-*.jar --spring.config.additional-location=\
 file:config/dev-tls.yml,file:config/dev-local.yml
 ```
 

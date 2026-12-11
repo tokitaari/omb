@@ -24,7 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 /**
  * With {@code omb.ui.hide-dead-letter-content=true} the dead-letter page shows failure details and
  * headers but not the message content, and downloads are refused. See docs/testing/test-catalog.md
- * (T-151, T-159).
+ * (T-156, T-164).
  */
 @SpringBootTest(properties = {
         "omb.ui.hide-dead-letter-content=true",
@@ -83,7 +83,7 @@ class DeadLetterContentHiddenIT {
                 .contains("Content hidden", "ombDeadLetterReason", "unroutable")
                 .doesNotContain("/content\"", ">Download<");
 
-        // T-159: the download would show the content after all, so it is refused and audited.
+        // T-164: the download would show the content after all, so it is refused and audited.
         String id = deadLetters.list("hidden-content", 10).get(0).id();
         String body = mvc.perform(get("/routes/hidden-content/dead-letters/{id}/content", id)
                         .with(user("olga").roles("OPERATOR")))

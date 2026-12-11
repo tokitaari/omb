@@ -8,7 +8,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * File names that SMB cannot store as plain files are rejected before writing.
- * See docs/testing/test-catalog.md (T-22, T-139).
+ * See docs/testing/test-catalog.md (T-22, T-144).
  */
 class SmbFileNameValidationTest {
 
@@ -25,7 +25,7 @@ class SmbFileNameValidationTest {
         assertThatThrownBy(() -> BridgeRoutes.validateSmbFileName(name)).isInstanceOf(MessageErrorException.class);
     }
 
-    /** Names from message data must not leave the target directory or hit reserved names (T-139). */
+    /** Names from message data must not leave the target directory or hit reserved names (T-144). */
     @ParameterizedTest
     @ValueSource(strings = {"../x.txt", "../../etc/passwd", "sub/../../x.txt", "a/./b.txt", "/abs.txt", "sub//x.txt",
             "sub/", "..", ".", ".omb-tmp-order.xml", "sub/.omb-tmp-x", "CON", "nul.txt", "sub/COM1.log", "LPT9",

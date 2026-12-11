@@ -10,6 +10,7 @@ import static org.springframework.security.test.web.servlet.response.SecurityMoc
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -26,6 +27,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.info.BuildProperties;
+import org.springframework.boot.info.GitProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -71,6 +74,12 @@ class WebUiIT {
     @Autowired
     RouteOverview overview;
 
+    @Autowired
+    BuildProperties build;
+
+    @Autowired
+    GitProperties git;
+
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry registry) {
         TestInfrastructure.register(registry);
@@ -110,6 +119,7 @@ class WebUiIT {
     }
 
     // T-117 Without branding settings the UI keeps its name and gains a default favicon and a version footer
+    // with the git commit of the build
     @Test
     void withoutBrandingTheUiKeepsItsNameAndShowsTheVersionInTheFooter() throws Exception {
         String login = mvc.perform(get("/login")).andExpect(status().isOk())
@@ -120,10 +130,15 @@ class WebUiIT {
         String overview = mvc.perform(get("/").with(user("vera").roles("VIEWER"))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(overview).contains("<a class=\"brand\" href=\"/\">Open Message Bridge</a>",
-                        "<footer class=\"footer\">", "Version 0.1.0-SNAPSHOT")
+                        "<footer class=\"footer\">",
+                        "Version " + build.getVersion() + " (" + git.getShortCommitId() + ")")
                 .doesNotContain("Powered by");
         mvc.perform(get("/favicon.svg")).andExpect(status().isOk());
         mvc.perform(get("/branding/theme.css")).andExpect(status().isOk());
+        assertThat(git.getShortCommitId()).matches("[0-9a-f]{7,}");
+        mvc.perform(get("/actuator/info")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.build.version").value(build.getVersion()))
+                .andExpect(jsonPath("$.git.commit.id").value(git.getShortCommitId()));
     }
 
     @Test
@@ -206,7 +221,7 @@ class WebUiIT {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(audit).contains("olga", "dead-letter.resend", "dead-letter.delete", parked.get(0).id(),
                 parked.get(1).id());
-        // T-150: reading message content is audited too.
+        // T-155: reading message content is audited too.
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM OMB_AUDIT_LOG WHERE username = 'olga'"
                 + " AND action = 'dead-letter.view' AND route_id = 'ui-rabbit' AND detail = '2 dead letters shown'",
                 Integer.class)).isGreaterThanOrEqualTo(1);

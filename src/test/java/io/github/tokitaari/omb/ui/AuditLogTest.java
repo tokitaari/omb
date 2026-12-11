@@ -14,7 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Every audit entry is also written as one log line of logger {@code omb.audit}, with the fields
- * as key-value pairs for structured logging. See docs/testing/test-catalog.md (T-152).
+ * as key-value pairs for structured logging. See docs/testing/test-catalog.md (T-157).
  */
 class AuditLogTest {
 

@@ -16,7 +16,7 @@ import org.springframework.core.io.FileSystemResource;
  * and a missing broker password stays empty (a bridge whose default RabbitMQ or IBM MQ connection is
  * switched off needs none), so no well-known password is ever used. The local development passwords
  * live in config/dev-local.yml.
- * See docs/testing/test-catalog.md (T-153).
+ * See docs/testing/test-catalog.md (T-158).
  */
 class NoDefaultPasswordsTest {
 

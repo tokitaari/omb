@@ -37,6 +37,15 @@ class ChartTest(unittest.TestCase):
         result = subprocess.run(["helm", "lint", CHART, "--strict"], capture_output=True, text=True)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
+    def test_image_defaults_to_the_released_image_of_the_chart_version(self):
+        # T-143: chart version = appVersion = release version; the image comes from the release workflow.
+        with open(os.path.join(CHART, "Chart.yaml")) as f:
+            chart = yaml.safe_load(f)
+        self.assertEqual(chart["version"], str(chart["appVersion"]))
+        self.assertEqual("ghcr.io/tokitaari/omb:" + chart["version"], container(render())["image"])
+        self.assertEqual("registry.example/omb:1.2.3",
+                         container(render("image.repository=registry.example/omb", "image.tag=1.2.3"))["image"])
+
     def test_single_instance_with_recreate_strategy_keeps_order(self):
         spec = deployment(render())["spec"]
         self.assertEqual(1, spec["replicas"])
@@ -295,7 +304,7 @@ class ChartTest(unittest.TestCase):
         self.assertTrue(mounts["branding"]["readOnly"])
 
     def test_web_ui_and_management_use_separate_ports(self):
-        """T-158: the ingress gets port http only; probes and metrics stay on port management."""
+        """T-163: the ingress gets port http only; probes and metrics stay on port management."""
         docs = render()
         c = container(docs)
         ports = {p["name"]: p["containerPort"] for p in c["ports"]}
@@ -309,7 +318,7 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("management", monitor["spec"]["endpoints"][0]["port"])
 
     def test_login_and_session_settings(self):
-        """T-158: session timeout, login throttling and hidden dead-letter content are chart values."""
+        """T-163: session timeout, login throttling and hidden dead-letter content are chart values."""
         env = {e["name"]: e.get("value") for e in container(render())["env"]}
         self.assertEqual("30m", env["OMB_SESSION_TIMEOUT"])
         self.assertEqual("false", env["OMB_UI_HIDEDEADLETTERCONTENT"])

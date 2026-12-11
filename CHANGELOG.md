@@ -5,9 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 [Semantic Versioning](https://semver.org/) - MAJOR: incompatible changes to the route
 configuration, the Helm chart values or the database tables, MINOR: new features, PATCH: fixes.
 
-No version has been released yet (the build is `0.1.0-SNAPSHOT`); everything so far is listed
-under *Unreleased* and becomes 0.1.0 with the first release. Entries name the pull request that
-made the change.
+The version in `pom.xml` is always the next release; the release workflow uses the section of a
+version as the text of its GitHub release, and the jar, the Helm chart, the image and the git tag
+carry the same version (see `docs/releasing.md`). Entries name the pull request that made the
+change.
 
 ## [Unreleased]
 
@@ -31,6 +32,49 @@ made the change.
   verification, and building such a connection logs a warning (#32).
 - The session timeout of the web UI can be set with `OMB_SESSION_TIMEOUT` (Helm value
   `ui.sessionTimeout`, default 30 minutes) (#32).
+
+### Changed
+- **Breaking:** route expressions (`filter`, `transform`, `file-name`) may only use message data:
+  the body, headers, dates, ids and a few string methods (#32). Expressions that read environment
+  variables, system or Spring properties, call beans or use reflection are refused, because whoever
+  edits routes could otherwise read every secret of the pod or run code. Database mode always
+  applies the rule; file mode stops at start-up unless `omb.config.unrestricted-expressions` is set.
+- **Breaking:** probes and Prometheus metrics moved to the management port 8081 (#32)
+  (`OMB_MANAGEMENT_PORT`); port 8080 serves only the web UI and API. The Helm chart has the Service
+  ports `http` (8080) and `management` (8081) instead of a single `management` port on 8080, so an
+  ingress must now point to port `http`. Health shows its components (broker hosts, errors) only to
+  admins.
+- **Breaking:** local users need a bcrypt, argon2, pbkdf2 or scrypt password hash (#32); `{noop}`
+  and fast hashes such as `{sha256}` stop the start.
+- **Breaking:** the built-in configuration has no fallback passwords any more (#32): the database
+  password must be set, unset RabbitMQ and IBM MQ passwords stay empty instead of `omb-secret`, and
+  `config/dev-local.yml` holds the ones of the local compose stack.
+- Behind an ingress the bridge trusts `X-Forwarded-*` headers from private addresses (#32), so the
+  session cookie is `Secure` behind TLS, the OIDC redirect URI uses `https` and login locks see the
+  real client address. The session cookie is `SameSite=Lax`.
+- Unexpected errors of the configuration API answer with a reference to the log line instead of the
+  exception text (#32).
+
+### Fixed
+- An SMB target file name taken from message data could leave the target directory with `..` or a
+  leading `/` and overwrite files elsewhere on the share (#32). Such names, empty or `.` path
+  parts, the bridge's temporary prefix and Windows device names are now message errors and go to
+  the dead-letter endpoint.
+
+## [0.1.0] - 2026-12-11
+
+The first release: everything built so far.
+
+### Added
+- Releases (#31): the version in `pom.xml` is always the next release and equals the Helm chart's
+  `version` and `appVersion`. When a merge to `main` brings the CHANGELOG section of that version,
+  the release workflow runs all tests and publishes the image `ghcr.io/tokitaari/omb:<version>`
+  (linux/amd64 and linux/arm64) and a GitHub release with the tag `<version>`, this section as its
+  text, and the jar, the Helm chart and their SHA-256 checksums attached. `dev/release.sh` checks
+  that the versions fit together; every pull request runs it and all tests, and fails when its
+  version is already released.
+- The web UI footer and `/actuator/info` show the git commit next to the version (#31), so builds
+  between two releases, which carry the same version, can be told apart.
 - Dead letters can be downloaded from the web UI (#34) as the original bytes, under the
   original SMB file name where known; every download is written to the audit log
   (`dead-letter.download`).
@@ -259,26 +303,9 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
-- **Breaking:** route expressions (`filter`, `transform`, `file-name`) may only use message data:
-  the body, headers, dates, ids and a few string methods (#32). Expressions that read environment
-  variables, system or Spring properties, call beans or use reflection are refused, because whoever
-  edits routes could otherwise read every secret of the pod or run code. Database mode always
-  applies the rule; file mode stops at start-up unless `omb.config.unrestricted-expressions` is set.
-- **Breaking:** probes and Prometheus metrics moved to the management port 8081 (#32)
-  (`OMB_MANAGEMENT_PORT`); port 8080 serves only the web UI and API. The Helm chart has the Service
-  ports `http` (8080) and `management` (8081) instead of a single `management` port on 8080, so an
-  ingress must now point to port `http`. Health shows its components (broker hosts, errors) only to
-  admins.
-- **Breaking:** local users need a bcrypt, argon2, pbkdf2 or scrypt password hash (#32); `{noop}`
-  and fast hashes such as `{sha256}` stop the start.
-- **Breaking:** the built-in configuration has no fallback passwords any more (#32): the database
-  password must be set, unset RabbitMQ and IBM MQ passwords stay empty instead of `omb-secret`, and
-  `config/dev-local.yml` holds the ones of the local compose stack.
-- Behind an ingress the bridge trusts `X-Forwarded-*` headers from private addresses (#32), so the
-  session cookie is `Secure` behind TLS, the OIDC redirect URI uses `https` and login locks see the
-  real client address. The session cookie is `SameSite=Lax`.
-- Unexpected errors of the configuration API answer with a reference to the log line instead of the
-  exception text (#32).
+- The version no longer ends in `-SNAPSHOT` (#31), and the Helm chart's default image is
+  `ghcr.io/tokitaari/omb` instead of `omb`, so the chart installs the released image of its
+  version without further settings.
 - The dead-letter page shows binary content, such as a PDF from an SMB share, as a hex dump of the
   first 4 KB instead of unreadable text (#34), and text only up to 64 KB, so very large messages
   no longer slow the page down.
@@ -311,10 +338,6 @@ made the change.
   closing many connections made the IBM MQ client fail with a `NullPointerException`.
 
 ### Fixed
-- An SMB target file name taken from message data could leave the target directory with `..` or a
-  leading `/` and overwrite files elsewhere on the share (#32). Such names, empty or `.` path
-  parts, the bridge's temporary prefix and Windows device names are now message errors and go to
-  the dead-letter endpoint.
 - Routes that named the same dead-letter queue saw each other's dead letters (#24): the
   dead-letter page of one route listed the other's messages, a resend from there sent them to the
   wrong source, and retention deleted them by the wrong route's rules.
@@ -337,3 +360,6 @@ made the change.
 - The Service Bus integration test waits for the source message to be completed instead of
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
+
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.1.0...HEAD
+[0.1.0]: https://github.com/tokitaari/omb/releases/tag/0.1.0

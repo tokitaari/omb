@@ -1,0 +1,116 @@
+# Releases the version in pom.xml when a merge to main brings its CHANGELOG.md section
+# "## [x.y.z] - <date>" and the git tag x.y.z does not exist yet: runs all tests, then publishes
+# the image ghcr.io/tokitaari/omb:x.y.z and the GitHub release x.y.z (which creates the tag) with
+# the jar, the Helm chart and their SHA-256 checksums. See docs/releasing.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: plan
+        name: Is there a version to release?
+        run: |
+          dev/release.sh check
+          version="$(dev/release.sh version)"
+          plan="$(dev/release.sh plan)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "release=$plan" >> "$GITHUB_OUTPUT"
+          echo "Version $version: $plan" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Release ${{ needs.plan.outputs.version }}
+    needs: plan
+    if: needs.plan.outputs.release == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write   # create the tag and the release
+      packages: write   # push the image to ghcr.io
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      IMAGE: ghcr.io/tokitaari/omb
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: azure/setup-helm@v5
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Unit and integration tests, jar
+        run: mvn -B verify
+      - name: Helm chart tests
+        run: |
+          pip install pyyaml
+          python3 -m unittest discover -s deploy/helm/omb/tests
+      - name: Jar, Helm chart, checksums and release notes
+        run: |
+          mkdir dist
+          cp "target/omb-$VERSION.jar" dist/
+          helm package deploy/helm/omb --destination dist
+          test -f "dist/omb-$VERSION.tgz"
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          {
+            dev/release.sh notes "$VERSION"
+            echo
+            echo "### Installation"
+            echo "- Image: \`$IMAGE:$VERSION\` (linux/amd64, linux/arm64)"
+            echo "- Helm chart: \`helm install omb https://github.com/tokitaari/omb/releases/download/$VERSION/omb-$VERSION.tgz\`"
+            echo "- Jar: \`java -jar omb-$VERSION.jar\` (Java 21)"
+          } > release-notes.md
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: The tag must still be free
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null; then
+            echo "Tag $VERSION exists already; nothing is released." >&2
+            exit 1
+          fi
+      - name: Image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          labels: |
+            org.opencontainers.image.title=Open Message Bridge
+            org.opencontainers.image.source=https://github.com/tokitaari/omb
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: GitHub release and tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$VERSION" dist/* --target "$GITHUB_SHA" --title "$VERSION" \
+            --notes-file release-notes.md

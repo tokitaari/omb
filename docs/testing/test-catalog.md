@@ -519,8 +519,8 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-117 Without branding the UI keeps its name and shows the version
 - Class: `ui.WebUiIT#withoutBrandingTheUiKeepsItsNameAndShowsTheVersionInTheFooter`.
-- Expected: login page with `Log in · Open Message Bridge`, `<html lang="en">` without `data-theme`, heading "Open Message Bridge", favicon `/favicon.svg`, no logo or badge; overview with the name in the navigation bar and a footer "Version 0.1.0-SNAPSHOT", no "Powered by"; `/favicon.svg` and `/branding/theme.css` are served.
-- Failed on `main` before the change (no favicon, no footer).
+- Expected: login page with `Log in · Open Message Bridge`, `<html lang="en">` without `data-theme`, heading "Open Message Bridge", favicon `/favicon.svg`, no logo or badge; overview with the name in the navigation bar and a footer "Version <version> (<short commit>)" with the version from `build-info.properties` and the commit from `git.properties`, no "Powered by"; `/favicon.svg` and `/branding/theme.css` are served; `/actuator/info` shows `build.version` and `git.commit.id` (the short commit).
+- Failed on `main` before the change (no favicon, no footer). The commit was added with the release process: the test did not start before (no `GitProperties` bean).
 
 ### T-119 An optional logo in the footer
 - Class: `ui.branding.BrandingTest#theFooterCanShowALogoWithAltTextAndLink` and, in the page, `ui.branding.BrandingIT#loginPageAndPagesAfterLoginShowTheCustomerBranding`.
@@ -606,101 +606,124 @@ No mocks are used: every test talks to a real broker or share.
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_api_bearer_tokens_and_basic_auth_switch`.
 - Expected: by default `OMB_API_BASIC_AUTH=true` and no issuer; `api.basicAuth=false`, `api.jwt.issuerUri` and two audiences become `OMB_API_BASIC_AUTH=false`, `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI` and indexed `..._AUDIENCES_0_`, `..._AUDIENCES_1_`; an issuer without audiences is refused with "api.jwt.audiences is required with api.jwt.issuerUri".
 
-### T-139 SMB file names cannot leave the target directory (unit test)
+### T-139 A version that is not released yet passes the checks
+- Class: `dev.ReleaseScriptTest#anUnreleasedNextVersionPassesTheChecksAndIsNotReleased`; runs `dev/release.sh -C <temp folder>` on a small project (pom.xml, Chart.yaml, CHANGELOG.md, git repository).
+- Steps: pom, chart version and appVersion `0.2.0`, CHANGELOG with an entry under `[Unreleased]` and release `0.1.0`, tag `0.1.0`.
+- Expected: `version` prints `0.2.0`; `check` and `pr-check` pass; `plan` prints `none`.
+
+### T-140 Versions that do not fit together are refused
+- Class: `dev.ReleaseScriptTest#versionsThatDoNotFitTogetherAreRefused`.
+- Expected: `check` exits with 1 and a message naming the file for: `0.2.0-SNAPSHOT` in the pom ("MAJOR.MINOR.PATCH"), a chart `version` or `appVersion` that differs from the pom, `0.3.0` after release `0.1.0` ("0.1.1, 0.2.0 or 1.0.0"), a CHANGELOG release newer than the pom, entries left under `[Unreleased]` of a cut version, a released version without its link at the end, no `## [Unreleased]` section. `pr-check` fails as well.
+
+### T-141 A cut version is released once; then the version must be raised
+- Class: `dev.ReleaseScriptTest#aCutVersionIsReleasedOnceAndThenTheVersionMustBeRaised`.
+- Steps: pom `0.2.0`, CHANGELOG with sections `0.2.0` and `0.1.0`, tag `0.1.0`; then tag `0.2.0`.
+- Expected: before the tag `plan` prints `release`, `notes 0.2.0` and `notes 0.1.0` print exactly their section, `notes 9.9.9` fails naming the version; after the tag `plan` prints `none`, `check` passes and `pr-check` fails with "0.2.0 is already released" and the files to change.
+
+### T-142 This repository's versions fit together
+- Class: `dev.ReleaseScriptTest#thisRepositoryPassesTheChecks`.
+- Expected: the pom version is `MAJOR.MINOR.PATCH`, `check` passes without output, and if the version has a CHANGELOG section, its release notes have subsections and no other version's heading.
+
+### T-143 Helm chart: the default image is the released image of the chart version
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_image_defaults_to_the_released_image_of_the_chart_version`.
+- Expected: `Chart.yaml` `version` equals `appVersion`; by default the container image is `ghcr.io/tokitaari/omb:<version>`; `image.repository` and `image.tag` still replace it.
+- Failed before the chart change (image `omb:0.1.0`).
+
+### T-144 SMB file names cannot leave the target directory (unit test)
 - Class: `bridge.SmbFileNameValidationTest#rejectsNamesThatLeaveTheDirectoryOrAreReserved`, `#acceptsNamesThatOnlyLookSimilar` (23 cases).
 - Expected: refused as message error: `../x.txt`, `../../etc/passwd`, `sub/../../x.txt`, `a/./b.txt`, `/abs.txt`, `sub//x.txt`, `sub/`, `..`, `.`, `.omb-tmp-order.xml`, `sub/.omb-tmp-x`, `CON`, `nul.txt`, `sub/COM1.log`, `LPT9`, `aux.tar.gz`, `prn`. Accepted: `..x.txt`, `x..txt`, `sub/con-tract.pdf`, `CONSOLE.txt`, `omb-tmp-x`, `.hidden`.
 - 17 of the cases failed before the fix.
 
-### T-140 A file name from message data cannot write outside the directory
+### T-145 A file name from message data cannot write outside the directory
 - Class: `bridge.SmbFileNameIT#fileNameFromMessageDataCannotLeaveTheTargetDirectory`.
 - Setup: route `name-from-header` writes to `fn-header/inbox` with `file-name: $simple{header.orderFile}`; `fn-header/keep.txt` holds `original`.
 - Expected: a message with `orderFile=../keep.txt` goes to the dead-letter queue, `keep.txt` still holds `original` and no other file appears in `fn-header`; a message with `orderFile=day/order-1.txt` is written to `fn-header/inbox/day/order-1.txt`.
 - Failed before the fix: the message was not parked (the file was written outside the target directory).
 
-### T-141 Route expressions may only use message data (unit test)
+### T-146 Route expressions may only use message data (unit test)
 - Class: `config.ExpressionPolicyTest` (55 cases).
 - Expected: allowed are all expressions the repository's examples and tests use (`${body}`, `$simple{body.toUpperCase()}`, `${header.type} == 'order'`, `report-$simple{date:now:yyyy}-$simple{header.CamelSpringRabbitmqMessageId}.txt`, `${body.substring(0, 3)}`, `${body} regex '^[0-9]+$'`, ...). Refused with one error naming the token: `${env:...}`, `$simple{env:...}`, `${sysenv.*}`, `${sys.*}`, `${properties:*}`, `${bean:*}`, `${ref:*}`, `${camelContext.*}`, `${exchange.*}`, `${type:*}`, `getClass()`/`.class`, `${exchangeProperty.*}`, nested `${...}`, `${exception.*}`, `${bodyAs(java.io.File)}`, `${variable.*}`, `wait()`, `notify`. The error lists what is allowed. Filter, transform and target file name of every route are checked.
 - Background: checked live with Camel 4.24 before the fix: `${env:HOME}`, `${sysenv.HOME}`, `${properties:user.home}`, `${sys.user.home}`, `${camelContext.name}` and `${body.getClass().forName("java.lang.Runtime")}` all evaluate.
 - Did not compile before the implementation.
 
-### T-142 Database mode refuses an expression that reads a secret
+### T-147 Database mode refuses an expression that reads a secret
 - Class: `configstore.ConfigReloadIT#invalidOrUnsafeConfigurationIsRejectedAndNothingChanges` (extended).
 - Expected: `PUT /api/config` with `transform: "${env:OMB_DB_PASSWORD}"` answers 400 with `omb.routes[2].transform: ${env:OMB_DB_PASSWORD} is not allowed.`; still one version.
 
-### T-143 File mode checks expressions at start
+### T-148 File mode checks expressions at start
 - Class: `configstore.ExpressionPolicyStartTest`.
 - Expected: file mode with `${sysenv.OMB_DB_PASSWORD}` does not start ("Cannot start with the route configuration: omb.routes[0].transform: ..."); with `omb.config.unrestricted-expressions=true` it starts; database mode with that setting refuses to start.
 
-### T-144 Probes and metrics on the management port; health details for admins only
+### T-149 Probes and metrics on the management port; health details for admins only
 - Class: `HealthEndpointIT` (3 tests); `ObservabilityIT`, `bridge.NamedConnectionsIT` and `tls.TlsBridgeIT` set `management.endpoint.health.show-details=always` because they read the components.
 - Expected: the web port answers 404 for `/actuator/health` (also for an admin); on the management port anonymous users and viewers see `status: UP` without `components`, admins see the components; `/actuator/health/readiness` is `{"status":"UP"}` without login.
 
-### T-145 Login throttling (unit test)
+### T-150 Login throttling (unit test)
 - Class: `ui.LoginThrottleTest` (6 tests, clock under test control).
 - Expected: 5 failures lock the user name for that address only (any case), for 15 minutes, then the count starts again; a successful login resets the count; 20 failures from one address with different names lock the address; failures older than the lock duration are forgotten; `failed` reports when a lock starts.
 
-### T-146 Only slow password hashes for local users (unit test)
+### T-151 Only slow password hashes for local users (unit test)
 - Class: `ui.UiPropertiesTest`.
 - Expected: `{bcrypt}`, `{argon2}`, `{pbkdf2}`, `{scrypt}` (also with `@SpringSecurity_v5_8`) are accepted; `{noop}`, `{sha256}`, `{MD5}`, `{SHA-1}`, `{ldap}`, no prefix and an empty hash are refused with a message that shows how to create a bcrypt hash.
 
-### T-147 Failed logins are locked over real HTTP
+### T-152 Failed logins are locked over real HTTP
 - Class: `ui.SecurityHardeningIT#repeatedFailedLoginsLockTheUserNameForThatClient`, `#aClientTryingManyUserNamesIsLocked` (with `max-failures=3`, `max-address-failures=6`; client addresses via `X-Forwarded-For` from the trusted local proxy).
 - Expected: after 3 wrong form logins from 203.0.113.5 the right password redirects to `/login?locked=15`; HTTP Basic gets 429 with `Retry-After` of about 900 s; the same user from 203.0.113.6 and another user from 203.0.113.5 still log in; the page shows "Too many failed logins. Try again in 15 minutes."; `?locked=<b>x` shows nothing; the audit log has `login.locked` with the address and failed logins carry "(from 203.0.113.5)". 6 Basic failures with different names lock 203.0.113.77 for everyone, not 203.0.113.78.
 
-### T-148 Security headers and no inline code
+### T-153 Security headers and no inline code
 - Class: `ui.SecurityHardeningIT#pagesCarrySecurityHeadersAndNoInlineCode`.
 - Expected: the login page sends the Content-Security-Policy, `Referrer-Policy: same-origin`, a `Permissions-Policy`, `X-Frame-Options: DENY`, `nosniff`; `/js/omb.js` is served without login; `/login`, `/`, `/config` and `/audit` contain no inline `<script>`, no `on...=` handler, no `style="` and no `javascript:`.
 
-### T-149 Session cookie behind a TLS proxy
+### T-154 Session cookie behind a TLS proxy
 - Class: `ui.SecurityHardeningIT#behindATlsProxyTheSessionCookieIsSecure`.
 - Expected: over plain HTTP the cookie is `HttpOnly; SameSite=Lax` without `Secure`; with `X-Forwarded-Proto: https` it is also `Secure` and HSTS is sent; the login redirect is relative (`/login`).
-- T-147 to T-149 were written together with the implementation and not run against `main`.
+- T-152 to T-154 were written together with the implementation and not run against `main`.
 
-### T-150 Opening a dead-letter page is audited
+### T-155 Opening a dead-letter page is audited
 - Class: `ui.WebUiIT#operatorReviewsResendsAndDeletesDeadLettersAndAdminSeesTheAuditLog` (extended).
 - Expected: an audit entry `dead-letter.view` by `olga` for route `ui-rabbit` with detail `2 dead letters shown`.
 
-### T-151 Dead-letter content can be hidden
+### T-156 Dead-letter content can be hidden
 - Class: `ui.DeadLetterContentHiddenIT`.
 - Expected: with `omb.ui.hide-dead-letter-content=true` the page of a dead letter with body `IBAN DE89 ...` contains neither `IBAN` nor `DE89`, but "Content hidden", the header `ombDeadLetterReason` and the reason `unroutable`.
 
-### T-152 Audit entries are log lines too (unit test)
+### T-157 Audit entries are log lines too (unit test)
 - Class: `ui.AuditLogTest`.
 - Expected: each `record` writes one INFO line of logger `omb.audit`, e.g. `olga dead-letter.resend ok route=orders target=ID:42` and `eve login failed: Bad credentials (from 203.0.113.5)`, with key-value pairs `omb.audit.user`, `.action`, `.outcome`, `.route`, `.target`.
 
-### T-153 No fallback passwords (unit test)
+### T-158 No fallback passwords (unit test)
 - Class: `config.NoDefaultPasswordsTest`.
 - Expected: `application.yml` has `${OMB_DB_PASSWORD}`, `${RABBITMQ_PASSWORD:}`, `${IBMMQ_PASSWORD:}` (empty, for bridges with switched-off default connections) and no other default; `config/dev-local.yml` sets the three passwords of the compose stack.
 
-### T-154 TLS versions and a warning without host name check (unit test)
+### T-159 TLS versions and a warning without host name check (unit test)
 - Class: `tls.TlsContextsTest#offersOnlyTls12And13`, `#warnsWhenHostNameVerificationIsOff`.
 - Expected: the SSL context offers only `TLSv1.3` and `TLSv1.2` (true before the change: the JDK default, now pinned by the test); `verify-hostname: false` logs one WARN, a normal context none. The warning test failed before the change.
 
-### T-155 Overview names connections without host name check (unit test)
+### T-160 Overview names connections without host name check (unit test)
 - Class: `ui.WeakTlsOverviewTest`.
 - Expected: `ibmmq:central`, `rabbitmq:default`, `rabbitmq:partner` are listed; connections with host name check or without TLS are not; empty when none.
 
-### T-156 Connection tests are audited
+### T-161 Connection tests are audited
 - Class: `configstore.ConfigEditorIT#theConnectionTestFindsMissingQueues` (extended).
 - Expected: an audit entry `config.test` by `ada`, outcome `failed`, detail like `2 checks, 1 failed: ... omb.ed.missing ...`.
 
-### T-157 Unexpected API errors keep internals in the log (unit test)
+### T-162 Unexpected API errors keep internals in the log (unit test)
 - Class: `configstore.ConfigApiErrorsTest`.
 - Expected: a `RuntimeException` with a database host in its text gives 500 and `Internal error; the bridge log has the details under reference <uuid>.` without the host.
 
-### T-158 Helm chart: separate ports and login settings
+### T-163 Helm chart: separate ports and login settings
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_web_ui_and_management_use_separate_ports`, `test_login_and_session_settings`, `test_metrics_are_scrapeable` (extended).
 - Expected: container ports `http` 8080 and `management` 8081; Service ports `http` 8080 and `management` 8081; all probes and the ServiceMonitor use `management`; scrape annotation port `8081`; env `OMB_SESSION_TIMEOUT` (`30m`), `OMB_UI_HIDEDEADLETTERCONTENT` (`false`), `OMB_UI_LOGIN_MAXFAILURES` (`5`), `OMB_UI_LOGIN_MAXADDRESSFAILURES` (`20`), `OMB_UI_LOGIN_LOCKDURATION` (`15m`), each settable.
 - Failed before the chart change.
 
-### T-159 Hidden dead-letter content cannot be downloaded
+### T-164 Hidden dead-letter content cannot be downloaded
 - Class: `ui.DeadLetterContentHiddenIT#theContentIsNotShown` (extended).
 - Expected: with `omb.ui.hide-dead-letter-content=true` the page has no *Download* link, `GET /routes/hidden-content/dead-letters/<id>/content` answers 403 without the content, and the audit log has `dead-letter.download` `failed` with detail `content hidden (omb.ui.hide-dead-letter-content)`.
 - Failed before the fix (the page offered *Download*, from PR 34).
 
 ## Manual live checks (step 1)
 
-Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
+Run against `docker compose up -d` and `java -jar target/omb-*.jar`:
 
 | Check | Expected | Result 2026-12-09 |
 |---|---|---|
@@ -982,8 +1005,12 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | dead-letter-content branch after merging main (PR 30) | `mvn verify -Dit.test=DeadLetterContentIT` and the chart tests | 192 unit + 2 integration run, 0 failures; chart passed |
 | 2026-12-11 | dead-letter-content branch after merging main (PR 28) | `mvn verify -Dit.test=DeadLetterContentIT,SmbOnlyIT` and the chart tests | 193 unit + 4 integration run, 0 failures; chart: 24 run, 0 failures |
 | 2026-12-11 | dead-letter-content branch after merging main (PR 33) | `mvn verify -Dit.test=DeadLetterContentIT,ApiTokenIT` and the chart tests | 195 unit + 7 integration run, 0 failures; chart: 25 run, 0 failures |
-| 2026-12-11 | security hardening branch (before merging PR 28 and 30; its tests were T-124 to T-143 then) | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 428 run (294 unit + 134 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. T-139 to T-141, T-158 and the warning case of T-154 failed or did not compile before their implementation; T-147 to T-149 were written together with it |
-| 2026-12-11 | security hardening branch after merging main (PR 28, 30); its tests renumbered T-139 to T-158 | `mvn verify` and the chart tests | 439 run (299 unit + 140 integration), 0 failures, 0 errors, 0 skipped; chart: 26 run, 0 failures. T-153 failed before broker passwords got an empty default |
+| 2026-12-11 | releases branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 314 run (189 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-129 to T-132 failed before `dev/release.sh` existed; T-117 failed before the git commit was added; T-133 failed before the chart change |
+| 2026-12-11 | releases branch after merging `main` (PRs 27 and 29) | `mvn verify` and the chart tests | 317 run (191 unit + 126 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. The release tests were renumbered T-129 to T-133, because T-120 and T-121 came with PRs 27 and 29 |
+| 2026-12-11 | releases branch after merging `main` (PR 30) | `mvn verify` (unit and integration tests in two runs, because the local Docker daemon stopped during the first) and the chart tests | 324 run (194 unit + 130 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. Release tests renumbered T-129 to T-133, because T-124 to T-128 came with PR 30 |
+| 2026-12-11 | releases branch after merging `main` (PRs 28, 33, 34) | `mvn verify` and the chart tests | 338 run (199 unit + 139 integration), 0 failures, 0 errors, 0 skipped; chart: 26 run, 0 failures. Release tests renumbered T-139 to T-143, because T-129 to T-138 came with PRs 28, 33 and 34 |
+| 2026-12-11 | security hardening branch (before merging PR 28 and 30; its tests were T-124 to T-143 then) | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 428 run (294 unit + 134 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. T-144 to T-146, T-163 and the warning case of T-159 failed or did not compile before their implementation; T-152 to T-154 were written together with it |
+| 2026-12-11 | security hardening branch after merging main (PR 28, 30); its tests renumbered T-139 to T-158 | `mvn verify` and the chart tests | 439 run (299 unit + 140 integration), 0 failures, 0 errors, 0 skipped; chart: 26 run, 0 failures. T-158 failed before broker passwords got an empty default |
 | 2026-12-11 | security hardening branch after merging main (PR 33, 34) | `mvn verify` and the chart tests | 450 run (303 unit + 147 integration), 0 failures, 0 errors, 0 skipped; chart passed. T-159 failed before the download was refused |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
@@ -1154,3 +1181,20 @@ Screenshots in the project files under `omb/dead-letter-content/`.
 | Content opened | PDF as hex dump with ASCII column (`%PDF-1.4`), JSON as readable text with `Müller GmbH` | Passed (02) |
 | *Download* of the PDF | File `invoice-2026-0815.pdf`, byte-for-byte equal to the uploaded file; no console errors | Passed |
 | Audit log as `ada` | `otto`, `dead-letter.download`, route and file name, "131 bytes" | Passed (03) |
+
+## Manual live checks (releases)
+
+Run on the releases branch with the steps of `.github/workflows/release.yml` that do not publish:
+the packaging step as a script with `VERSION=0.1.0`, then `docker build` (linux/amd64 only; the
+arm64 build needs QEMU, which this environment cannot install) and the image started with
+`docker compose up -d --wait`, `config/example-routes.yml` and `config/dev-local.yml`, signed in as
+`ada`. Screenshots in the project files under `omb/releases/`.
+
+| Check | Expected | Result |
+|---|---|---|
+| Packaging | `dist/` holds `omb-0.1.0.jar`, `omb-0.1.0.tgz` (chart `version` and `appVersion` 0.1.0) and `SHA256SUMS` with both; the release notes are the CHANGELOG section of 0.1.0 plus the installation lines | Passed |
+| Jar contents | `META-INF/build-info.properties` has `build.version=0.1.0`; `git.properties` has only branch, commit id, short id and commit time (no name, e-mail or host of the builder) | Passed |
+| Image | Starts as `OmbApplication v0.1.0`, ready with the example routes | Passed |
+| Footer | "Version 0.1.0 (<short commit>)" | Passed (01) |
+| `/actuator/info` | `build.version` 0.1.0 and `git.commit.id` with the short commit | Passed (02) |
+| Workflows | `actionlint` with `shellcheck` reports nothing; `dev/release.sh check` and `notes` also run with bash 3.2 and busybox | Passed |
