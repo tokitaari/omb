@@ -824,6 +824,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | message-errors branch | `mvn verify` | 299 run (177 unit + 122 integration), 2 failures: `DeadLetterDetailsIT` (T-31, T-32) used a failing transform to test retries, which is now a message error parked after one attempt. The test now uses a missing target queue; `DeadLetterDetailsIT` alone afterwards: 2 run, 0 failures. The new tests T-102 to T-108 failed before the implementation (T-102: 6 of 8) |
 | 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
 | 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
+| 2026-12-11 | releases branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 314 run (189 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-120 to T-123 failed before `dev/release.sh` existed; T-117 failed before the git commit was added; T-124 failed before the chart change |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -915,3 +916,19 @@ signed in as `ada`. Screenshots in the project files under `omb/branding/`.
 | Footer logo `group.svg` with alt text and link (added later the same day) | Logo right after "ACME Corp · IT Operations", loaded, alt and tooltip "Member of the Example Group", link `https://group.example/`, readable in light and dark mode, no console errors | Passed (09) |
 | Found during the check | In dark mode the built-in palette replaced the brand's navigation color; a white logo was invisible on the white login card; with a red brand color *Edit* and *Remove* looked alike; the contrast warning was repeated under `colors-dark` | Fixed (T-110, T-114 extended; login logo on the navigation color; outlined destructive buttons) |
 
+## Manual live checks (releases)
+
+Run on the releases branch with the steps of `.github/workflows/release.yml` that do not publish:
+the packaging step as a script with `VERSION=0.1.0`, then `docker build` (linux/amd64 only; the
+arm64 build needs QEMU, which this environment cannot install) and the image started with
+`docker compose up -d --wait`, `config/example-routes.yml` and `config/dev-local.yml`, signed in as
+`ada`. Screenshots in the project files under `omb/releases/`.
+
+| Check | Expected | Result |
+|---|---|---|
+| Packaging | `dist/` holds `omb-0.1.0.jar`, `omb-0.1.0.tgz` (chart `version` and `appVersion` 0.1.0) and `SHA256SUMS` with both; the release notes are the CHANGELOG section of 0.1.0 plus the installation lines | Passed |
+| Jar contents | `META-INF/build-info.properties` has `build.version=0.1.0`; `git.properties` has only branch, commit id, short id and commit time (no name, e-mail or host of the builder) | Passed |
+| Image | Starts as `OmbApplication v0.1.0`, ready with the example routes | Passed |
+| Footer | "Version 0.1.0 (<short commit>)" | Passed (01) |
+| `/actuator/info` | `build.version` 0.1.0 and `git.commit.id` with the short commit | Passed (02) |
+| Workflows | `actionlint` with `shellcheck` reports nothing; `dev/release.sh check` and `notes` also run with bash 3.2 and busybox | Passed |
