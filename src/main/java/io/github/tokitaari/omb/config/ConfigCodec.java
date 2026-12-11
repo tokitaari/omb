@@ -277,6 +277,7 @@ public class ConfigCodec {
                 }
                 node.put("username", c.username());
                 putIfSet(node, "password", c.password());
+                putTls(node, c.tls());
                 connections.put(e.getKey(), node);
             });
             omb.put("rabbitmq", new LinkedHashMap<>(Map.of("connections", connections)));
@@ -291,6 +292,7 @@ public class ConfigCodec {
                 node.put("conn-name", c.connName());
                 putIfSet(node, "user", c.user());
                 putIfSet(node, "password", c.password());
+                putTls(node, c.tls());
                 connections.put(e.getKey(), node);
             });
             omb.put("ibmmq", new LinkedHashMap<>(Map.of("connections", connections)));
@@ -346,6 +348,31 @@ public class ConfigCodec {
             node.put("sessions", true);
         }
         return node;
+    }
+
+    /** The TLS block of a connection; defaults (enabled, host name verification) are left out. */
+    private static void putTls(Map<String, Object> connection, TlsSettings tls) {
+        if (tls == null) {
+            return;
+        }
+        Map<String, Object> node = new LinkedHashMap<>();
+        if (!tls.enabled()) {
+            node.put("enabled", false);
+        }
+        putIfSet(node, "ca", tls.ca());
+        putIfSet(node, "truststore", tls.truststore());
+        putIfSet(node, "truststore-password", tls.truststorePassword());
+        putIfSet(node, "certificate", tls.certificate());
+        putIfSet(node, "private-key", tls.privateKey());
+        putIfSet(node, "private-key-password", tls.privateKeyPassword());
+        putIfSet(node, "keystore", tls.keystore());
+        putIfSet(node, "keystore-password", tls.keystorePassword());
+        if (!tls.verifyHostname()) {
+            node.put("verify-hostname", false);
+        }
+        putIfSet(node, "cipher-suite", tls.cipherSuite());
+        putIfSet(node, "peer-name", tls.peerName());
+        connection.put("tls", node);
     }
 
     private static void putIfSet(Map<String, Object> node, String key, String value) {

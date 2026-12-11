@@ -1,0 +1,37 @@
+package io.github.tokitaari.omb.tls;
+
+import io.github.tokitaari.omb.bridge.MessagingConnections;
+import io.github.tokitaari.omb.config.TlsSettings;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.rabbitmq.autoconfigure.ConnectionFactoryCustomizer;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/** TLS of the default RabbitMQ connection and the certificate expiry metric. */
+@Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(RabbitMqTlsProperties.class)
+public class TlsConfiguration {
+
+    private static final Logger LOG = LoggerFactory.getLogger(TlsConfiguration.class);
+
+    @Bean
+    TlsCertificateMetrics tlsCertificateMetrics(MeterRegistry meterRegistry) {
+        return new TlsCertificateMetrics(meterRegistry);
+    }
+
+    /** Applies {@code omb.rabbitmq.tls} to the RabbitMQ client of the default connection. */
+    @Bean
+    ConnectionFactoryCustomizer ombRabbitMqTls(RabbitMqTlsProperties properties, TlsCertificateMetrics metrics) {
+        TlsSettings tls = properties.tls();
+        metrics.register("rabbitmq", "default", tls);
+        return factory -> {
+            if (TlsSettings.on(tls)) {
+                MessagingConnections.applyTls(factory, tls);
+                LOG.info("Default RabbitMQ connection uses {}", tls);
+            }
+        };
+    }
+}

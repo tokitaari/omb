@@ -1,6 +1,11 @@
 {{- if and .Values.ui.oidc.enabled (or (not .Values.ui.oidc.issuerUri) (not .Values.ui.oidc.clientId)) }}
 {{- fail "ui.oidc.issuerUri and ui.oidc.clientId are required when ui.oidc.enabled is true" }}
 {{- end }}
+{{- range .Values.tls.secrets }}
+{{- if or (not .secretName) (not .mountPath) }}
+{{- fail "each entry of tls.secrets needs secretName and mountPath" }}
+{{- end }}
+{{- end }}
 {{- if ne (int .Values.replicaCount) 1 }}
 {{- fail "replicaCount must be 1: each route has a single consumer to keep message order" }}
 {{- end }}
@@ -63,6 +68,10 @@ spec:
               value: {{ .Values.rabbitmq.port | quote }}
             - name: RABBITMQ_USER
               value: {{ .Values.rabbitmq.username | quote }}
+            {{- range $key, $value := .Values.rabbitmq.tls }}
+            - name: OMB_RABBITMQ_TLS_{{ $key | upper }}
+              value: {{ $value | quote }}
+            {{- end }}
             - name: IBMMQ_QMGR
               value: {{ .Values.ibmmq.queueManager | quote }}
             - name: IBMMQ_CHANNEL
@@ -71,6 +80,10 @@ spec:
               value: {{ .Values.ibmmq.connName | quote }}
             - name: IBMMQ_USER
               value: {{ .Values.ibmmq.username | quote }}
+            {{- range $key, $value := .Values.ibmmq.tls }}
+            - name: OMB_IBMMQ_TLS_{{ $key | upper }}
+              value: {{ $value | quote }}
+            {{- end }}
             - name: OMB_CONFIG_SOURCE
               value: {{ include "omb.configSource" . | quote }}
             {{- if eq (include "omb.configSource" .) "database" }}
@@ -151,6 +164,11 @@ spec:
               mountPath: /config-users
               readOnly: true
             {{- end }}
+            {{- range $i, $secret := .Values.tls.secrets }}
+            - name: tls-{{ $i }}
+              mountPath: {{ $secret.mountPath }}
+              readOnly: true
+            {{- end }}
       volumes:
         - name: config
           configMap:
@@ -159,6 +177,13 @@ spec:
         - name: ui-users
           secret:
             secretName: {{ .Values.ui.usersSecret }}
+        {{- end }}
+        {{- range $i, $secret := .Values.tls.secrets }}
+        - name: tls-{{ $i }}
+          secret:
+            secretName: {{ $secret.secretName }}
+            # Readable for the group of the pod (fsGroup) only.
+            defaultMode: 0440
         {{- end }}
         - name: tmp
           emptyDir: {}

@@ -323,6 +323,10 @@
         "password": {
           "type": "string",
           "description": "Reference to a variable from the Secret, e.g. ${OMB_RABBITMQ_PARTNER_PASSWORD}; plain passwords are refused when the configuration is edited at runtime"
+        },
+        "tls": {
+          "$ref": "#/$defs/tls",
+          "description": "TLS for this broker (AMQPS, usually port 5671); without it the connection is not encrypted"
         }
       }
     },
@@ -353,6 +357,10 @@
         "password": {
           "type": "string",
           "description": "Reference to a variable from the Secret, e.g. ${OMB_IBMMQ_CENTRAL_PASSWORD}; plain passwords are refused when the configuration is edited at runtime"
+        },
+        "tls": {
+          "$ref": "#/$defs/tls",
+          "description": "TLS for this queue manager; requires cipher-suite; without it the connection is not encrypted"
         }
       }
     },
@@ -414,6 +422,63 @@
         "dead-letter": {
           "$ref": "#/$defs/endpoint",
           "description": "Required when max-redeliveries is not -1"
+        }
+      }
+    },
+    "tls": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "TLS settings; files are usually mounted from a Kubernetes Secret (ca.crt, tls.crt, tls.key)",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Switch TLS off without removing the settings"
+        },
+        "ca": {
+          "type": "string",
+          "description": "PEM file with the certificate authority to trust, e.g. /etc/omb/tls/partner/ca.crt"
+        },
+        "truststore": {
+          "type": "string",
+          "description": "PKCS12 file with the certificate authority to trust, instead of ca"
+        },
+        "truststore-password": {
+          "type": "string",
+          "description": "Reference to a variable from the Secret, e.g. ${OMB_TLS_PARTNER_PASSWORD}; plain passwords are refused when the configuration is edited at runtime"
+        },
+        "certificate": {
+          "type": "string",
+          "description": "PEM file with the client certificate for mutual TLS, e.g. /etc/omb/tls/partner/tls.crt"
+        },
+        "private-key": {
+          "type": "string",
+          "description": "PEM file with the private key of the client certificate"
+        },
+        "private-key-password": {
+          "type": "string",
+          "description": "Password of an encrypted private key. Reference to a variable from the Secret, e.g. ${OMB_TLS_PARTNER_PASSWORD}; plain passwords are refused when the configuration is edited at runtime"
+        },
+        "keystore": {
+          "type": "string",
+          "description": "PKCS12 file with client certificate and key, instead of certificate and private-key"
+        },
+        "keystore-password": {
+          "type": "string",
+          "description": "Reference to a variable from the Secret, e.g. ${OMB_TLS_PARTNER_PASSWORD}; plain passwords are refused when the configuration is edited at runtime"
+        },
+        "verify-hostname": {
+          "type": "boolean",
+          "default": true,
+          "description": "Check that the host name matches the server certificate"
+        },
+        "cipher-suite": {
+          "type": "string",
+          "description": "IBM MQ only: cipher suite matching the CipherSpec of the channel, as Java name, e.g. TLS_AES_256_GCM_SHA384"
+        },
+        "peer-name": {
+          "type": "string",
+          "description": "IBM MQ only: distinguished name the certificate of the queue manager must match (SSLPEERNAME), e.g. CN=qm2.example"
         }
       }
     }

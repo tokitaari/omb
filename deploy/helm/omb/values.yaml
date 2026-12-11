@@ -24,11 +24,36 @@ rabbitmq:
   host: rabbitmq
   port: 5672
   username: omb
+  # TLS of the default broker (omb.rabbitmq.tls); usually with port 5671. Files come from tls.secrets
+  # below, passwords of PKCS12 files or encrypted keys as ${VAR} references to secrets.extraEnv, e.g.
+  #   tls:
+  #     ca: /etc/omb/tls/rabbitmq/ca.crt
+  #     certificate: /etc/omb/tls/rabbitmq/tls.crt   # with privateKey: mutual TLS
+  #     privateKey: /etc/omb/tls/rabbitmq/tls.key
+  #     verifyHostname: true
+  tls: {}
 ibmmq:
   queueManager: QM1
   channel: DEV.APP.SVRCONN
   connName: ibmmq(1414)
   username: app
+  # TLS of the default queue manager (omb.ibmmq.tls); cipherSuite must match the CipherSpec of the
+  # channel (Java name), peerName optionally checks the queue manager's certificate (SSLPEERNAME), e.g.
+  #   tls:
+  #     ca: /etc/omb/tls/ibmmq/ca.crt
+  #     cipherSuite: TLS_AES_256_GCM_SHA384
+  #     peerName: CN=qm1.example.com
+  tls: {}
+# Secrets with TLS certificates, mounted read-only for the "tls" settings of the default connections
+# above and of named connections in "config". A Secret of type kubernetes.io/tls, e.g. from
+# cert-manager, holds ca.crt, tls.crt and tls.key. After certificates are renewed, restart the pod:
+# connections load them when they open.
+#   secrets:
+#     - secretName: partner-rabbitmq-tls
+#       mountPath: /etc/omb/tls/partner
+tls:
+  secrets: []
+
 database:
   url: jdbc:postgresql://postgres:5432/omb
   username: omb
@@ -132,6 +157,9 @@ metrics:
     severity: warning
     # Extra labels, e.g. the label your Prometheus uses to select rules.
     labels: {}
+    # Alert when a TLS certificate of a RabbitMQ or IBM MQ connection (CA or client certificate)
+    # expires within this many days, or has expired.
+    certificateExpiryDays: 14
 
 podAnnotations: {}
 nodeSelector: {}

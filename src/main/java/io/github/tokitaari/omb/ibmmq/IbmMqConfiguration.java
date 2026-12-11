@@ -1,6 +1,11 @@
 package io.github.tokitaari.omb.ibmmq;
 
 import com.ibm.msg.client.jakarta.wmq.WMQConstants;
+import io.github.tokitaari.omb.config.IbmMqConnection;
+import io.github.tokitaari.omb.config.TlsSettings;
+import io.github.tokitaari.omb.tls.TlsCertificateMetrics;
+import io.github.tokitaari.omb.tls.TlsContexts;
+import org.springframework.beans.factory.ObjectProvider;
 import com.ibm.mq.jakarta.jms.MQConnectionFactory;
 import jakarta.jms.JMSException;
 import org.apache.camel.component.jms.JmsComponent;
@@ -18,15 +23,33 @@ import org.springframework.context.annotation.Configuration;
 @ConditionalOnProperty(prefix = "omb.ibmmq", name = "queue-manager")
 public class IbmMqConfiguration {
 
+    static {
+        useJavaCipherSuiteNames();
+    }
+
+    /**
+     * The IBM MQ client names cipher suites like the IBM Java runtime unless told otherwise; with
+     * other Java runtimes (such as the Temurin of our image) it must use the standard Java names,
+     * e.g. TLS_AES_256_GCM_SHA384, or TLS connections fail.
+     */
+    public static void useJavaCipherSuiteNames() {
+        if (System.getProperty("com.ibm.mq.cfg.useIBMCipherMappings") == null) {
+            System.setProperty("com.ibm.mq.cfg.useIBMCipherMappings", "false");
+        }
+    }
+
     /**
      * One shared, cached connection to the queue manager. Without caching, every message sent opens
      * and closes its own MQ connection, which is slow and, under churn, triggered an internal race in
      * the IBM MQ client (NullPointerException in JmsConnectionKeepAliveThread).
      */
     @Bean
-    CachingConnectionFactory ibmMqConnectionFactory(IbmMqProperties properties) throws JMSException {
+    CachingConnectionFactory ibmMqConnectionFactory(IbmMqProperties properties,
+            ObjectProvider<TlsCertificateMetrics> tlsMetrics) throws JMSException {
+        IbmMqConnection.checkTls(properties.tls());
+        tlsMetrics.ifAvailable(metrics -> metrics.register("ibmmq", "default", properties.tls()));
         return cachingConnectionFactory(mqConnectionFactory(properties.queueManager(), properties.channel(),
-                properties.connName(), properties.user(), properties.password()));
+                properties.connName(), properties.user(), properties.password(), properties.tls()));
     }
 
     /** The cached connection factory the bridge uses for a queue manager (also for named connections). */
@@ -37,9 +60,12 @@ public class IbmMqConfiguration {
         return caching;
     }
 
-    /** An uncached client-mode connection factory; it connects only when a connection is created. */
+    /**
+     * An uncached client-mode connection factory; it connects only when a connection is created.
+     * With TLS on, the channel must use a CipherSpec that matches the cipher suite.
+     */
     public static MQConnectionFactory mqConnectionFactory(String queueManager, String channel, String connName,
-            String user, String password) throws JMSException {
+            String user, String password, TlsSettings tls) throws JMSException {
         MQConnectionFactory factory = new MQConnectionFactory();
         factory.setTransportType(WMQConstants.WMQ_CM_CLIENT);
         factory.setQueueManager(queueManager);
@@ -49,6 +75,14 @@ public class IbmMqConfiguration {
             factory.setBooleanProperty(WMQConstants.USER_AUTHENTICATION_MQCSP, true);
             factory.setStringProperty(WMQConstants.USERID, user);
             factory.setStringProperty(WMQConstants.PASSWORD, password == null ? "" : password);
+        }
+        if (TlsSettings.on(tls)) {
+            useJavaCipherSuiteNames();
+            factory.setSSLCipherSuite(tls.cipherSuite());
+            factory.setSSLSocketFactory(TlsContexts.socketFactory(tls));
+            if (tls.peerName() != null && !tls.peerName().isBlank()) {
+                factory.setSSLPeerName(tls.peerName());
+            }
         }
         return factory;
     }

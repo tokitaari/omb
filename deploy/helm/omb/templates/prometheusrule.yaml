@@ -20,4 +20,14 @@ spec:
           annotations:
             summary: "{{`Route {{ $labels.route }} moved messages to its dead-letter endpoint`}}"
             description: "{{`About {{ printf \"%.0f\" $value }} message(s) of route {{ $labels.route }} were dead-lettered. The headers ombDeadLetterReason, ombDeadLetterSource and ombDeadLetterFailedAt on each message say why.`}}"
+    - name: {{ include "omb.fullname" . }}.tls-certificates
+      rules:
+        - alert: OmbTlsCertificateExpiresSoon
+          # Renew the certificate in its Secret and restart the pod before connections fail.
+          expr: min by (system, connection, certificate) (omb_tls_certificate_expiry_seconds) < {{ mul (int .Values.metrics.prometheusRule.certificateExpiryDays) 86400 }}
+          labels:
+            severity: {{ .Values.metrics.prometheusRule.severity }}
+          annotations:
+            summary: "{{`TLS {{ $labels.certificate }} certificate of {{ $labels.system }} connection {{ $labels.connection }} expires soon`}}"
+            description: "{{`The {{ $labels.certificate }} certificate of {{ $labels.system }} connection {{ $labels.connection }} expires in {{ $value | humanizeDuration }} (negative: expired). Renew it in its Secret and restart the bridge.`}}"
 {{- end }}
