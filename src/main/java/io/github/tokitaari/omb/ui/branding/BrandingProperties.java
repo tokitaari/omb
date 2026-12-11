@@ -74,8 +74,9 @@ public record BrandingProperties(String title, Boolean showTitleWithLogo, String
 
     /**
      * @param label short name of the environment, e.g. PROD or TEST
-     * @param color badge color, {@code #rrggbb}; default gray
+     * @param color     badge color, {@code #rrggbb}; default gray
+     * @param colorDark optional badge color in dark mode, {@code #rrggbb}; default {@code color}
      */
-    public record Environment(String label, String color) {
+    public record Environment(String label, String color, String colorDark) {
     }
 }

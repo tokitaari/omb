@@ -154,6 +154,7 @@ public final class Branding {
         StringBuilder root = new StringBuilder();
         colors(b, properties.colors(), properties.colors(), "omb.branding.colors", LIGHT_TEXT, null, root);
         environment(b, properties.environment(), root);
+        String environmentDark = environmentDark(properties.environment());
         font(b, properties.font(), css, root);
         if (!root.isEmpty()) {
             css.append(":root{").append(root).append("}\n");
@@ -161,6 +162,7 @@ public final class Branding {
         StringBuilder dark = new StringBuilder();
         colors(b, darkColors(properties.colors(), properties.colorsDark()), properties.colorsDark(),
                 "omb.branding.colors-dark", DARK_TEXT, properties.colors(), dark);
+        dark.append(environmentDark);
         if (!dark.isEmpty()) {
             css.append("@media (prefers-color-scheme: dark){:root:not([data-theme=light]){").append(dark)
                     .append("}}\n");
@@ -280,6 +282,16 @@ public final class Branding {
         b.environmentLabel = label;
         root.append("--env-bg:").append(color).append(";--env-fg:").append(Contrast.readableTextOn(color))
                 .append(';');
+    }
+
+    /** Badge variables for dark mode; empty without {@code color-dark}, so the light color carries over. */
+    private static String environmentDark(BrandingProperties.Environment environment) {
+        if (environment == null || blank(environment.label())) {
+            return "";
+        }
+        String color = hex(environment.colorDark(), "omb.branding.environment.color-dark");
+        return color == null ? ""
+                : "--env-bg:" + color + ";--env-fg:" + Contrast.readableTextOn(color) + ";";
     }
 
     private static void font(Builder b, BrandingProperties.Font font, StringBuilder css, StringBuilder root) {
