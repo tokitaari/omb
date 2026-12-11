@@ -21,8 +21,8 @@ public class UiConfiguration {
     }
 
     @Bean
-    AuthenticationAuditListener authenticationAuditListener(AuditLog auditLog) {
-        return new AuthenticationAuditListener(auditLog);
+    AuthenticationAuditListener authenticationAuditListener(AuditLog auditLog, LoginThrottle loginThrottle) {
+        return new AuthenticationAuditListener(auditLog, loginThrottle);
     }
 
     @Bean

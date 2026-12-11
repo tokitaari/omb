@@ -80,7 +80,7 @@ class ConfigReloadIT {
     static void infrastructure(DynamicPropertyRegistry registry) {
         TestInfrastructure.register(registry);
         registry.add("omb.ui.users[0].username", () -> "root");
-        registry.add("omb.ui.users[0].password", () -> "{noop}root-pass");
+        registry.add("omb.ui.users[0].password", () -> "{bcrypt}" + new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("root-pass"));
         registry.add("omb.ui.users[0].roles", () -> "admin");
     }
 

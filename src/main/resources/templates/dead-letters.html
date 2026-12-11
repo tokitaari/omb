@@ -44,7 +44,7 @@
           <button class="button">Resend</button>
         </form>
         <form th:action="@{/routes/{r}/dead-letters/{id}/delete(r=${routeId},id=${d.id})}" method="post"
-              onsubmit="return confirm('Delete this message for good?')">
+              data-confirm="Delete this message for good?">
           <button class="button danger">Delete</button>
         </form>
       </span>

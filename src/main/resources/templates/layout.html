@@ -9,7 +9,10 @@
   <!--/* Customer branding (omb.branding): theme variables and fonts, then the optional custom style sheet. */-->
   <link rel="stylesheet" th:href="@{${branding.themeCssUrl}}">
   <link th:if="${branding.customCssUrl}" rel="stylesheet" th:href="@{${branding.customCssUrl}}">
+  <!--/* No inline styles or eval from htmx: the Content Security Policy allows neither. */-->
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false}'>
   <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
+  <script th:src="@{/js/omb.js}" defer></script>
 </head>
 <body>
 <header th:fragment="nav" class="nav">

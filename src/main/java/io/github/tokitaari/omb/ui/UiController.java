@@ -41,7 +41,11 @@ public class UiController {
     }
 
     @GetMapping("/login")
-    String login(Model model) {
+    String login(@org.springframework.web.bind.annotation.RequestParam(required = false) String locked, Model model) {
+        // Only a number: the page must not echo text from the address bar.
+        if (locked != null && locked.matches("[0-9]{1,4}")) {
+            model.addAttribute("lockedMinutes", Integer.parseInt(locked));
+        }
         List<ClientRegistration> providers = new java.util.ArrayList<>();
         if (oidc.getIfAvailable() instanceof Iterable<?> registrations) {
             registrations.forEach(r -> providers.add((ClientRegistration) r));

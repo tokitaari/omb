@@ -12,28 +12,32 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *              such as {@code {bcrypt}$2a$10$...}
  * @param oidc  how roles are read from the identity provider; the provider itself is configured
  *              with the standard {@code spring.security.oauth2.client.*} properties
+ * @param login brute-force protection of local users
  */
 @ConfigurationProperties(prefix = "omb.ui")
-public record UiProperties(List<LocalUser> users, Oidc oidc) {
+public record UiProperties(List<LocalUser> users, Oidc oidc, Login login) {
 
     public UiProperties {
         users = users == null ? List.of() : List.copyOf(users);
         oidc = oidc == null ? new Oidc(null, null, null, null) : oidc;
+        login = login == null ? new Login(null, null, null) : login;
         if (users.stream().map(LocalUser::username).distinct().count() != users.size()) {
             throw new IllegalArgumentException("omb.ui.users contains a username twice");
         }
     }
 
-    /** A local user; {@code password} must name its encoding, e.g. {@code {bcrypt}...}. */
+    /** A local user; {@code password} must be a slow hash naming its encoding, e.g. {@code {bcrypt}...}. */
     public record LocalUser(String username, String password, Set<Role> roles) {
 
         public LocalUser {
             if (username == null || username.isBlank()) {
                 throw new IllegalArgumentException("omb.ui.users: username is required");
             }
-            if (password == null || !password.matches("\\{[a-zA-Z0-9_-]+}.+")) {
+            // Slow hashes only: {noop} would keep the password in plain text, SHA and MD5 are guessed quickly.
+            if (password == null || !password.matches("\\{(bcrypt|argon2|pbkdf2|scrypt)(@SpringSecurity_v5_8)?}.+")) {
                 throw new IllegalArgumentException("omb.ui.users: password of " + username
-                        + " must be a hash with encoding prefix, e.g. {bcrypt}$2a$10$...");
+                        + " must be a bcrypt, argon2, pbkdf2 or scrypt hash with its prefix, e.g. {bcrypt}$2a$10$..."
+                        + " (create one with htpasswd -bnBC 10 \"\" <password> | tr -d ':\\n')");
             }
             if (roles == null || roles.isEmpty()) {
                 throw new IllegalArgumentException("omb.ui.users: " + username + " needs at least one role");
@@ -66,6 +70,26 @@ public record UiProperties(List<LocalUser> users, Oidc oidc) {
 
         private static String blankToDefault(String value, String fallback) {
             return value == null || value.isBlank() ? fallback : value;
+        }
+    }
+
+    /**
+     * @param maxFailures        failed logins of one user name from one client address before both are
+     *                           locked; default 5
+     * @param maxAddressFailures failed logins from one client address, any user name, before the address
+     *                           is locked; default 20
+     * @param lockDuration       how long a lock lasts and how long failures are remembered; default 15 minutes
+     */
+    public record Login(Integer maxFailures, Integer maxAddressFailures, java.time.Duration lockDuration) {
+
+        public Login {
+            maxFailures = maxFailures == null ? 5 : maxFailures;
+            maxAddressFailures = maxAddressFailures == null ? 20 : maxAddressFailures;
+            lockDuration = lockDuration == null ? java.time.Duration.ofMinutes(15) : lockDuration;
+            if (maxFailures < 1 || maxAddressFailures < 1 || lockDuration.isNegative() || lockDuration.isZero()) {
+                throw new IllegalArgumentException("omb.ui.login: max-failures, max-address-failures and"
+                        + " lock-duration must be positive");
+            }
         }
     }
 }

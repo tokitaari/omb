@@ -18,6 +18,17 @@ spring:
     publisher-confirm-type: correlated
     publisher-returns: true
 
+server:
+  # Behind an ingress or reverse proxy: trust X-Forwarded-For/-Proto only from private addresses (the
+  # proxy), so redirects use https, the session cookie gets Secure and logins are throttled per client.
+  forward-headers-strategy: native
+  servlet:
+    session:
+      timeout: ${OMB_SESSION_TIMEOUT:30m}
+      cookie:
+        http-only: true
+        same-site: lax
+
 omb:
   ibmmq:
     queue-manager: ${IBMMQ_QMGR:QM1}
@@ -31,9 +42,14 @@ camel:
     name: omb
 
 management:
+  server:
+    # Probes and metrics on their own port: expose only the web port (8080) through the ingress.
+    port: ${OMB_MANAGEMENT_PORT:8081}
   endpoint:
     health:
-      show-details: always
+      # Broker hosts, queue managers and errors only for admins (HTTP Basic with a local admin user).
+      show-details: when-authorized
+      roles: ADMIN
       probes:
         enabled: true
       group:

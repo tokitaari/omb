@@ -10,8 +10,7 @@
     <span class="status up" th:if="${version.info.active}">active</span>
     <form class="actions" th:if="${editable and !version.info.active}"
           th:action="@{/config/versions/{n}/restore(n=${version.info.version})}" method="post"
-          th:data-confirm="'Apply version ' + ${version.info.version} + ' again as a new version? Changed routes are restarted.'"
-          onsubmit="return confirm(this.dataset.confirm)">
+          th:data-confirm="'Apply version ' + ${version.info.version} + ' again as a new version? Changed routes are restarted.'">
       <button class="button">Restore</button>
     </form>
   </div>

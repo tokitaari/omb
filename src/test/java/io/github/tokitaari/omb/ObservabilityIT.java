@@ -26,6 +26,8 @@ import org.springframework.web.client.RestClient;
  * See docs/testing/test-catalog.md (T-23, T-24).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
+        // This test reads the health components; by default only admins see them (T-125).
+        "management.endpoint.health.show-details=always",
         "omb.routes[0].id=obs",
         "omb.routes[0].source.type=rabbitmq",
         "omb.routes[0].source.queue=omb.obs",

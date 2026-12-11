@@ -7,6 +7,8 @@
   <p th:if="${branding.environmentLabel}"><span class="env" th:text="${branding.environmentLabel}">PROD</span></p>
   <h1 th:text="${branding.title}">Open Message Bridge</h1>
   <p class="welcome" th:if="${branding.welcomeText}" th:text="${branding.welcomeText}">Welcome</p>
+  <p class="flash error" th:if="${lockedMinutes}"
+     th:text="'Too many failed logins. Try again in ' + ${lockedMinutes} + (${lockedMinutes} == 1 ? ' minute.' : ' minutes.')">Too many failed logins.</p>
   <p class="flash error" th:if="${param.error}">Wrong user name or password, or no permission.</p>
   <p class="flash ok" th:if="${param.logout}">You are logged out.</p>
   <div th:each="provider : ${providers}">

@@ -81,7 +81,7 @@ class WebUiIT {
                 PasswordEncoderFactories.createDelegatingPasswordEncoder().encode("vera-pass"));
         registry.add("omb.ui.users[0].roles", () -> "viewer");
         registry.add("omb.ui.users[1].username", () -> "olga");
-        registry.add("omb.ui.users[1].password", () -> "{noop}olga-pass");
+        registry.add("omb.ui.users[1].password", () -> "{bcrypt}" + new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("olga-pass"));
         registry.add("omb.ui.users[1].roles", () -> "operator");
     }
 
@@ -102,11 +102,9 @@ class WebUiIT {
     }
 
     @Test
-    void anonymousUsersMustLogInButProbesAndMetricsStayOpen() throws Exception {
+    void anonymousUsersMustLogIn() throws Exception {
+        // Probes and metrics are on the management port: HealthEndpointIT and ObservabilityIT.
         mvc.perform(get("/")).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
-        mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
-        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
-        mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk());
         mvc.perform(get("/login")).andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("name=\"username\"")));
     }
