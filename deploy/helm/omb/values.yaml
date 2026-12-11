@@ -109,13 +109,15 @@ branding:
   # omb.branding settings, for example:
   #   title: ACME Message Hub
   #   logo: logo.svg              # files from existingConfigMap below
+  #   logoDark: logo-dark.svg     # optional, for dark mode; default: logo
   #   favicon: favicon.png
   #   colors: {primary: "#c8102e", navBackground: "#1a1a1a"}
   #   colorsDark: {primary: "#ff6b81"}
   #   mode: auto                  # auto (follows the system), light or dark
   #   font: {family: Inter, regular: inter-regular.woff2, bold: inter-bold.woff2}
   #   footer: {text: "ACME Corp · IT Operations", links: [{label: Support, url: "https://support.acme.example"}], poweredBy: true,
-  #            logo: group.svg, logoAlt: "Member of the Example Group", logoUrl: "https://group.example"}
+  #            logo: group.svg, logoAlt: "Member of the Example Group", logoUrl: "https://group.example",
+  #            logoDark: group-dark.svg}
   #   login: {welcomeText: "Only for ACME operators."}
   #   environment: {label: PROD, color: "#b3261e"}
   settings: {}

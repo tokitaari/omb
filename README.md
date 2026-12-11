@@ -518,6 +518,7 @@ omb:
     title: ACME Message Hub          # navigation bar, tab titles, login page (max. 80 characters)
     assets-dir: /branding            # folder with the files below
     logo: logo.svg                   # .svg, .png, .jpg, .webp, max. 512 KB; shown on the navigation bar color
+    logo-dark: logo-dark.svg         # optional logo for dark mode; without it the logo above is used
     show-title-with-logo: false      # when the logo already holds the name
     favicon: favicon.svg             # .svg, .png, .ico, max. 512 KB
     custom-css: custom.css           # extra style sheet, loaded last, max. 256 KB
@@ -543,6 +544,7 @@ omb:
       logo: group.svg                # optional small logo after the text, e.g. of a parent group
       logo-alt: Member of the Example Group   # required with logo: screen readers and tooltip
       logo-url: https://group.example         # optional link of the logo
+      logo-dark: group-dark.svg      # optional footer logo for dark mode; without it the logo above is used
     login:
       welcome-text: Only for ACME operators.
     environment:
@@ -554,8 +556,13 @@ omb:
   login page shows them. Only the configured files are served, never other files in the folder.
   The bridge loads nothing from external sites, so the UI also works in clusters without internet
   access; this is also why fonts must be files and cannot be a Google Fonts or CDN link.
-- The footer logo is shown 22 pixels high on the page background in light and dark mode, so pick
-  a logo that reads on both, such as a mid-gray one.
+- The footer logo is shown 22 pixels high on the page background. Without `footer.logo-dark` the
+  same logo is shown in light and dark mode, so pick one that reads on both, such as a mid-gray one.
+- `logo-dark` and `footer.logo-dark` work like `colors-dark`: they are optional, need `logo` or
+  `footer.logo`, and the light logo is shown in dark mode when they are not set. With `mode: auto`
+  the browser picks the logo that matches the system setting; with `mode: dark` the dark logos are
+  always shown and with `mode: light` never. A dark navigation logo is useful when
+  `colors-dark.nav-background` gives the navigation bar a different color in dark mode.
 - SVG files are served with a Content-Security-Policy that keeps scripts in them from running.
 - The bridge does not start when a color, text, link or file is invalid; the message names the
   setting. Colors with too little contrast for text (below WCAG AA, 4.5:1) start but are logged as
