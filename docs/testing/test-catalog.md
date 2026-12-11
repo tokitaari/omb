@@ -832,6 +832,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | dark-mode logos branch | `mvn verify` | 312 run (186 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-120 did not compile before the implementation; live check with `config/branding-example.yml`: the browser loads `logo.svg`/`group.svg` in light and `logo-dark.svg`/`group-dark.svg` in dark system mode |
 | 2026-12-11 | dark-mode logos branch, badge color | `mvn verify` | 313 run (187 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-121 did not compile before the implementation; live check: `/branding/theme.css` has `--env-bg:#b3261e` in `:root` and `#ffd166` with black text in the dark blocks |
 | 2026-12-11 | api-tokens branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 317 run (187 unit + 130 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-129 and T-131 did not compile before the implementation; T-132 failed before the chart change; T-130 found the duplicate audit entry for refused tokens before it was fixed |
+| 2026-12-11 | api-tokens branch after merging main (PR 27, 29) | `mvn verify -Dit.test=ApiTokenIT,BrandingIT` and the chart tests | 189 unit + 7 integration run, 0 failures; chart: 23 run, 0 failures |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
