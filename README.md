@@ -415,8 +415,9 @@ the Kubernetes Secret, e.g.
 `password: ${OMB_SMB_NAS_PASSWORD}`; plain passwords, plain connection strings and defaults such as `${OMB_SMB_PASSWORD:omb-secret}` are refused. Camel expressions in
 `filter`, `transform` and `file-name` can be written as `${...}` or `$simple{...}`.
 
-The API is for admins. Browser sessions send the CSRF token; scripts log in with HTTP Basic and a
-local user (`omb.ui.users`):
+The API is for admins. Browser sessions send the CSRF token; scripts authenticate with a bearer
+token from the identity provider (recommended) or with HTTP Basic and a local user
+(`omb.ui.users`); see *API access for scripts* below:
 
 | Request | Purpose |
 |---|---|
@@ -441,6 +442,46 @@ curl -u ada:$PASSWORD -H 'Content-Type: application/yaml' --data-binary @omb.yam
 curl -u ada:$PASSWORD -X PUT -H 'Content-Type: application/yaml' --data-binary @omb.yaml \
      'http://localhost:8080/api/config?comment=new+route+for+invoices'
 ```
+
+#### API access for scripts
+
+**Bearer tokens** (recommended): a script or CI job gets a token from the customer's identity
+provider with the OAuth2 client credentials flow and sends it as `Authorization: Bearer <token>`.
+The bridge stores no API secrets, and access is granted and revoked at the identity provider. Set
+the issuer and the audience of tokens meant for the bridge (Helm values `api.jwt.issuerUri` and
+`api.jwt.audiences`):
+
+```yaml
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: https://keycloak.example.com/realms/acme
+          audiences: [omb-api]        # required: tokens for other applications are refused
+```
+
+The token's roles or groups are mapped like those of a web UI login (`omb.ui.oidc.*`), so the
+client needs the admin role for the configuration API. The audit log names the client (Keycloak:
+`service-account-<client>`; Entra ID: the client id). Successful token requests are not logged as
+logins; refused tokens are, as user `bearer token` and without the token.
+
+- **Keycloak**: a confidential client with "Service accounts roles" on, the realm role `omb-admin`
+  for its service account, a "User Realm Role" mapper into the access token and an "Audience"
+  mapper that adds `omb-api`.
+- **Microsoft Entra ID**: an app registration for the bridge that exposes an application ID URI
+  (e.g. `api://omb`, the audience) and an app role `omb-admin`; a second app registration for the
+  script, granted that app role, gets its token with the scope `api://omb/.default`. Issuer:
+  `https://login.microsoftonline.com/<tenant id>/v2.0`.
+
+```sh
+TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=omb-deploy -d client_secret=$SECRET   https://keycloak.example.com/realms/acme/protocol/openid-connect/token | jq -r .access_token)
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/config > omb.yaml
+```
+
+**HTTP Basic** with a local user stays available for simple setups. Switch it off with
+`omb.api.basic-auth: false` (Helm value `api.basicAuth: false`) once scripts use tokens; the web
+UI login form is not affected.
 
 In the Helm chart, `configSource: database` sets both settings and seeds from the `config` value.
 

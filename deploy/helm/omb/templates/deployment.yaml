@@ -1,6 +1,9 @@
 {{- if and .Values.ui.oidc.enabled (or (not .Values.ui.oidc.issuerUri) (not .Values.ui.oidc.clientId)) }}
 {{- fail "ui.oidc.issuerUri and ui.oidc.clientId are required when ui.oidc.enabled is true" }}
 {{- end }}
+{{- if and .Values.api.jwt.issuerUri (not .Values.api.jwt.audiences) }}
+{{- fail "api.jwt.audiences is required with api.jwt.issuerUri: name the audience of tokens meant for the bridge, so tokens for other applications are refused" }}
+{{- end }}
 {{- range .Values.tls.secrets }}
 {{- if or (not .secretName) (not .mountPath) }}
 {{- fail "each entry of tls.secrets needs secretName and mountPath" }}
@@ -83,6 +86,16 @@ spec:
             {{- range $key, $value := .Values.ibmmq.tls }}
             - name: OMB_IBMMQ_TLS_{{ $key | upper }}
               value: {{ $value | quote }}
+            {{- end }}
+            - name: OMB_API_BASIC_AUTH
+              value: {{ ne (toString .Values.api.basicAuth) "false" | quote }}
+            {{- with .Values.api.jwt.issuerUri }}
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI
+              value: {{ . | quote }}
+            {{- range $i, $audience := $.Values.api.jwt.audiences }}
+            - name: SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES_{{ $i }}_
+              value: {{ $audience | quote }}
+            {{- end }}
             {{- end }}
             - name: OMB_CONFIG_SOURCE
               value: {{ include "omb.configSource" . | quote }}

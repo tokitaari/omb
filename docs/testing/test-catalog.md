@@ -532,6 +532,24 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
 - Failed before the chart change.
 
+### T-129 Bearer tokens become users with roles and a readable name
+- Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
+- Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
+- Did not compile before the implementation.
+
+### T-130 The API with bearer tokens from Keycloak
+- Class: `ui.ApiTokenIT` (5 tests); Keycloak 26.4 with the realm `omb-api` (`src/test/resources/keycloak/omb-api-realm.json`): clients `omb-deploy` (admin) and `omb-monitor` (viewer) with audience `omb-api`, `other-app` (admin, audience `other-api`); bridge with `audiences=omb-api`, `omb.api.basic-auth=false` and a local admin `ada`.
+- Expected: an admin token reads `/api/config` (200) and validates a configuration with `POST` without CSRF token (200, `valid`); stopping and starting a route with the token writes `route.stop` for `service-account-omb-deploy` to the audit log and no `login` entries; a viewer token gets 403 on `/api/config` and 200 on the overview; the `other-app` token (admin role, wrong audience), an invalid token and no token get 401, and refused tokens are audited as user `bearer token` without any token text; `ada` with HTTP Basic gets 401.
+
+### T-131 An issuer without audience is refused
+- Class: `ui.ApiTokensTest#anIssuerWithoutAudienceIsRefused`.
+- Expected: no issuer and an issuer with an audience pass; an issuer without audience stops the start with a message naming `spring.security.oauth2.resourceserver.jwt.audiences`.
+
+### T-132 Helm chart: bearer tokens and the Basic switch
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_api_bearer_tokens_and_basic_auth_switch`.
+- Expected: by default `OMB_API_BASIC_AUTH=true` and no issuer; `api.basicAuth=false`, `api.jwt.issuerUri` and two audiences become `OMB_API_BASIC_AUTH=false`, `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI` and indexed `..._AUDIENCES_0_`, `..._AUDIENCES_1_`; an issuer without audiences is refused with "api.jwt.audiences is required with api.jwt.issuerUri".
+- Failed before the chart change.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -801,6 +819,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | message-errors branch | `mvn verify` | 299 run (177 unit + 122 integration), 2 failures: `DeadLetterDetailsIT` (T-31, T-32) used a failing transform to test retries, which is now a message error parked after one attempt. The test now uses a missing target queue; `DeadLetterDetailsIT` alone afterwards: 2 run, 0 failures. The new tests T-102 to T-108 failed before the implementation (T-102: 6 of 8) |
 | 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
 | 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
+| 2026-12-11 | api-tokens branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 317 run (187 unit + 130 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-129 and T-131 did not compile before the implementation; T-132 failed before the chart change; T-130 found the duplicate audit entry for refused tokens before it was fixed |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -892,3 +911,19 @@ signed in as `ada`. Screenshots in the project files under `omb/branding/`.
 | Footer logo `group.svg` with alt text and link (added later the same day) | Logo right after "ACME Corp · IT Operations", loaded, alt and tooltip "Member of the Example Group", link `https://group.example/`, readable in light and dark mode, no console errors | Passed (09) |
 | Found during the check | In dark mode the built-in palette replaced the brand's navigation color; a white logo was invisible on the white login card; with a red brand color *Edit* and *Remove* looked alike; the contrast warning was repeated under `colors-dark` | Fixed (T-110, T-114 extended; login logo on the navigation color; outlined destructive buttons) |
 
+## Manual live checks (API bearer tokens)
+
+Run with `docker compose up -d --wait postgres rabbitmq samba`, a Keycloak 26.4 on port 8181 with the test realm
+`src/test/resources/keycloak/omb-api-realm.json`, and the bridge with `config/example-routes.yml`,
+`config/dev-local.yml`, `issuer-uri=http://localhost:8181/realms/omb-api`, `audiences=omb-api` and
+`omb.api.basic-auth=false`. Tokens with `curl` (client credentials). Transcript in the project files under
+`omb/api-tokens/live-check.txt`, screenshot `omb/api-tokens/01-audit-log-token-client.png`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| `omb-deploy` token: `GET /api/config` | 200 with the configuration | Passed |
+| `omb-deploy` token: stop and start route `mq-to-rabbit` | 302; audit log shows `service-account-omb-deploy` with `route.stop` and `route.start`, no login entries | Passed (01) |
+| `omb-monitor` token (viewer): `GET /api/config` | 403 | Passed |
+| `other-app` token (admin role, audience `other-api`) | 401; one audit entry `bearer token`, "The aud claim is not valid", no token text | Passed (01) |
+| `curl -u ada:ada-pass` with Basic switched off | 401 | Passed |
+| Found during the check | A refused token also wrote a second entry "No AuthenticationProvider found for BearerTokenAuthenticationToken" from the login form's provider manager | Fixed (T-130 extended: such entries are skipped) |

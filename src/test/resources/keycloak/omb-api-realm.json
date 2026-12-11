@@ -1,0 +1,151 @@
+{
+  "realm": "omb-api",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      {
+        "name": "omb-viewer"
+      },
+      {
+        "name": "omb-operator"
+      },
+      {
+        "name": "omb-admin"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "omb-deploy",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "deploy-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "audience omb-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "omb-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "omb-monitor",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "monitor-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "audience omb-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "omb-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "other-app",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "other-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "multivalued": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "jsonType.label": "String"
+          }
+        },
+        {
+          "name": "audience other-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "other-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-omb-deploy",
+      "enabled": true,
+      "serviceAccountClientId": "omb-deploy",
+      "realmRoles": [
+        "omb-admin"
+      ]
+    },
+    {
+      "username": "service-account-omb-monitor",
+      "enabled": true,
+      "serviceAccountClientId": "omb-monitor",
+      "realmRoles": [
+        "omb-viewer"
+      ]
+    },
+    {
+      "username": "service-account-other-app",
+      "enabled": true,
+      "serviceAccountClientId": "other-app",
+      "realmRoles": [
+        "omb-admin"
+      ]
+    }
+  ]
+}

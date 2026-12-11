@@ -12,6 +12,13 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Scripts can call the API with bearer tokens from the identity provider (#PRNUM), for example
+  from the client credentials flow of a Keycloak service account or an Entra ID app registration:
+  `spring.security.oauth2.resourceserver.jwt.issuer-uri` with the required `audiences` (Helm values
+  `api.jwt.issuerUri` and `api.jwt.audiences`). Roles come from the token like those of a web UI
+  login, the audit log names the client, and refused tokens are audited without the token. HTTP
+  Basic with local users can be switched off with `omb.api.basic-auth: false` (Helm value
+  `api.basicAuth`).
 - The web UI can carry a customer's branding (#26), configured under `omb.branding` (Helm value
   `branding.settings`): the product name in the navigation bar, tab titles and login page, a logo and
   favicon, the primary, navigation and background colors, a font with its own WOFF2 files, a footer
