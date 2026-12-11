@@ -13,7 +13,9 @@ import io.github.tokitaari.omb.config.IbmMqConnection;
 import io.github.tokitaari.omb.config.NamedConnections;
 import io.github.tokitaari.omb.config.RabbitMqConnection;
 import io.github.tokitaari.omb.config.OmbProperties;
+import io.github.tokitaari.omb.config.TlsSettings;
 import io.github.tokitaari.omb.ui.RouteOverview;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -46,7 +48,7 @@ public class ConfigEditorController {
      * A RabbitMQ or IBM MQ connection as listed in the editor, without secrets. The connection
      * {@code default} comes from the deployment settings and cannot be edited here.
      */
-    public record NamedRow(String name, String address, String user, boolean deployment) {
+    public record NamedRow(String name, String address, String user, String tls, boolean deployment) {
     }
 
     /** One line of a unified diff with its CSS class: add, del, hunk or context. */
@@ -334,12 +336,13 @@ public class ConfigEditorController {
             draftConfig.rabbitmq().connections().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
                 RabbitMqConnection c = e.getValue();
                 rabbitmq.add(new NamedRow(e.getKey(), c.host() + ":" + c.port() + c.virtualHost()
-                        .replaceFirst("^(?!/)", "/"), c.username(), false));
+                        .replaceFirst("^(?!/)", "/"), c.username(), tlsLabel(c.tls()), false));
             });
             model.addAttribute("rabbitMqNames", draftConfig.rabbitmq().connections().keySet().stream().sorted().toList());
             draftConfig.ibmmq().connections().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
                 IbmMqConnection c = e.getValue();
-                ibmmq.add(new NamedRow(e.getKey(), c.queueManager() + " at " + c.connName(), c.user(), false));
+                ibmmq.add(new NamedRow(e.getKey(), c.queueManager() + " at " + c.connName(), c.user(), tlsLabel(c.tls()),
+                        false));
             });
             model.addAttribute("ibmMqNames", draftConfig.ibmmq().connections().keySet().stream().sorted().toList());
         } else {
@@ -361,14 +364,36 @@ public class ConfigEditorController {
         String vhost = environment.getProperty("spring.rabbitmq.virtual-host", "/");
         return new NamedRow(NamedConnections.DEFAULT, environment.getProperty("spring.rabbitmq.host", "localhost") + ":"
                 + environment.getProperty("spring.rabbitmq.port", "5672") + (vhost.startsWith("/") ? vhost : "/" + vhost),
-                environment.getProperty("spring.rabbitmq.username", "guest"), true);
+                environment.getProperty("spring.rabbitmq.username", "guest"), tlsLabel(deploymentTls("omb.rabbitmq.tls")),
+                true);
     }
 
     /** The IBM MQ queue manager of the deployment settings (omb.ibmmq.*), shown read-only. */
     private NamedRow defaultIbmMq() {
         return new NamedRow(NamedConnections.DEFAULT, environment.getProperty("omb.ibmmq.queue-manager", "–") + " at "
                 + environment.getProperty("omb.ibmmq.conn-name", "–"), environment.getProperty("omb.ibmmq.user", ""),
-                true);
+                tlsLabel(deploymentTls("omb.ibmmq.tls")), true);
+    }
+
+    /** The TLS settings of a default connection from the deployment settings, or null if there are none or they are invalid. */
+    private TlsSettings deploymentTls(String prefix) {
+        try {
+            return Binder.get(environment).bind(prefix, TlsSettings.class).orElse(null);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** How a connection uses TLS, for the connection lists. */
+    static String tlsLabel(TlsSettings tls) {
+        if (tls == null) {
+            return "off";
+        }
+        if (!TlsSettings.on(tls)) {
+            return "off (settings kept)";
+        }
+        return (tls.mutual() ? "mutual TLS" : "TLS")
+                + (Boolean.FALSE.equals(tls.verifyHostname()) ? ", no host name check" : "");
     }
 
     private static Map<String, String> fields(Map<String, String> params, String prefix) {

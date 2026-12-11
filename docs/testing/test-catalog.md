@@ -414,6 +414,20 @@ No mocks are used: every test talks to a real broker or share.
 - Class: `dev.DevTlsSetupTest` (5 tests), runs `dev/tls/generate-certs.sh` into a temporary directory.
 - Expected: the script creates the CA and server certificates for RabbitMQ and IBM MQ (names `localhost`, `127.0.0.1`, `rabbitmq-tls` / `ibmmq-tls`, IBM MQ subject `CN=ibmmq-tls`), a client certificate `CN=omb-bridge` and `client.p12`, all signed by the CA and readable by the bridge; a second run keeps the files, `--force` replaces them. The compose profile `tls` mounts the generated folders where the brokers read them (IBM MQ as amd64), the RabbitMQ configuration requires client certificates and defines `tls.in` and `tls.out`, `dev/tls/certs/` is ignored by git, and `config/dev-tls.yml` uses the generated files and passes the editor rules.
 
+### T-94 Editor forms for TLS
+- Classes: `configstore.DraftEditorTest.editsTheTlsSettingsOfRabbitMqAndIbmMqConnections`, `configstore.ConfigEditorIT.tlsOfRabbitMqAndIbmMqConnectionsCanBeEditedWithTheForms`.
+- Expected: the form field `tls` chooses `off` (no `tls` block, even with filled fields), `on` or `kept` (the settings with `enabled: false`); the unticked checkbox writes `verify-hostname: false`, the ticked one writes nothing (default). Reading a connection back gives `tls` = `on`/`off`/`kept` and the checkbox state. IBM MQ cipher suite and peer name are written; TLS without cipher suite is refused with the model's message and the draft stays unchanged, the form keeps what was typed. The page has a TLS column: `mutual TLS, no host name check`, `TLS`, `off (settings kept)`, `off`; a new form has TLS off and the checkbox ticked; the RabbitMQ form has no cipher suite field.
+
+### T-95 Readable TLS errors
+- Class: `tls.TlsErrorsTest` (7 tests), real TLS handshakes against a local server socket with test certificates.
+- Expected: an untrusted server certificate, an expired one, a host name not in the certificate, a server that requires a client certificate, and a server without TLS (answering like RabbitMQ with the AMQP header) each give their sentence; an unreadable `ca` keeps the message of PR #22 (`tls.ca: cannot read … (file not found)`); IBM MQ reasons 2397, 2398, 2393 and AMQ9503 are explained only for IBM MQ, other errors give nothing.
+- Found while writing: a server that closes after 4 bytes makes the JDK report `Remote host terminated the handshake`; with the 8 bytes RabbitMQ really sends, it reports `Unsupported or unrecognized SSL message`. The first case gets a sentence of its own.
+
+### T-96 Connection test with TLS errors
+- Class: `tls.ConnectionTesterTlsIT` (10 tests) against `support.TlsBrokers` and the plain RabbitMQ of `TestInfrastructure`, named connections only.
+- Expected: RabbitMQ over TLS passes (`queue … exists`); another CA, `127.0.0.1`, no client certificate on the mutual TLS broker, TLS against the plain port 5672 and a missing CA file each give the readable detail; IBM MQ over TLS passes, another CA gives the untrusted sentence, `peer-name: CN=qm.example` gives reason 2398, the mutual TLS channel without client certificate gives the AMQ9503 sentence.
+- Found while writing: the IBM MQ client reports a channel that requires a client certificate as reason 2059 with AMQ9503, not as 2397.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -676,6 +690,9 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | tls branch | `mvn verify` | 251 run (151 unit + 100 integration), 0 failures, 0 errors, 0 skipped (the new unit tests did not compile before the implementation; in `TlsConnectionsIT` the RabbitMQ test without host name verification failed until only the socket factory was set, see T-90) |
 | 2026-12-11 | tls branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 21 run, all passed (the 4 new T-92 tests failed before the chart changes) |
 | 2026-12-11 | tls branch | mutation: IBM MQ socket factory without host name verification | `TlsContextsTest.verifiesTheHostNameUnlessSwitchedOff` fails |
+| 2026-12-11 | tls-editor branch | `DraftEditorTest`, `TlsErrorsTest`, `ConnectionTesterTlsIT`, `ConfigEditorIT` | 12 + 7 + 10 + 9 run, 0 failures (`TlsErrorsTest` did not compile before `TlsErrors` existed; its server-without-TLS and client-certificate tests failed until the test server answered like RabbitMQ and stopped writing after the handshake; the IBM MQ client-certificate test failed until AMQ9503 was explained) |
+| 2026-12-11 | tls-editor branch, first full run | `mvn verify` | 159 unit tests passed; the integration run hung in `TlsConnectionsIT.ibmMqVerifiesHostNameAndPeerName`: `REFRESH SECURITY TYPE(SSL)` on QM3 did not return for over 10 minutes while the local compose stack ran as well (no channel was running). The same two TLS classes passed together afterwards, so this looks like a rare hang of the queue manager, not of the change |
+| 2026-12-11 | tls-editor branch, second full run (compose stack stopped) | `mvn verify` | 270 run (159 unit + 111 integration), 0 failures, 0 errors, 0 skipped |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -707,3 +724,16 @@ Run against `docker compose up -d` plus `dev/tls/generate-certs.sh` and `docker 
 | `/actuator/prometheus` | Three `omb_tls_certificate_expiry_seconds` rows (`ibmmq/secure/ca`, `rabbitmq/secure/ca`, `rabbitmq/secure/client`), about 825 days | Passed |
 | Default connections over TLS with the environment variables the chart renders (`RABBITMQ_PORT=5671`, `OMB_RABBITMQ_TLS_CA`, `OMB_RABBITMQ_TLS_CERTIFICATE`, `OMB_RABBITMQ_TLS_PRIVATEKEY`, `IBMMQ_QMGR=QM3`, `OMB_IBMMQ_TLS_CA`, `OMB_IBMMQ_TLS_CIPHERSUITE`, `OMB_IBMMQ_TLS_PEERNAME`) | Readiness UP with `rabbit` and `jms`; metric rows for `rabbitmq/default` (ca and client) and `ibmmq/default`; log `Default RabbitMQ connection uses tls mutual` | Passed |
 
+
+## Manual live checks (TLS in the editor)
+
+Run with `docker compose --profile tls up -d` and the bridge in database mode seeded from
+`config/dev-tls.yml` (`--omb.config.source=database --omb.config.seed-file=file:config/dev-tls.yml`),
+signed in as `ada`. Screenshots in the project files under `omb/tls-editor/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| *Configuration* page | RabbitMQ and IBM MQ lists have a TLS column: `secure` shows `mutual TLS` / `TLS`, `default` shows `off` | Passed (01) |
+| Edit RabbitMQ `secure` | TLS *on*, CA, client certificate and key filled, *Verify the host name* ticked, no cipher suite field | Passed (02) |
+| Edit IBM MQ `secure`, then choose TLS *off* | Cipher suite `TLS_AES_256_GCM_SHA384` and peer name `CN=ibmmq-tls` shown; with *off* only the TLS selector stays visible | Passed (03, 04) |
+| *Test connections* with a draft of broken connections (another CA, host `127.0.0.2`, no client certificate, TLS on port 5672, IBM MQ peer name `CN=other-qm`, IBM MQ with another CA) | The working route is OK; each broken endpoint shows its readable sentence (untrusted, host name, client certificate, no TLS on the port, reason 2398, untrusted) | Passed (05) |

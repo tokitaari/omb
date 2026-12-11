@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="en">
+<body>
+<!--/* The TLS part of the RabbitMQ and IBM MQ connection forms; fields are named <sys>.tls.<setting>. */-->
+<fieldset class="tls" th:fragment="tls(sys)" data-tls>
+  <legend>TLS</legend>
+  <div class="form-grid">
+    <label>TLS
+      <select th:name="${sys} + '.tls'" data-tls-mode>
+        <option value="off" th:selected="${fields['tls'] == null or fields['tls'] == 'off'}">off</option>
+        <option value="on" th:selected="${fields['tls'] == 'on'}">on</option>
+        <option value="kept" th:selected="${fields['tls'] == 'kept'}">off, keep settings</option>
+      </select>
+    </label>
+    <label data-tls-field>CA certificate (PEM) <input th:name="${sys} + '.tls.ca'" th:value="${fields['tls.ca']}"
+           placeholder="/etc/omb/tls/partner/ca.crt"></label>
+    <label data-tls-field>or truststore (PKCS12) <input th:name="${sys} + '.tls.truststore'" th:value="${fields['tls.truststore']}"
+           placeholder="/etc/omb/tls/partner/truststore.p12"></label>
+    <label data-tls-field>Truststore password reference <input th:name="${sys} + '.tls.truststore-password'"
+           th:value="${fields['tls.truststore-password']}"
+           th:placeholder="${sys == 'rabbitmq'} ? '${OMB_RABBITMQ_PARTNER_TRUSTSTORE_PASSWORD}' : '${OMB_IBMMQ_CENTRAL_TRUSTSTORE_PASSWORD}'"></label>
+    <label data-tls-field>Client certificate (PEM) <input th:name="${sys} + '.tls.certificate'" th:value="${fields['tls.certificate']}"
+           placeholder="/etc/omb/tls/partner/tls.crt"></label>
+    <label data-tls-field>Private key (PEM) <input th:name="${sys} + '.tls.private-key'" th:value="${fields['tls.private-key']}"
+           placeholder="/etc/omb/tls/partner/tls.key"></label>
+    <label data-tls-field>Private key password reference <input th:name="${sys} + '.tls.private-key-password'"
+           th:value="${fields['tls.private-key-password']}" placeholder="only for an encrypted key"></label>
+    <label data-tls-field>or keystore (PKCS12) <input th:name="${sys} + '.tls.keystore'" th:value="${fields['tls.keystore']}"
+           placeholder="/etc/omb/tls/partner/client.p12"></label>
+    <label data-tls-field>Keystore password reference <input th:name="${sys} + '.tls.keystore-password'"
+           th:value="${fields['tls.keystore-password']}"
+           th:placeholder="${sys == 'rabbitmq'} ? '${OMB_RABBITMQ_PARTNER_KEYSTORE_PASSWORD}' : '${OMB_IBMMQ_CENTRAL_KEYSTORE_PASSWORD}'"></label>
+    <label data-tls-field th:if="${sys == 'ibmmq'}">Cipher suite (Java name) <input name="ibmmq.tls.cipher-suite"
+           th:value="${fields['tls.cipher-suite']}" placeholder="TLS_AES_256_GCM_SHA384"></label>
+    <label data-tls-field th:if="${sys == 'ibmmq'}">Peer name (optional) <input name="ibmmq.tls.peer-name"
+           th:value="${fields['tls.peer-name']}" placeholder="CN=qm2,O=Example"></label>
+    <label data-tls-field class="check"><input type="checkbox" th:name="${sys} + '.tls.verify-hostname'" value="true"
+           th:checked="${fields['tls'] == null or fields['tls.verify-hostname'] == 'true'}"> Verify the host name</label>
+  </div>
+  <p class="hint" data-tls-field>Give the CA as PEM file or PKCS12 truststore. For mutual TLS add a client certificate
+    and key, or a keystore. Paths are files in the container: mount them from a Kubernetes Secret
+    (<code>tls.secrets</code> in the Helm chart). Passwords are references such as <code>${OMB_…}</code>.
+    <th:block th:if="${sys == 'ibmmq'}">IBM MQ needs the cipher suite that matches the channel's CipherSpec.</th:block></p>
+</fieldset>
+</body>
+</html>

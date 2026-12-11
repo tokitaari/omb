@@ -397,6 +397,15 @@ version with a comment. *Import file* loads a YAML or JSON file into the draft; 
 download the active configuration. Comments in the text are not kept: the editor writes the
 configuration in a canonical form. In file mode the page validates and exports, but does not apply.
 
+The RabbitMQ and IBM MQ connection forms have a TLS section: *off*, *on* or *off, keep settings*
+(`enabled: false`), the CA as PEM file or truststore, the client certificate and key or a keystore
+for mutual TLS, the password references, *Verify the host name*, and for IBM MQ the cipher suite and
+peer name. The connection lists show how each connection uses TLS, also the `default` connections.
+When *Test connections* fails because of TLS, it says why in plain words, for example that the
+server certificate is not signed by the configured CA, that the host name is not in the server
+certificate, that the server requires a client certificate, that the port does not speak TLS, or
+what an IBM MQ reason code such as 2397 or 2398 means.
+
 ## Web UI
 
 The bridge serves a web UI on its HTTP port (8080):

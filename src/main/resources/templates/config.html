@@ -61,12 +61,13 @@
       <section th:each="sys : ${ {'rabbitmq', 'ibmmq'} }">
         <h3 th:text="${sys == 'rabbitmq'} ? 'RabbitMQ connections' : 'IBM MQ connections'">RabbitMQ connections</h3>
         <table>
-          <thead><tr><th>Name</th><th>Address</th><th>User</th><th></th></tr></thead>
+          <thead><tr><th>Name</th><th>Address</th><th>User</th><th>TLS</th><th></th></tr></thead>
           <tbody>
           <tr th:each="c : ${sys == 'rabbitmq' ? rabbitmq : ibmmq}">
             <td th:text="${c.name}">partner</td>
             <td><code th:text="${c.address}">host</code></td>
             <td th:text="${c.user}">user</td>
+            <td th:text="${c.tls}">off</td>
             <td class="actions" th:if="${c.deployment}"><span class="hint" title="from the deployment settings">deployment</span></td>
             <td class="actions" th:unless="${c.deployment}">
               <button type="button" class="button small" name="name" th:value="${c.name}"
@@ -226,6 +227,7 @@
         <label>Password reference <input name="rabbitmq.password" th:value="${fields['password']}"
                placeholder="${OMB_RABBITMQ_PARTNER_PASSWORD}"></label>
       </div>
+      <fieldset class="tls" th:replace="~{config-tls :: tls(sys='rabbitmq')}"></fieldset>
       <p class="hint">Put the password into the Kubernetes Secret and write only the variable here. Endpoints
         without a connection use <code>default</code>, the broker of the deployment settings.</p>
       <div class="actions">
@@ -246,6 +248,7 @@
         <label>Password reference <input name="ibmmq.password" th:value="${fields['password']}"
                placeholder="${OMB_IBMMQ_CENTRAL_PASSWORD}"></label>
       </div>
+      <fieldset class="tls" th:replace="~{config-tls :: tls(sys='ibmmq')}"></fieldset>
       <p class="hint">Put the password into the Kubernetes Secret and write only the variable here. Endpoints
         without a connection use <code>default</code>, the queue manager of the deployment settings.</p>
       <div class="actions">
@@ -375,11 +378,19 @@
       });
     });
   }
+  // Shows the TLS settings of a connection form only while TLS is on or kept.
+  function ombTlsFields(root) {
+    root.querySelectorAll('fieldset[data-tls]').forEach(function (set) {
+      var off = set.querySelector('[data-tls-mode]').value === 'off';
+      set.querySelectorAll('[data-tls-field]').forEach(function (field) { field.hidden = off; });
+    });
+  }
   document.addEventListener('change', function (e) {
     if (e.target.matches('[data-endpoint-type]')) { ombEndpointFields(document); }
+    if (e.target.matches('[data-tls-mode]')) { ombTlsFields(document); }
   });
-  document.addEventListener('htmx:afterSettle', function () { ombEndpointFields(document); });
-  document.addEventListener('DOMContentLoaded', function () { ombEndpointFields(document); });
+  document.addEventListener('htmx:afterSettle', function () { ombEndpointFields(document); ombTlsFields(document); });
+  document.addEventListener('DOMContentLoaded', function () { ombEndpointFields(document); ombTlsFields(document); });
 
   // Loads a YAML or JSON file into the draft; nothing is sent until Validate or Apply.
   function ombImport(input) {

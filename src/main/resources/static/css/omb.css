@@ -59,6 +59,10 @@ h3 { margin: 20px 0 8px; }
 .endpoint label { margin-top:8px; }
 .endpoint label.check { display:flex; align-items:center; gap:6px; }
 .endpoint label.check input { display:inline; width:auto; margin:0; }
+fieldset.tls { border:1px solid var(--line); border-radius:6px; padding:8px 12px 4px; margin:10px 0; }
+.form-grid select { display:block; width:100%; padding:6px 8px; margin-top:3px; border:1px solid var(--line); border-radius:4px; font:inherit; }
+.form-grid label.check { display:flex; align-items:center; gap:6px; align-self:end; padding-bottom:8px; }
+.form-grid label.check input { display:inline; width:auto; margin:0; }
 .cfg-connections section + section { margin-top:18px; }
 .editor-bar { align-items:center; margin-bottom:8px; }
 .editor-bar label { display:flex; gap:6px; align-items:center; }
