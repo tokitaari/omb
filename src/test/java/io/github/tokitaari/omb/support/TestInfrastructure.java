@@ -86,6 +86,21 @@ public final class TestInfrastructure {
         }
     }
 
+    /** Runs MQSC commands on the test queue manager QM1, e.g. to define a queue with special settings. */
+    public static void runMqsc(String commands) {
+        try {
+            var result = IBM_MQ.execInContainer("bash", "-c", "printf '" + commands + "\\n' | runmqsc QM1");
+            if (result.getExitCode() != 0) {
+                throw new IllegalStateException("runmqsc failed: " + result.getStdout() + result.getStderr());
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     private TestInfrastructure() {
     }
 

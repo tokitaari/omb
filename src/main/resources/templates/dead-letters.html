@@ -35,6 +35,8 @@
       <span th:text="${d.headers['ombDeadLetterFailedAt']}">time</span>
       <span th:if="${retention != null and d.parkedAt != null}"
             th:text="'Expires ' + ${#temporals.format(d.parkedAt.plus(retention), 'yyyy-MM-dd HH:mm', 'UTC')} + ' UTC'">Expires</span>
+      <span class="badge" th:if="${d.headers['ombDeadLetterKind'] == 'message-error'}"
+            title="The message itself caused the failure, so it was parked after the first attempt">Message error, not retried</span>
       <span th:if="${d.headers['ombDeadLetterAttempts'] != null}"
             th:text="${d.headers['ombDeadLetterAttempts']} + ' attempts'">3 attempts</span>
       <span class="actions">

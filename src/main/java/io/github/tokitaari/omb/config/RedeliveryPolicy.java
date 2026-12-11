@@ -9,12 +9,25 @@ import java.time.Duration;
  * @param maxRedeliveries retries after the first attempt; {@code -1} (default) retries forever
  * @param initialDelay    delay before the first retry, default 1 s
  * @param maxDelay        upper bound for the back-off delay, default 1 min
+ * @param deadLetterImmediatelyOn error classes (fully qualified, subclasses included) that are
+ *                        parked at once like the built-in message errors, without retries
  */
-public record RedeliveryPolicy(Integer maxRedeliveries, Duration initialDelay, Duration maxDelay) {
+public record RedeliveryPolicy(Integer maxRedeliveries, Duration initialDelay, Duration maxDelay,
+        java.util.List<String> deadLetterImmediatelyOn) {
 
     public static final RedeliveryPolicy DEFAULT = new RedeliveryPolicy(null, null, null);
 
+    public RedeliveryPolicy(Integer maxRedeliveries, Duration initialDelay, Duration maxDelay) {
+        this(maxRedeliveries, initialDelay, maxDelay, null);
+    }
+
+    @org.springframework.boot.context.properties.bind.ConstructorBinding
     public RedeliveryPolicy {
+        deadLetterImmediatelyOn = deadLetterImmediatelyOn == null ? java.util.List.of()
+                : deadLetterImmediatelyOn.stream().map(name -> name == null ? "" : name.trim()).toList();
+        for (String name : deadLetterImmediatelyOn) {
+            checkErrorClass(name);
+        }
         maxRedeliveries = maxRedeliveries == null ? -1 : maxRedeliveries;
         initialDelay = initialDelay == null ? Duration.ofSeconds(1) : initialDelay;
         maxDelay = maxDelay == null ? Duration.ofMinutes(1) : maxDelay;
@@ -28,5 +41,22 @@ public record RedeliveryPolicy(Integer maxRedeliveries, Duration initialDelay, D
 
     public boolean retriesForever() {
         return maxRedeliveries == -1;
+    }
+
+    private static void checkErrorClass(String name) {
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("redelivery.dead-letter-immediately-on: empty class name");
+        }
+        Class<?> type;
+        try {
+            type = Class.forName(name, false, RedeliveryPolicy.class.getClassLoader());
+        } catch (ClassNotFoundException | LinkageError e) {
+            throw new IllegalArgumentException("redelivery.dead-letter-immediately-on: class '" + name
+                    + "' not found (write the full name, e.g. java.lang.NumberFormatException)");
+        }
+        if (!Throwable.class.isAssignableFrom(type)) {
+            throw new IllegalArgumentException("redelivery.dead-letter-immediately-on: '" + name
+                    + "' is not an error class (Throwable)");
+        }
     }
 }

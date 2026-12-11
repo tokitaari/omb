@@ -33,6 +33,20 @@
             }
           },
           {
+            "Name": "sb.me.out",
+            "Properties": {
+              "LockDuration": "PT1M",
+              "MaxDeliveryCount": 10,
+              "RequiresSession": false,
+              "RequiresDuplicateDetection": true,
+              "DeadLetteringOnMessageExpiration": false,
+              "DefaultMessageTimeToLive": "PT1H",
+              "DuplicateDetectionHistoryTimeWindow": "PT5M",
+              "ForwardDeadLetteredMessagesTo": "",
+              "ForwardTo": ""
+            }
+          },
+          {
             "Name": "sb.lock",
             "Properties": {
               "LockDuration": "PT5S",

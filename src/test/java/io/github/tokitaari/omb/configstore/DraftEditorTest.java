@@ -68,6 +68,23 @@ class DraftEditorTest {
     }
 
     @Test
+    void ownMessageErrorClassesSurviveTheRouteForm() {
+        DraftEditor.Edit edit = editor.putRoute(DRAFT, ConfigFormat.YAML, "first", fields(
+                "id", "first", "source.type", "rabbitmq", "source.queue", "a",
+                "target.type", "rabbitmq", "target.queue", "b",
+                "redelivery.max-redeliveries", "3",
+                "redelivery.dead-letter-immediately-on", "java.lang.NumberFormatException, java.time.DateTimeException",
+                "dead-letter.type", "rabbitmq", "dead-letter.queue", "dlq"));
+        assertThat(edit.errors()).isEmpty();
+        assertThat(editor.routeFields(edit.text(), ConfigFormat.YAML, "first"))
+                .containsEntry("redelivery.dead-letter-immediately-on",
+                        "java.lang.NumberFormatException, java.time.DateTimeException");
+        assertThat(new io.github.tokitaari.omb.config.ConfigCodec().read(edit.text(), ConfigFormat.YAML).config()
+                .routes().get(0).redelivery().deadLetterImmediatelyOn())
+                .containsExactly("java.lang.NumberFormatException", "java.time.DateTimeException");
+    }
+
+    @Test
     void reportsErrorsAndKeepsTheDraft() {
         DraftEditor.Edit missingQueue = editor.putRoute(DRAFT, ConfigFormat.YAML, "", fields(
                 "id", "third", "source.type", "rabbitmq", "target.type", "rabbitmq", "target.queue", "x"));

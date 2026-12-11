@@ -29,9 +29,9 @@ import org.springframework.web.client.RestClient;
         "omb.routes[0].source.type=rabbitmq",
         "omb.routes[0].source.queue=omb.dli.in",
         "omb.routes[0].target.type=rabbitmq",
-        "omb.routes[0].target.queue=omb.dli.out",
-        // Fails for bodies shorter than 6 characters.
-        "omb.routes[0].transform=$simple{body.substring(6)}",
+        // The target queue does not exist: a failure of the surroundings, so it is retried
+        // (a failing transform is a message error and would be parked at once, see MessageErrorIT).
+        "omb.routes[0].target.queue=omb.dli.missing",
         "omb.routes[0].redelivery.max-redeliveries=2",
         "omb.routes[0].redelivery.initial-delay=50ms",
         "omb.routes[0].dead-letter.type=rabbitmq",
@@ -40,8 +40,7 @@ import org.springframework.web.client.RestClient;
         "omb.routes[1].source.type=rabbitmq",
         "omb.routes[1].source.queue=omb.dli.mq.in",
         "omb.routes[1].target.type=rabbitmq",
-        "omb.routes[1].target.queue=omb.dli.out",
-        "omb.routes[1].transform=$simple{body.substring(6)}",
+        "omb.routes[1].target.queue=omb.dli.missing",
         "omb.routes[1].redelivery.max-redeliveries=1",
         "omb.routes[1].redelivery.initial-delay=50ms",
         "omb.routes[1].dead-letter.type=ibmmq",
@@ -91,9 +90,9 @@ class DeadLetterDetailsIT {
         assertThat(parked.headers())
                 .containsEntry("ombDeadLetterRoute", "dli-rabbit")
                 .containsEntry("ombDeadLetterSource", "rabbitmq:omb.dli.in")
-                .containsEntry("ombDeadLetterAttempts", "3");
-        assertThat((String) parked.headers().get("ombDeadLetterReason"))
-                .contains("java.lang.StringIndexOutOfBoundsException");
+                .containsEntry("ombDeadLetterAttempts", "3")
+                .containsEntry("ombDeadLetterKind", "retries-exhausted");
+        assertThat((String) parked.headers().get("ombDeadLetterReason")).contains("unroutable");
         assertThat(Instant.parse((String) parked.headers().get("ombDeadLetterFailedAt")))
                 .isBetween(before, Instant.now());
 
@@ -111,9 +110,9 @@ class DeadLetterDetailsIT {
         assertThat(parked.headers())
                 .containsEntry("ombDeadLetterRoute", "dli-mq")
                 .containsEntry("ombDeadLetterSource", "rabbitmq:omb.dli.mq.in")
-                .containsEntry("ombDeadLetterAttempts", "2");
-        assertThat((String) parked.headers().get("ombDeadLetterReason"))
-                .contains("java.lang.StringIndexOutOfBoundsException");
+                .containsEntry("ombDeadLetterAttempts", "2")
+                .containsEntry("ombDeadLetterKind", "retries-exhausted");
+        assertThat((String) parked.headers().get("ombDeadLetterReason")).contains("unroutable");
     }
 
     private String prometheus() {

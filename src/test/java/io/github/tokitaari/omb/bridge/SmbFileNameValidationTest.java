@@ -21,6 +21,7 @@ class SmbFileNameValidationTest {
     @ParameterizedTest
     @ValueSource(strings = {"a:b.txt", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "a\\b", "a\tb", " ", ""})
     void rejectsInvalidNames(String name) {
-        assertThatThrownBy(() -> BridgeRoutes.validateSmbFileName(name)).isInstanceOf(IllegalArgumentException.class);
+        // A message error: the message is parked at once instead of being retried.
+        assertThatThrownBy(() -> BridgeRoutes.validateSmbFileName(name)).isInstanceOf(MessageErrorException.class);
     }
 }

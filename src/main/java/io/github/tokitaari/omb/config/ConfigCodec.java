@@ -310,6 +310,9 @@ public class ConfigCodec {
                 redelivery.put("max-redeliveries", route.redelivery().maxRedeliveries());
                 redelivery.put("initial-delay", duration(route.redelivery().initialDelay()));
                 redelivery.put("max-delay", duration(route.redelivery().maxDelay()));
+                if (!route.redelivery().deadLetterImmediatelyOn().isEmpty()) {
+                    redelivery.put("dead-letter-immediately-on", route.redelivery().deadLetterImmediatelyOn());
+                }
                 node.put("redelivery", redelivery);
             }
             if (route.deadLetter() != null) {
