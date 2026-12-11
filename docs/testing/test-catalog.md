@@ -917,7 +917,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | releases branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 314 run (189 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-129 to T-132 failed before `dev/release.sh` existed; T-117 failed before the git commit was added; T-133 failed before the chart change |
 | 2026-12-11 | releases branch after merging `main` (PRs 27 and 29) | `mvn verify` and the chart tests | 317 run (191 unit + 126 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. The release tests were renumbered T-129 to T-133, because T-120 and T-121 came with PRs 27 and 29 |
 | 2026-12-11 | releases branch after merging `main` (PR 30) | `mvn verify` (unit and integration tests in two runs, because the local Docker daemon stopped during the first) and the chart tests | 324 run (194 unit + 130 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. Release tests renumbered T-129 to T-133, because T-124 to T-128 came with PR 30 |
-| 2026-12-11 | releases branch after merging `main` (PRs 28, 33, 34) | `ReleaseScriptTest`, `WebUiIT`, `BrandingIT` and the chart tests; the full `mvn verify` runs in the CI workflow of the pull request | Release tests renumbered T-139 to T-143, because T-129 to T-138 came with PRs 28, 33 and 34 |
+| 2026-12-11 | releases branch after merging `main` (PRs 28, 33, 34) | `mvn verify` and the chart tests | 338 run (199 unit + 139 integration), 0 failures, 0 errors, 0 skipped; chart: 26 run, 0 failures. Release tests renumbered T-139 to T-143, because T-129 to T-138 came with PRs 28, 33 and 34 |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
