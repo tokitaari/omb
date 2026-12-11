@@ -527,26 +527,36 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `footer.logo` gets a versioned URL and is served; alt text and link are kept; without a logo nothing is shown. Refused with the setting named: a footer logo without `assets-dir`, without `logo-alt`, as a `.css` file, or with an `ftp://` link. In the page the logo follows the footer text as `<a class="footer-logo" href="https://group.example" rel="noopener"><img ... alt="Member of the Example Group" title="Member of the Example Group"></a>`.
 - Did not compile before the implementation.
 
+### T-120 Optional dark-mode logos for the navigation bar and the footer
+- Class: `ui.branding.BrandingTest#darkModeLogosAreUsedInDarkModeAndFallBackToTheLightLogos`, `ui.branding.BrandingDarkLogoIT#inModeAutoTheBrowserPicksTheDarkLogosWhenTheSystemIsDark` and, for mode `dark`, `ui.branding.BrandingIT#loginPageAndPagesAfterLoginShowTheCustomerBranding`.
+- Expected: `logo-dark` and `footer.logo-dark` get versioned URLs and are served (SVG and PNG). Mode `auto`: the light logo is the image and the dark one a `<picture>` source with `media="(prefers-color-scheme: dark)"`, on the login page, in the navigation bar and in the footer (alt text and tooltip kept). Mode `dark`: the dark logo is the image, no `<picture>`; a footer logo without `logo-dark` stays the light one. Mode `light`: the dark logos are never used. Without dark logos the light logos are shown in every mode. Refused with the setting named: a dark logo without its light logo, without `assets-dir`, as a `.css` file, or a missing file.
+- Did not compile before the implementation.
+
+### T-121 The environment badge can have its own color in dark mode
+- Class: `ui.branding.BrandingTest#theEnvironmentBadgeCanHaveItsOwnColorInDarkMode`.
+- Expected: `environment.color-dark` goes with a readable text color (black on `#ffb4ab`) into the dark block (system setting and `data-theme=dark`), while `environment.color` stays in `:root`; without `color-dark` no dark block is written, so the light badge color carries over; `color-dark` alone keeps the gray badge in light mode; `red` is refused naming `omb.branding.environment.color-dark`.
+- Did not compile before the implementation.
+
 ### T-118 Helm chart: branding settings and files
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_branding_settings_become_omb_branding_and_files_come_from_a_configmap`.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
 - Failed before the chart change.
 
-### T-120 Endpoints on a switched-off default connection are refused
+### T-135 Endpoints on a switched-off default connection are refused
 - Class: `config.ConfigRulesTest#endpointsOnASwitchedOffDefaultConnectionAreRefused`.
 - Expected: with both default connections on, a configuration with an SMB-only route, a route on the default RabbitMQ connection and a route from a named RabbitMQ connection to the default IBM MQ connection passes. With `omb.rabbitmq.enabled=false` and `omb.ibmmq.enabled=false`, `check` and `checkDefaultConnections` report exactly `omb.routes[1].source` (default RabbitMQ) and `omb.routes[2].target` (default IBM MQ), each naming the setting and where to define a named connection; SMB endpoints and the named connection pass. With IBM MQ switched on again only the RabbitMQ error remains. Without the settings both default connections are on.
 - Did not compile before the implementation.
 
-### T-121 An SMB-only bridge is ready and moves files without brokers
+### T-136 An SMB-only bridge is ready and moves files without brokers
 - Class: `bridge.SmbOnlyIT#anSmbOnlyBridgeIsReadyAndMovesFilesWithoutBrokers`; PostgreSQL and Samba only, both default connections switched off and pointed at a closed port.
 - Expected: `/actuator/health/readiness` answers 200 `UP` with `db` and without `rabbit` or `jms`; no `ibmMqConnectionFactory` bean; a file in `smbonly-in` arrives unchanged in `smbonly-out`; the editor lists both default connections as `switched off (omb.<system>.enabled=false)`.
 - Failed before the implementation: the start stopped with "Health contributor 'jms' defined in 'management.endpoint.health.group.readiness.include' does not exist" (checked again by restoring the old `application.yml`).
 
-### T-122 A route on a switched-off default connection stops the start
+### T-137 A route on a switched-off default connection stops the start
 - Class: `bridge.SmbOnlyIT#aRouteOnASwitchedOffDefaultConnectionStopsTheStart`.
 - Expected: a bridge started from configuration files with a RabbitMQ to IBM MQ route on the default connections and both switched off does not start; the cause names `omb.routes[0].source` (RabbitMQ) and `omb.routes[0].target` (IBM MQ).
 
-### T-123 Helm chart: default connections can be switched off
+### T-138 Helm chart: default connections can be switched off
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_default_rabbitmq_and_ibmmq_connections_can_be_switched_off`.
 - Expected: by default `OMB_RABBITMQ_ENABLED` and `OMB_IBMMQ_ENABLED` are `true` and the host, queue manager and password variables are set. With `rabbitmq.enabled=false` and `ibmmq.enabled=false` both are `false`, and none of `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `OMB_RABBITMQ_TLS_*`, `IBMMQ_QMGR`, `IBMMQ_CHANNEL`, `IBMMQ_CONN_NAME`, `IBMMQ_USER`, `IBMMQ_PASSWORD`, `OMB_IBMMQ_TLS_*` is set; `OMB_DB_PASSWORD` stays.
 - Failed before the chart change.
@@ -820,7 +830,10 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | message-errors branch | `mvn verify` | 299 run (177 unit + 122 integration), 2 failures: `DeadLetterDetailsIT` (T-31, T-32) used a failing transform to test retries, which is now a message error parked after one attempt. The test now uses a missing target queue; `DeadLetterDetailsIT` alone afterwards: 2 run, 0 failures. The new tests T-102 to T-108 failed before the implementation (T-102: 6 of 8) |
 | 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
 | 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
-| 2026-12-11 | optional-brokers branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 313 run (186 unit + 127 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-120 did not compile before the implementation; T-121 failed with the old `application.yml`; T-123 failed before the chart change |
+| 2026-12-11 | dark-mode logos branch | `mvn verify` | 312 run (186 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-120 did not compile before the implementation; live check with `config/branding-example.yml`: the browser loads `logo.svg`/`group.svg` in light and `logo-dark.svg`/`group-dark.svg` in dark system mode |
+| 2026-12-11 | dark-mode logos branch, badge color | `mvn verify` | 313 run (187 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-121 did not compile before the implementation; live check: `/branding/theme.css` has `--env-bg:#b3261e` in `:root` and `#ffd166` with black text in the dark blocks |
+| 2026-12-11 | optional-brokers branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 313 run (186 unit + 127 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-135 did not compile before the implementation; T-136 failed with the old `application.yml`; T-138 failed before the chart change |
+| 2026-12-11 | optional-brokers branch after merging main (PR 27, 29); its tests renumbered T-135 to T-138 | `mvn verify -Dit.test=SmbOnlyIT,BrandingIT` and the chart tests | 188 unit + 4 integration run, 0 failures; chart: 24 run, 0 failures |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 

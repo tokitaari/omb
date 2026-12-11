@@ -117,7 +117,7 @@ class ConfigRulesTest {
                   dead-letter: {type: smb, connection: nas, directory: dlq}
             """;
 
-    /** T-120: endpoints on a switched-off default RabbitMQ or IBM MQ connection are refused. */
+    /** T-135: endpoints on a switched-off default RabbitMQ or IBM MQ connection are refused. */
     @Test
     void endpointsOnASwitchedOffDefaultConnectionAreRefused() {
         OmbProperties config = new ConfigCodec().read(BROKER_ROUTES, ConfigFormat.YAML).config();

@@ -7,6 +7,7 @@ omb:
     title: ACME Message Hub
     assets-dir: dev/branding-example
     logo: logo.svg
+    logo-dark: logo-dark.svg
     show-title-with-logo: false
     favicon: favicon.svg
     custom-css: custom.css
@@ -16,6 +17,7 @@ omb:
       background: "#f7f7f7"
     colors-dark:
       primary: "#ff6b81"
+      nav-background: "#a50d26"
     mode: auto
     footer:
       text: ACME Corp · IT Operations
@@ -26,6 +28,7 @@ omb:
           url: https://wiki.acme.example/omb
       powered-by: true
       logo: group.svg
+      logo-dark: group-dark.svg
       logo-alt: Member of the Example Group
       logo-url: https://group.example
     login:
@@ -35,3 +38,4 @@ omb:
     environment:
       label: PROD
       color: "#b3261e"
+      color-dark: "#ffd166"

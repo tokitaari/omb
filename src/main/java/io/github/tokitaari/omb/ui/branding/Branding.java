@@ -59,12 +59,14 @@ public final class Branding {
     private final String title;
     private final boolean showTitleWithLogo;
     private final String logoUrl;
+    private final String logoDarkUrl;
     private final String faviconUrl;
     private final String customCssUrl;
     private final String mode;
     private final String footerText;
     private final List<Link> footerLinks;
     private final String footerLogoUrl;
+    private final String footerLogoDarkUrl;
     private final String footerLogoAlt;
     private final String footerLogoLink;
     private final String version;
@@ -80,12 +82,14 @@ public final class Branding {
         title = b.title;
         showTitleWithLogo = b.showTitleWithLogo;
         logoUrl = b.logoUrl;
+        logoDarkUrl = b.logoDarkUrl;
         faviconUrl = b.faviconUrl;
         customCssUrl = b.customCssUrl;
         mode = b.mode;
         footerText = b.footerText;
         footerLinks = List.copyOf(b.footerLinks);
         footerLogoUrl = b.footerLogoUrl;
+        footerLogoDarkUrl = b.footerLogoDarkUrl;
         footerLogoAlt = b.footerLogoAlt;
         footerLogoLink = b.footerLogoLink;
         version = b.version;
@@ -115,6 +119,7 @@ public final class Branding {
 
         String logo = b.asset("logo", properties.logo(), IMAGES, 512);
         b.logoUrl = logo == null ? null : b.url(logo);
+        b.logoDarkUrl = b.darkLogo("logo", logo, properties.logoDark());
         String favicon = b.asset("favicon", properties.favicon(), ICONS, 512);
         b.faviconUrl = favicon == null ? DEFAULT_FAVICON : b.url(favicon);
         String customCss = b.asset("custom-css", properties.customCss(), STYLES, 256);
@@ -126,6 +131,7 @@ public final class Branding {
             b.footerLinks = links(footer.links());
             b.poweredBy = Boolean.TRUE.equals(footer.poweredBy());
             String footerLogo = b.asset("footer.logo", footer.logo(), IMAGES, 512);
+            b.footerLogoDarkUrl = b.darkLogo("footer.logo", footerLogo, footer.logoDark());
             if (footerLogo != null) {
                 b.footerLogoUrl = b.url(footerLogo);
                 b.footerLogoAlt = text(footer.logoAlt(), "omb.branding.footer.logo-alt", 100);
@@ -148,6 +154,7 @@ public final class Branding {
         StringBuilder root = new StringBuilder();
         colors(b, properties.colors(), properties.colors(), "omb.branding.colors", LIGHT_TEXT, null, root);
         environment(b, properties.environment(), root);
+        String environmentDark = environmentDark(properties.environment());
         font(b, properties.font(), css, root);
         if (!root.isEmpty()) {
             css.append(":root{").append(root).append("}\n");
@@ -155,6 +162,7 @@ public final class Branding {
         StringBuilder dark = new StringBuilder();
         colors(b, darkColors(properties.colors(), properties.colorsDark()), properties.colorsDark(),
                 "omb.branding.colors-dark", DARK_TEXT, properties.colors(), dark);
+        dark.append(environmentDark);
         if (!dark.isEmpty()) {
             css.append("@media (prefers-color-scheme: dark){:root:not([data-theme=light]){").append(dark)
                     .append("}}\n");
@@ -176,8 +184,9 @@ public final class Branding {
     }
 
     private static Path assetsDir(BrandingProperties p) {
-        boolean needsFiles = p.logo() != null || p.favicon() != null || p.customCss() != null
-                || (p.footer() != null && p.footer().logo() != null)
+        boolean needsFiles = p.logo() != null || p.logoDark() != null || p.favicon() != null
+                || p.customCss() != null
+                || (p.footer() != null && (p.footer().logo() != null || p.footer().logoDark() != null))
                 || (p.font() != null && (p.font().regular() != null || p.font().bold() != null));
         if (p.assetsDir() == null || p.assetsDir().isBlank()) {
             if (needsFiles) {
@@ -273,6 +282,16 @@ public final class Branding {
         b.environmentLabel = label;
         root.append("--env-bg:").append(color).append(";--env-fg:").append(Contrast.readableTextOn(color))
                 .append(';');
+    }
+
+    /** Badge variables for dark mode; empty without {@code color-dark}, so the light color carries over. */
+    private static String environmentDark(BrandingProperties.Environment environment) {
+        if (environment == null || blank(environment.label())) {
+            return "";
+        }
+        String color = hex(environment.colorDark(), "omb.branding.environment.color-dark");
+        return color == null ? ""
+                : "--env-bg:" + color + ";--env-fg:" + Contrast.readableTextOn(color) + ";";
     }
 
     private static void font(Builder b, BrandingProperties.Font font, StringBuilder css, StringBuilder root) {
@@ -380,6 +399,24 @@ public final class Branding {
         return logoUrl;
     }
 
+    /** Path of the dark-mode logo, without context path; null without one. */
+    public String logoDarkUrl() {
+        return logoDarkUrl;
+    }
+
+    /** The logo image to show: the dark logo in mode {@code dark} if set, else the logo; null without one. */
+    public String logoSrc() {
+        return src(logoUrl, logoDarkUrl);
+    }
+
+    /**
+     * The dark logo as a {@code <picture>} source for the system's dark setting; only in mode
+     * {@code auto}, because fixed modes already pick the image in {@link #logoSrc()}.
+     */
+    public String logoDarkSource() {
+        return darkSource(logoDarkUrl);
+    }
+
     public String faviconUrl() {
         return faviconUrl;
     }
@@ -414,6 +451,29 @@ public final class Branding {
     /** Path of the footer logo, without context path; null without one. */
     public String footerLogoUrl() {
         return footerLogoUrl;
+    }
+
+    /** Path of the dark-mode footer logo, without context path; null without one. */
+    public String footerLogoDarkUrl() {
+        return footerLogoDarkUrl;
+    }
+
+    /** The footer logo image to show, chosen like {@link #logoSrc()}. */
+    public String footerLogoSrc() {
+        return src(footerLogoUrl, footerLogoDarkUrl);
+    }
+
+    /** The dark footer logo as a {@code <picture>} source, like {@link #logoDarkSource()}. */
+    public String footerLogoDarkSource() {
+        return darkSource(footerLogoDarkUrl);
+    }
+
+    private String src(String light, String dark) {
+        return "dark".equals(mode) && dark != null ? dark : light;
+    }
+
+    private String darkSource(String dark) {
+        return "auto".equals(mode) ? dark : null;
     }
 
     public String footerLogoAlt() {
@@ -469,12 +529,14 @@ public final class Branding {
         String title;
         boolean showTitleWithLogo;
         String logoUrl;
+        String logoDarkUrl;
         String faviconUrl;
         String customCssUrl;
         String mode;
         String footerText;
         List<Link> footerLinks = List.of();
         String footerLogoUrl;
+        String footerLogoDarkUrl;
         String footerLogoAlt;
         String footerLogoLink;
         String version;
@@ -515,6 +577,22 @@ public final class Branding {
             } catch (IOException e) {
                 throw new IllegalArgumentException(key + ": cannot read " + path + ": " + e.getMessage(), e);
             }
+        }
+
+        /**
+         * Reads the dark-mode variant of a logo and returns its URL, or null if not set. The variant
+         * only replaces a logo, so it needs the light one, which stays the fallback.
+         */
+        String darkLogo(String setting, String light, String name) {
+            String dark = asset(setting + "-dark", name, IMAGES, 512);
+            if (dark == null) {
+                return null;
+            }
+            if (light == null) {
+                throw new IllegalArgumentException("omb.branding." + setting + "-dark needs omb.branding." + setting
+                        + ", which is shown when the dark variant does not apply");
+            }
+            return url(dark);
         }
 
         String url(String file) {

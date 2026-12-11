@@ -29,7 +29,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * A bridge with only SMB shares: the default RabbitMQ and IBM MQ connections are switched off, so
- * no broker is needed and the pod becomes ready. See docs/testing/test-catalog.md (T-121, T-122).
+ * no broker is needed and the pod becomes ready. See docs/testing/test-catalog.md (T-136, T-137).
  */
 @SpringBootTest(properties = {
         "omb.rabbitmq.enabled=false",
@@ -73,7 +73,7 @@ class SmbOnlyIT {
         smb.close();
     }
 
-    /** T-121 */
+    /** T-136 */
     @Test
     void anSmbOnlyBridgeIsReadyAndMovesFilesWithoutBrokers() throws Exception {
         String readiness = mvc.perform(get("/actuator/health/readiness"))
@@ -94,7 +94,7 @@ class SmbOnlyIT {
                 "switched off (omb.ibmmq.enabled=false)");
     }
 
-    /** T-122 */
+    /** T-137 */
     @Test
     void aRouteOnASwitchedOffDefaultConnectionStopsTheStart() {
         // Command-line arguments, because default properties would lose against application.yml.

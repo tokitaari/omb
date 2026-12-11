@@ -203,7 +203,7 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("CN=qm1", env["OMB_IBMMQ_TLS_PEERNAME"])
 
     def test_default_rabbitmq_and_ibmmq_connections_can_be_switched_off(self):
-        """T-123"""
+        """T-138"""
         env = {e["name"]: e for e in container(render())["env"]}
         self.assertEqual("true", env["OMB_RABBITMQ_ENABLED"]["value"])
         self.assertEqual("true", env["OMB_IBMMQ_ENABLED"]["value"])
