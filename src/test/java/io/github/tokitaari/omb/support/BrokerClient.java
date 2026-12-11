@@ -121,6 +121,11 @@ public final class BrokerClient implements AutoCloseable {
 
     /** Writes a file to the test SMB share, creating the directory if needed. */
     public void writeSmbFile(String directory, String name, String content) {
+        writeSmbFile(directory, name, content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** Writes a file with these bytes to the test SMB share, creating the directory if needed. */
+    public void writeSmbFile(String directory, String name, byte[] content) {
         withShare(share -> {
             if (!share.folderExists(directory)) {
                 share.mkdir(directory);
@@ -129,7 +134,7 @@ public final class BrokerClient implements AutoCloseable {
                     java.util.EnumSet.of(com.hierynomus.msdtyp.AccessMask.GENERIC_WRITE), null,
                     com.hierynomus.mssmb2.SMB2ShareAccess.ALL,
                     com.hierynomus.mssmb2.SMB2CreateDisposition.FILE_OVERWRITE_IF, null)) {
-                file.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8), 0);
+                file.write(content, 0);
             }
             return null;
         });

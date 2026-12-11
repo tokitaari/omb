@@ -532,6 +532,15 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
 - Failed before the chart change.
 
+### T-133 Dead-letter content is shown as text or hex
+- Class: `deadletter.DeadLetterContentTest` (2 tests).
+- Expected: UTF-8 text with umlauts, tabs and line breaks and an empty body are printable; a PDF (marked as text by the SMB store), a NUL byte, invalid UTF-8 and an escape character are not. The hex dump has offset, 16 bytes in two groups of 8 and the ASCII column, and the last line is padded. Pages show at most 64 KB of text (never half a multi-byte character) and 4 KB as hex and say so. Download names: the original SMB file name with unsafe characters and leading dots replaced (`..\x"y.pdf` becomes `___x_y.pdf`), an id with an extension as it is, otherwise the id with `.txt` or `.bin`.
+- Did not compile before the implementation.
+
+### T-134 Hex view and download on the dead-letter page
+- Class: `deadletter.DeadLetterContentIT` (2 tests); route with an SMB dead-letter directory holding a 14-byte PDF and a JSON file.
+- Expected: the page shows "Binary content (14 bytes), shown as hex" with the hex line and `|%PDF-1.7......|`, the JSON as escaped text, and a download link for each. An operator's download returns exactly the PDF bytes as `application/octet-stream`, `attachment; filename="invoice-7.pdf"`, `nosniff` and `no-store`, and is audited as `dead-letter.download` with user, route and id; a viewer gets 403, an unknown id 404, an encoded `../` id 4xx.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
@@ -892,3 +901,16 @@ signed in as `ada`. Screenshots in the project files under `omb/branding/`.
 | Footer logo `group.svg` with alt text and link (added later the same day) | Logo right after "ACME Corp · IT Operations", loaded, alt and tooltip "Member of the Example Group", link `https://group.example/`, readable in light and dark mode, no console errors | Passed (09) |
 | Found during the check | In dark mode the built-in palette replaced the brand's navigation color; a white logo was invisible on the white login card; with a red brand color *Edit* and *Remove* looked alike; the contrast warning was repeated under `colors-dark` | Fixed (T-110, T-114 extended; login logo on the navigation color; outlined destructive buttons) |
 
+## Manual live checks (dead-letter content)
+
+Run with `docker compose up -d --wait postgres rabbitmq samba` and the bridge with `config/dev-local.yml` and a
+route whose dead-letter endpoint is the SMB directory `dlq-live`, holding a 131-byte PDF and a JSON file with
+umlauts (uploaded with `smbclient`). Chromium (Playwright), signed in as `otto` (operator), then `ada`.
+Screenshots in the project files under `omb/dead-letter-content/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| Dead-letter page | The PDF shows "Binary content, 131 bytes", the JSON its text; each has *Resend*, *Download*, *Delete* | Passed (01) |
+| Content opened | PDF as hex dump with ASCII column (`%PDF-1.4`), JSON as readable text with `Müller GmbH` | Passed (02) |
+| *Download* of the PDF | File `invoice-2026-0815.pdf`, byte-for-byte equal to the uploaded file; no console errors | Passed |
+| Audit log as `ada` | `otto`, `dead-letter.download`, route and file name, "131 bytes" | Passed (03) |

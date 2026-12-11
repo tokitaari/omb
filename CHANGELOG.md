@@ -12,6 +12,9 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Dead letters can be downloaded from the web UI (#PRNUM) as the original bytes, under the
+  original SMB file name where known; every download is written to the audit log
+  (`dead-letter.download`).
 - The web UI can carry a customer's branding (#26), configured under `omb.branding` (Helm value
   `branding.settings`): the product name in the navigation bar, tab titles and login page, a logo and
   favicon, the primary, navigation and background colors, a font with its own WOFF2 files, a footer
@@ -209,6 +212,9 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
+- The dead-letter page shows binary content, such as a PDF from an SMB share, as a hex dump of the
+  first 4 KB instead of unreadable text (#PRNUM), and text only up to 64 KB, so very large messages
+  no longer slow the page down.
 - The web UI has a footer with the bridge version and a default favicon, and destructive buttons
   such as *Stop*, *Delete* and *Remove* are outlined in red, so they stay distinct from primary
   buttons also with a red brand color (#26).

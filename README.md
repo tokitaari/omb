@@ -136,7 +136,9 @@ once for this, and resending or deleting never uses up the queue's max delivery 
 of a route whose source is a Service Bus *topic* cannot be resent (the message would reach every
 subscription), only deleted.
 
-Dead letters can be listed, sent back to the route's source ("resend") or deleted in the web UI.
+Dead letters stay in the dead-letter endpoint (queue or directory) until they are resent, deleted
+or expire; the bridge keeps no copy of its own. They can be listed, downloaded, sent back to the
+route's source ("resend") or deleted in the web UI.
 A resent message is written to the end of the source queue or into the source directory under its
 original file name and is then processed like a new message, so it comes after messages that
 arrived in the meantime. It is removed from the dead-letter endpoint only after the source accepted
@@ -472,7 +474,10 @@ The bridge serves a web UI on its HTTP port (8080):
 - **Stop and start routes** (role `operator`). A stopped route consumes nothing; it stays stopped
   after a restart until it is started again (table `OMB_ROUTE_STATE`).
 - **Dead letters** (role `operator`): up to 100 per route with failure details and content;
-  resend or delete each message.
+  resend, delete or download each message. Text is shown as text (the first 64 KB), binary content
+  such as a PDF from an SMB share as a hex dump (the first 4 KB); *Download* returns the original
+  bytes as a file (under the original SMB file name where known). Every download is written to the
+  audit log (`dead-letter.download`), because message content may be confidential.
 - **Audit log** (role `admin`): logins, failed logins and every change, with user and outcome
   (table `OMB_AUDIT_LOG`).
 

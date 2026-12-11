@@ -200,6 +200,12 @@ public class DeadLetterService {
         return store(routeId).countUnassigned();
     }
 
+    /** One dead letter of the route, without removing it. */
+    public DeadLetter find(String routeId, String id) {
+        return store(routeId).find(id)
+                .orElseThrow(() -> new DeadLetterNotFoundException("no dead letter " + id + " for route " + routeId));
+    }
+
     /** Removes the dead letter for good. */
     public void delete(String routeId, String id) {
         boolean found;
