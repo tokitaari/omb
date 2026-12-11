@@ -142,6 +142,27 @@ class ChartTest(unittest.TestCase):
         result = render("api.jwt.issuerUri=https://login.example/tenant/v2.0", expect_failure=True)
         self.assertNotEqual(0, result.returncode)
         self.assertIn("api.jwt.audiences is required with api.jwt.issuerUri", result.stderr)
+    def test_web_ui_oidc_reads_several_claims_and_groups_per_role(self):
+        """T-127"""
+        base = ["ui.oidc.enabled=true", "ui.oidc.issuerUri=https://idp.example/realms/x", "ui.oidc.clientId=omb"]
+        env = {e["name"]: e.get("value") for e in container(render(*base))["env"]}
+        # Without settings the bridge's defaults apply (roles claim, omb-viewer/-operator/-admin).
+        self.assertEqual("roles", env["OMB_UI_OIDC_ROLES_CLAIM"])
+        self.assertEqual("", env["OMB_UI_OIDC_ADMIN_ROLE"])
+        self.assertFalse([n for n in env if n.startswith("OMB_UI_OIDC_") and n.endswith("_0_")])
+
+        docs = render(*base, "ui.oidc.rolesClaims={roles,groups}",
+                      "ui.oidc.adminRoles[0]=CN=OMB-Admins\\,OU=Groups\\,DC=corp",
+                      "ui.oidc.adminRoles[1]=4f2a-admins", "ui.oidc.operatorRoles={/IT/omb-operators}",
+                      "ui.oidc.viewerRoles={omb-viewers}")
+        env = {e["name"]: e.get("value") for e in container(docs)["env"]}
+        # Indexed variables, so a value with commas (a distinguished name) stays one value.
+        self.assertEqual("roles", env["OMB_UI_OIDC_ROLESCLAIMS_0_"])
+        self.assertEqual("groups", env["OMB_UI_OIDC_ROLESCLAIMS_1_"])
+        self.assertEqual("CN=OMB-Admins,OU=Groups,DC=corp", env["OMB_UI_OIDC_ADMINROLES_0_"])
+        self.assertEqual("4f2a-admins", env["OMB_UI_OIDC_ADMINROLES_1_"])
+        self.assertEqual("/IT/omb-operators", env["OMB_UI_OIDC_OPERATORROLES_0_"])
+        self.assertEqual("omb-viewers", env["OMB_UI_OIDC_VIEWERROLES_0_"])
 
     def test_web_ui_oidc_requires_issuer_and_client(self):
         result = render("ui.oidc.enabled=true", expect_failure=True)

@@ -535,16 +535,47 @@ omb:
 **OIDC** (Keycloak, Microsoft Entra ID, ...) is switched on with the standard Spring Boot
 properties `spring.security.oauth2.client.registration.<id>.*` and
 `spring.security.oauth2.client.provider.<id>.issuer-uri`; the login page then offers
-"Log in with <client-name>". Roles come from a claim of the ID token or user info:
+"Log in with <client-name>". Roles come from one or more claims of the ID token or user info,
+which can hold roles or groups:
 
 | Setting | Default |
 |---|---|
 | `omb.ui.oidc.roles-claim` (dots descend, e.g. `realm_access.roles`) | `roles` |
+| `omb.ui.oidc.roles-claims`: further claims, e.g. `[roles, groups]` | none |
 | `omb.ui.oidc.viewer-role` / `operator-role` / `admin-role` | `omb-viewer` / `omb-operator` / `omb-admin` |
+| `omb.ui.oidc.viewer-roles` / `operator-roles` / `admin-roles`: further roles or groups | none |
 
-Users without one of these roles can log in at the provider but are refused by the bridge.
-Make sure the provider puts the roles into the ID token or the user info (Keycloak: a "User Realm
-Role" mapper with "Add to ID token").
+A role or group in any of the claims grants the bridge role. Each bridge role can name several
+roles or groups, so existing groups of a customer's directory can be used without new roles or
+attributes. The default names apply only while nothing is configured for a role. Values are
+compared exactly (also case); a name with commas, such as an LDAP distinguished name, stays one
+value in a YAML list (Helm: one list entry):
+
+```yaml
+omb:
+  ui:
+    oidc:
+      roles-claims: [roles, groups]
+      admin-roles: ["7f3c1e2a-...-group-object-id"]          # Entra ID: group object ids
+      operator-roles: ["/IT/omb-operators"]                  # Keycloak: group path
+      viewer-roles: ["CN=OMB-Viewers,OU=Groups,DC=corp,DC=example"]   # ADFS / LDAP DN
+```
+
+Users without one of these roles can log in at the provider but are refused by the bridge. The
+provider must put the roles or groups into the ID token or the user info:
+
+- **Keycloak**: realm roles with a "User Realm Role" mapper (claim `roles`, or
+  `realm_access.roles`), groups with a "Group Membership" mapper (claim `groups`). With "Full group
+  path" on, groups arrive as paths: write a sub-group as `/IT/omb-operators`; a top-level group may
+  be written without the slash (`omb-admins` matches `/omb-admins`). A group of the same name
+  elsewhere in the tree, such as `/Partners/omb-admins`, does not match.
+- **Microsoft Entra ID**: app roles arrive in `roles`; groups arrive in `groups` once the app
+  registration's token configuration adds the groups claim, as object ids (or as
+  `sAMAccountName` for groups synchronized from Active Directory). A user in more than 200 groups
+  gets no `groups` claim but a reference to Microsoft Graph ("groups overage"); the bridge does not
+  follow it and logs a warning. Let the app registration emit only "Groups assigned to the
+  application", or use app roles.
+- **ADFS and other providers**: a claim rule that sends the group names, for example as `groups`.
 
 ### Branding the web UI
 
