@@ -13,6 +13,11 @@
         <span th:text="${c.key}">rabbit</span> <strong th:text="${c.value}">UP</strong>
       </li>
     </ul>
+    <p class="flash warning" th:unless="${withoutHostnameCheck.isEmpty()}">
+      TLS without host name check (<code>verify-hostname: false</code>):
+      <th:block th:each="n, it : ${withoutHostnameCheck}"><code th:text="${n}">rabbitmq:partner</code><span th:unless="${it.last}">, </span></th:block>.
+      Any certificate of the trusted CA is accepted for these connections.
+    </p>
     <h2>Routes</h2>
     <p class="hint">Counters since the last start of the bridge. Refreshes every 5 seconds.</p>
     <table>
@@ -35,8 +40,7 @@
         </td>
         <td class="actions" sec:authorize="hasRole('OPERATOR')">
           <form th:if="${r.running}" th:action="@{/routes/{id}/stop(id=${r.id})}" method="post"
-                th:data-confirm="'Stop route ' + ${r.id} + '? It stays stopped until started again, also after a restart.'"
-                onsubmit="return confirm(this.dataset.confirm)">
+                th:data-confirm="'Stop route ' + ${r.id} + '? It stays stopped until started again, also after a restart.'">
             <button class="button danger">Stop</button>
           </form>
           <form th:unless="${r.running}" th:action="@{/routes/{id}/start(id=${r.id})}" method="post">

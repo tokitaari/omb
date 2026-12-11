@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test of the built-in PostgreSQL (postgresql.enabled, CloudNativePG) in a local kind cluster.
-# See docs/testing/test-catalog.md (T-161 to T-165).
+# See docs/testing/test-catalog.md (T-171 to T-175).
 # Prerequisites: as e2e/kind-e2e.sh (including the image omb:<version in pom.xml>), plus the CloudNativePG operator chart and images.
 # Usage: e2e/kind-e2e-postgresql.sh            (keeps the cluster afterwards for inspection)
 # Environment:
@@ -90,7 +90,7 @@ kubectl create secret generic omb-credentials --dry-run=client -o yaml \
   --from-literal=RABBITMQ_PASSWORD=omb-secret --from-literal=IBMMQ_PASSWORD=omb-secret \
   --from-literal=OMB_SMB_NAS_PASSWORD=omb-secret | kubectl apply -f - >/dev/null
 
-step "T-161 Chart creates the database and the bridge connects with verified TLS"
+step "T-171 Chart creates the database and the bridge connects with verified TLS"
 install_omb
 cluster_ready 1 || fail "database cluster not ready"
 kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=omb --timeout=180s >/dev/null
@@ -99,9 +99,9 @@ kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=omb --timeout=1
 [ "$(sql "select count(*) from pg_stat_ssl s join pg_stat_activity a using (pid) where a.usename = 'omb' and s.ssl")" -ge 1 ] \
   || fail "bridge has no TLS connection to the database"
 kubectl get secret omb-credentials -o jsonpath='{.data}' | grep -q OMB_DB_PASSWORD && fail "unexpected OMB_DB_PASSWORD"
-pass "T-161 Cluster omb-db ready, bridge pod $(omb_pod) ready, all its database connections use TLS"
+pass "T-171 Cluster omb-db ready, bridge pod $(omb_pod) ready, all its database connections use TLS"
 
-step "T-162 Messages flow and duplicates are filtered with the built-in database"
+step "T-172 Messages flow and duplicates are filtered with the built-in database"
 publish e2e.in "built-in database" pg-1
 eventually 60 bash -c '[ "$(inbox_count e2e-pg-1.txt)" -eq 1 ]' \
   || fail "file e2e-pg-1.txt not written"
@@ -112,9 +112,9 @@ eventually 30 bash -c "[ \"\$(curl -sf -u omb:omb-secret http://localhost:15672/
 sleep 5
 [ "$(inbox_count 'e2e-pg-1.txt')" -eq 0 ] || fail "duplicate pg-1 was written again"
 [ "$(sql "select count(*) from camel_messageprocessed where messageid like '%pg-1%'")" -ge 1 ] || fail "message id not stored"
-pass "T-162 message delivered, its id stored in omb-db, the duplicate was dropped"
+pass "T-172 message delivered, its id stored in omb-db, the duplicate was dropped"
 
-step "T-163 helm uninstall keeps the database; a new install uses the same data"
+step "T-173 helm uninstall keeps the database; a new install uses the same data"
 before=$(sql "select count(*) from camel_messageprocessed")
 helm uninstall omb --wait >/dev/null
 sleep 5
@@ -126,9 +126,9 @@ kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=omb --timeout=1
 publish e2e.in "after reinstall" pg-1
 sleep 10
 [ "$(inbox_count 'e2e-pg-1.txt')" -eq 0 ] || fail "pg-1 was not recognised as duplicate after reinstall"
-pass "T-163 Cluster kept on uninstall; after reinstall pg-1 is still known as a duplicate"
+pass "T-173 Cluster kept on uninstall; after reinstall pg-1 is still known as a duplicate"
 
-step "T-164 Failover: no message lost when the primary fails"
+step "T-174 Failover: no message lost when the primary fails"
 install_omb --set postgresql.instances=3
 eventually 600 cluster_ready 3 || fail "three instances not ready"
 eventually 120 bash -c "[ \$(kubectl exec \$(kubectl get pod -l cnpg.io/cluster=omb-db,cnpg.io/instanceRole=primary -o jsonpath='{.items[0].metadata.name}') -c postgres -- psql -U postgres -tAc \"select count(*) from pg_stat_replication where sync_state in ('quorum', 'sync')\") -ge 1 ]" \
@@ -143,13 +143,13 @@ eventually 180 bash -c '[ "$(inbox_count "e2e-failover-*")" -eq 20 ]' \
 eventually 60 bash -c "[ \"\$(curl -sf -u omb:omb-secret http://localhost:15672/api/queues/%2F/e2e.in | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"messages\"])')\" -eq 0 ]" \
   || fail "messages left in e2e.in"
 kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=omb --timeout=180s >/dev/null || fail "bridge not ready after failover"
-pass "T-164 synchronous standby in place; primary $old replaced by $(primary); all 20 messages sent during the failover delivered"
+pass "T-174 synchronous standby in place; primary $old replaced by $(primary); all 20 messages sent during the failover delivered"
 
-step "T-165 The database resources match the installed CloudNativePG schema"
+step "T-175 The database resources match the installed CloudNativePG schema"
 helm template omb deploy/helm/omb -f e2e/values-e2e.yaml --set postgresql.enabled=true --set postgresql.instances=3 \
   --set postgresql.podMonitor.enabled=false --api-versions postgresql.cnpg.io/v1/Cluster \
   | kubectl apply --dry-run=server -f - >/dev/null 2>/tmp/omb-dry-run.log || { cat /tmp/omb-dry-run.log; fail "server-side validation failed"; }
-pass "T-165 rendered chart accepted by the API server (server-side dry run)"
+pass "T-175 rendered chart accepted by the API server (server-side dry run)"
 
 echo
 echo "All $PASSED end-to-end checks passed."

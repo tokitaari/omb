@@ -231,7 +231,7 @@ public class BridgeRoutes extends RouteBuilder {
                 pipeline = pipeline.process(exchange ->
                         validateSmbFileName(exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class)));
                 // Written under a hidden temporary name and renamed when complete, so readers never see partial files.
-                pipeline.to(smbUri(target) + "&tempPrefix=.omb-tmp-&fileExist=Override");
+                pipeline.to(smbUri(target) + "&tempPrefix=" + SMB_TEMP_PREFIX + "&fileExist=Override");
             }
             case SERVICEBUS -> {
                 ServiceBusConnection connection = properties.servicebus().get(target.connection());
@@ -258,7 +258,31 @@ public class BridgeRoutes extends RouteBuilder {
                     + "' contains a character SMB does not allow (: * ? \" < > | \\ or control characters)."
                     + " In Spring configuration write Camel expressions as $simple{...} instead of ${...}.", null);
         }
+        // The name may come from message data: it must stay inside the target directory.
+        if (fileName.startsWith("/")) {
+            throw new MessageErrorException("SMB target file name '" + fileName
+                    + "' starts with '/'; it must be relative to the target directory", null);
+        }
+        for (String segment : fileName.split("/", -1)) {
+            if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
+                throw new MessageErrorException("SMB target file name '" + fileName
+                        + "' contains an empty, '.' or '..' path part; it must stay inside the target directory", null);
+            }
+            if (segment.startsWith(SMB_TEMP_PREFIX)) {
+                throw new MessageErrorException("SMB target file name '" + fileName + "' starts with the prefix "
+                        + SMB_TEMP_PREFIX + " that the bridge uses for files still being written", null);
+            }
+            if (RESERVED_SMB_NAME.matcher(segment).matches()) {
+                throw new MessageErrorException("SMB target file name '" + fileName
+                        + "' uses a name Windows reserves for devices (CON, PRN, AUX, NUL, COM1-9, LPT1-9)", null);
+            }
+        }
     }
+
+    private static final String SMB_TEMP_PREFIX = ".omb-tmp-";
+    /** Device names Windows file servers refuse, also with an extension (nul.txt). */
+    private static final java.util.regex.Pattern RESERVED_SMB_NAME = java.util.regex.Pattern.compile(
+            "(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?");
 
     private static final String DEFAULT_FILE_NAME = "%s-%s.msg";
     private static final java.time.format.DateTimeFormatter FILE_TIMESTAMP =

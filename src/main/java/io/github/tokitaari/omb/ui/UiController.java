@@ -36,9 +36,11 @@ public class UiController {
     private final DeadLetterService deadLetters;
     private final AuditLog auditLog;
     private final ObjectProvider<ClientRegistrationRepository> oidc;
+    private final boolean hideDeadLetterContent;
 
     public UiController(RouteOverview overview, RouteControl routeControl, DeadLetterService deadLetters,
-            AuditLog auditLog, ObjectProvider<ClientRegistrationRepository> oidc) {
+            AuditLog auditLog, ObjectProvider<ClientRegistrationRepository> oidc, UiProperties properties) {
+        this.hideDeadLetterContent = properties.hideDeadLetterContent();
         this.overview = overview;
         this.routeControl = routeControl;
         this.deadLetters = deadLetters;
@@ -47,7 +49,11 @@ public class UiController {
     }
 
     @GetMapping("/login")
-    String login(Model model) {
+    String login(@org.springframework.web.bind.annotation.RequestParam(required = false) String locked, Model model) {
+        // Only a number: the page must not echo text from the address bar.
+        if (locked != null && locked.matches("[0-9]{1,4}")) {
+            model.addAttribute("lockedMinutes", Integer.parseInt(locked));
+        }
         List<ClientRegistration> providers = new java.util.ArrayList<>();
         if (oidc.getIfAvailable() instanceof Iterable<?> registrations) {
             registrations.forEach(r -> providers.add((ClientRegistration) r));
@@ -82,14 +88,20 @@ public class UiController {
     }
 
     @GetMapping("/routes/{routeId}/dead-letters")
-    String deadLetters(@PathVariable String routeId, Model model) {
+    String deadLetters(@PathVariable String routeId, Model model, Principal user) {
         if (!deadLetters.hasDeadLetters(routeId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "route has no dead-letter endpoint");
         }
         model.addAttribute("routeId", routeId);
         model.addAttribute("route", overview.routes().stream().filter(r -> r.id().equals(routeId)).findFirst()
                 .orElseThrow());
-        model.addAttribute("deadLetters", deadLetters.list(routeId, DEAD_LETTER_PAGE_SIZE));
+        List<io.github.tokitaari.omb.deadletter.DeadLetter> shown = deadLetters.list(routeId, DEAD_LETTER_PAGE_SIZE);
+        model.addAttribute("deadLetters", shown);
+        model.addAttribute("hideContent", hideDeadLetterContent);
+        // Dead letters may hold personal data: who looked at them is recorded like a change.
+        auditLog.record(user.getName(), "dead-letter.view", routeId, null, true,
+                shown.size() + (shown.size() == 1 ? " dead letter shown" : " dead letters shown")
+                        + (hideDeadLetterContent ? ", content hidden" : ""));
         model.addAttribute("pageSize", DEAD_LETTER_PAGE_SIZE);
         model.addAttribute("resendable", deadLetters.canResend(routeId));
         model.addAttribute("sharedWith", deadLetters.sharedWith(routeId));
@@ -106,6 +118,12 @@ public class UiController {
     ResponseEntity<byte[]> download(@PathVariable String routeId, @PathVariable String id, Principal user) {
         if (!deadLetters.hasDeadLetters(routeId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "route has no dead-letter endpoint");
+        }
+        if (hideDeadLetterContent) {
+            // A download would show the content that the page hides.
+            auditLog.record(user.getName(), "dead-letter.download", routeId, id, false,
+                    "content hidden (omb.ui.hide-dead-letter-content)");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "dead-letter content is hidden");
         }
         DeadLetter deadLetter;
         try {
@@ -148,6 +166,7 @@ public class UiController {
     private void addOverview(Model model) {
         model.addAttribute("routes", overview.routes());
         model.addAttribute("connections", overview.connections());
+        model.addAttribute("withoutHostnameCheck", overview.withoutHostnameCheck());
     }
 
     @FunctionalInterface

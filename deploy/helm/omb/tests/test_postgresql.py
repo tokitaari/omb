@@ -1,6 +1,6 @@
 """Render tests for the built-in PostgreSQL (CloudNativePG) of the OMB Helm chart.
 
-Run: python3 -m unittest discover -s deploy/helm/omb/tests (needs helm). See docs/testing/test-catalog.md (T-160).
+Run: python3 -m unittest discover -s deploy/helm/omb/tests (needs helm). See docs/testing/test-catalog.md (T-170).
 """
 import os
 import subprocess

@@ -32,6 +32,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
 
@@ -45,15 +47,19 @@ public class SecurityConfiguration {
 
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
+    static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; style-src 'self';"
+            + " img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self';"
+            + " form-action 'self'; frame-ancestors 'none'";
+
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectProvider<ClientRegistrationRepository> oidc,
             ObjectProvider<JwtDecoder> jwtDecoder, OidcRoleMapper roleMapper, UiProperties properties,
-            Environment environment) throws Exception {
+            Environment environment, LoginThrottle loginThrottle) throws Exception {
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
                                 "/actuator/prometheus").permitAll()
                         // The login page shows the branding, so its files are open too.
-                        .requestMatchers("/login", "/error", "/css/**", "/webjars/**", "/branding/**",
+                        .requestMatchers("/login", "/error", "/css/**", "/js/**", "/webjars/**", "/branding/**",
                                 "/favicon.svg").permitAll()
                         .requestMatchers("/actuator/**", "/audit", "/api/config", "/api/config/**",
                                 "/config", "/config/**")
@@ -68,6 +74,14 @@ public class SecurityConfiguration {
                 .csrf(csrf -> csrf.ignoringRequestMatchers(
                         request -> request.getHeader(HttpHeaders.AUTHORIZATION) != null))
                 .logout(logout -> logout.logoutSuccessUrl("/login?logout"))
+                // Locked logins stop before the password is checked.
+                .addFilterBefore(new LoginThrottleFilter(loginThrottle), UsernamePasswordAuthenticationFilter.class)
+                .headers(headers -> headers
+                        // Only the bridge's own scripts, styles and images; no inline code, no framing.
+                        .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
+                        .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.SAME_ORIGIN))
+                        .permissionsPolicyHeader(permissions -> permissions.policy(
+                                "camera=(), microphone=(), geolocation=(), payment=(), usb=()")))
                 .exceptionHandling(errors -> errors
                         .defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
                                 PathPatternRequestMatcher.withDefaults().matcher("/api/**"))
@@ -116,6 +130,11 @@ public class SecurityConfiguration {
                         .build())
                 .toList();
         return new InMemoryUserDetailsManager(users);
+    }
+
+    @Bean
+    LoginThrottle loginThrottle(UiProperties properties) {
+        return new LoginThrottle(properties.login(), java.time.Clock.systemUTC());
     }
 
     @Bean

@@ -202,4 +202,36 @@ class TlsContextsTest {
                 .first().asString().contains("CN=omb");
         assertThat(TlsContexts.certificates(trust(server.resolve("ca.crt"))).client()).isEmpty();
     }
+
+    // T-159
+    @Test
+    void offersOnlyTls12And13() {
+        SSLContext context = TlsContexts.sslContext(trust(server.resolve("ca.crt")));
+        assertThat(context.getDefaultSSLParameters().getProtocols()).containsOnly("TLSv1.3", "TLSv1.2");
+    }
+
+    // T-159
+    @Test
+    void warnsWhenHostNameVerificationIsOff() {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(TlsContexts.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> lines =
+                new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            TlsContexts.sslContext(trust(server.resolve("ca.crt")));
+            assertThat(lines.list).isEmpty();
+            TlsContexts.sslContext(new TlsSettings(null, server.resolve("ca.crt").toString(), null, null, null, null, null, null,
+                    null, false, null, null));
+            assertThat(lines.list).singleElement().satisfies(e -> {
+                assertThat(e.getLevel().toString()).isEqualTo("WARN");
+                assertThat(e.getFormattedMessage()).isEqualTo("TLS with verify-hostname: false: any certificate"
+                        + " of the trusted CA is accepted, whatever host it names. Use it only while the server"
+                        + " certificate lacks the host name.");
+            });
+        } finally {
+            logger.detachAppender(lines);
+        }
+    }
 }

@@ -1,7 +1,10 @@
 package io.github.tokitaari.omb.ui;
 
+import java.util.Map;
+
 import io.github.tokitaari.omb.bridge.RouteStateRepository;
 import io.github.tokitaari.omb.config.ActiveConfiguration;
+import io.github.tokitaari.omb.config.TlsSettings;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.camel.CamelContext;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -21,8 +24,8 @@ public class UiConfiguration {
     }
 
     @Bean
-    AuthenticationAuditListener authenticationAuditListener(AuditLog auditLog) {
-        return new AuthenticationAuditListener(auditLog);
+    AuthenticationAuditListener authenticationAuditListener(AuditLog auditLog, LoginThrottle loginThrottle) {
+        return new AuthenticationAuditListener(auditLog, loginThrottle);
     }
 
     @Bean
@@ -33,8 +36,13 @@ public class UiConfiguration {
 
     @Bean
     RouteOverview routeOverview(ActiveConfiguration properties, CamelContext camelContext, MeterRegistry meterRegistry,
-            HealthEndpoint healthEndpoint) {
-        return new RouteOverview(properties, camelContext, meterRegistry, healthEndpoint);
+            HealthEndpoint healthEndpoint, org.springframework.core.env.Environment environment) {
+        Map<String, TlsSettings> defaultTls = new java.util.LinkedHashMap<>();
+        org.springframework.boot.context.properties.bind.Binder binder =
+                org.springframework.boot.context.properties.bind.Binder.get(environment);
+        binder.bind("omb.rabbitmq.tls", TlsSettings.class).ifBound(tls -> defaultTls.put("rabbitmq:default", tls));
+        binder.bind("omb.ibmmq.tls", TlsSettings.class).ifBound(tls -> defaultTls.put("ibmmq:default", tls));
+        return new RouteOverview(properties, camelContext, meterRegistry, healthEndpoint, defaultTls);
     }
 
     @Bean("smb")

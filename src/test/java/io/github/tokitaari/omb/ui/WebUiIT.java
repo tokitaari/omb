@@ -42,7 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * Web UI: login, role checks, route overview, stopping and starting routes, handling dead letters
  * and the audit log. See docs/testing/test-catalog.md (T-39 to T-45, T-117).
  */
-@SpringBootTest(properties = {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "omb.routes[0].id=ui-rabbit",
         "omb.routes[0].source.type=rabbitmq",
         "omb.routes[0].source.queue=omb.ui.in",
@@ -58,6 +58,9 @@ import org.springframework.test.web.servlet.MockMvc;
 class WebUiIT {
 
     private static BrokerClient brokers;
+
+    @org.springframework.boot.test.web.server.LocalManagementPort
+    int managementPort;
 
     @Autowired
     MockMvc mvc;
@@ -90,7 +93,7 @@ class WebUiIT {
                 PasswordEncoderFactories.createDelegatingPasswordEncoder().encode("vera-pass"));
         registry.add("omb.ui.users[0].roles", () -> "viewer");
         registry.add("omb.ui.users[1].username", () -> "olga");
-        registry.add("omb.ui.users[1].password", () -> "{noop}olga-pass");
+        registry.add("omb.ui.users[1].password", () -> "{bcrypt}" + new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("olga-pass"));
         registry.add("omb.ui.users[1].roles", () -> "operator");
     }
 
@@ -111,11 +114,9 @@ class WebUiIT {
     }
 
     @Test
-    void anonymousUsersMustLogInButProbesAndMetricsStayOpen() throws Exception {
+    void anonymousUsersMustLogIn() throws Exception {
+        // Probes and metrics are on the management port: HealthEndpointIT and ObservabilityIT.
         mvc.perform(get("/")).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
-        mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
-        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
-        mvc.perform(get("/actuator/prometheus")).andExpect(status().isOk());
         mvc.perform(get("/login")).andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("name=\"username\"")));
     }
@@ -138,9 +139,11 @@ class WebUiIT {
         mvc.perform(get("/favicon.svg")).andExpect(status().isOk());
         mvc.perform(get("/branding/theme.css")).andExpect(status().isOk());
         assertThat(git.getShortCommitId()).matches("[0-9a-f]{7,}");
-        mvc.perform(get("/actuator/info")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.build.version").value(build.getVersion()))
-                .andExpect(jsonPath("$.git.commit.id").value(git.getShortCommitId()));
+        // /actuator/info is on the management port (T-149).
+        String info = org.springframework.web.client.RestClient.create("http://localhost:" + managementPort)
+                .get().uri("/actuator/info").retrieve().body(String.class);
+        assertThat(com.jayway.jsonpath.JsonPath.<String>read(info, "$.build.version")).isEqualTo(build.getVersion());
+        assertThat(com.jayway.jsonpath.JsonPath.<String>read(info, "$.git.commit.id")).isEqualTo(git.getShortCommitId());
     }
 
     @Test
@@ -223,6 +226,10 @@ class WebUiIT {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(audit).contains("olga", "dead-letter.resend", "dead-letter.delete", parked.get(0).id(),
                 parked.get(1).id());
+        // T-155: reading message content is audited too.
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM OMB_AUDIT_LOG WHERE username = 'olga'"
+                + " AND action = 'dead-letter.view' AND route_id = 'ui-rabbit' AND detail = '2 dead letters shown'",
+                Integer.class)).isGreaterThanOrEqualTo(1);
     }
 
     private RouteOverview.RouteView route() {

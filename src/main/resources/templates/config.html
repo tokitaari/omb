@@ -308,7 +308,7 @@
         </select>
       </label>
       <label class="button secondary">Import file
-        <input type="file" accept=".yml,.yaml,.json" hidden onchange="ombImport(this)">
+        <input type="file" accept=".yml,.yaml,.json" hidden data-import>
       </label>
       <button type="button" class="button" th:attr="hx-post=@{/config/validate}" hx-target="#result"
               hx-swap="innerHTML">Validate</button>
@@ -319,7 +319,7 @@
 
     <div class="actions apply-bar" th:if="${editable}">
       <input name="comment" class="comment" placeholder="Comment for the version (what and why)" th:value="${comment}">
-      <button class="button" onclick="return confirm('Apply the draft? Changed routes are restarted.')">Apply</button>
+      <button class="button" data-confirm="Apply the draft? Changed routes are restarted.">Apply</button>
     </div>
 
     <div id="result">
@@ -369,45 +369,6 @@
   </table>
 </div>
 
-<script>
-  // Shows only the endpoint fields that belong to the chosen type.
-  function ombEndpointFields(root) {
-    root.querySelectorAll('fieldset.endpoint').forEach(function (set) {
-      var type = set.querySelector('[data-endpoint-type]').value;
-      set.querySelectorAll('[data-types]').forEach(function (field) {
-        field.hidden = field.dataset.types.split(' ').indexOf(type) < 0;
-        // Hidden fields are not sent, e.g. the SMB connection of a Service Bus endpoint.
-        field.querySelectorAll('input, select').forEach(function (input) { input.disabled = field.hidden; });
-      });
-    });
-  }
-  // Shows the TLS settings of a connection form only while TLS is on or kept.
-  function ombTlsFields(root) {
-    root.querySelectorAll('fieldset[data-tls]').forEach(function (set) {
-      var off = set.querySelector('[data-tls-mode]').value === 'off';
-      set.querySelectorAll('[data-tls-field]').forEach(function (field) { field.hidden = off; });
-    });
-  }
-  document.addEventListener('change', function (e) {
-    if (e.target.matches('[data-endpoint-type]')) { ombEndpointFields(document); }
-    if (e.target.matches('[data-tls-mode]')) { ombTlsFields(document); }
-  });
-  document.addEventListener('htmx:afterSettle', function () { ombEndpointFields(document); ombTlsFields(document); });
-  document.addEventListener('DOMContentLoaded', function () { ombEndpointFields(document); ombTlsFields(document); });
-
-  // Loads a YAML or JSON file into the draft; nothing is sent until Validate or Apply.
-  function ombImport(input) {
-    var file = input.files[0];
-    if (!file) { return; }
-    file.text().then(function (text) {
-      var form = document.getElementById('workspace');
-      form.querySelector('textarea[name=draft]').value = text;
-      var json = /\.json$/i.test(file.name);
-      form.querySelector('input[name=format]').value = json ? 'json' : 'yaml';
-      form.querySelector('select[name=to]').value = json ? 'json' : 'yaml';
-    });
-  }
-</script>
 <footer th:replace="~{layout :: footer}"></footer>
 </body>
 </html>

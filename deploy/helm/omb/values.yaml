@@ -165,6 +165,16 @@ ui:
     viewerRoles: []
     operatorRoles: []
     adminRoles: []
+  # Idle time after which a browser session ends, e.g. 30m or 8h.
+  sessionTimeout: 30m
+  # Show failure details and headers of dead letters but not their content (e.g. personal data).
+  hideDeadLetterContent: false
+  # Failed logins of local users: a user name is locked for one client address after maxFailures,
+  # a client address trying many user names after maxAddressFailures; both for lockDuration.
+  login:
+    maxFailures: 5
+    maxAddressFailures: 20
+    lockDuration: 15m
 
 # The configuration API (/api/config) for scripts, CI and GitOps tooling; it needs the admin role.
 api:
@@ -242,7 +252,10 @@ securityContext:
     drop: ["ALL"]
 
 service:
+  # Web UI and API: route only this port through the ingress.
   port: 8080
+  # Probes and Prometheus metrics; keep it inside the cluster.
+  managementPort: 8081
 
 metrics:
   serviceMonitor:

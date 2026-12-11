@@ -13,6 +13,9 @@ public class AuditLog {
             String outcome, String detail) {
     }
 
+    /** Logger of the audit trail; route it to its own appender or index if needed. */
+    private static final org.slf4j.Logger AUDIT = org.slf4j.LoggerFactory.getLogger("omb.audit");
+
     private final JdbcTemplate jdbc;
 
     public AuditLog(JdbcTemplate jdbc) {
@@ -20,6 +23,17 @@ public class AuditLog {
     }
 
     public void record(String username, String action, String routeId, String target, boolean ok, String detail) {
+        // Also one log line per entry, so a log collector can forward the audit trail to a SIEM. With
+        // structured logging (logging.structured.format.console=ecs) the key-value pairs become fields.
+        AUDIT.atInfo().setMessage("{} {} {}{}{}{}")
+                .addArgument(username).addArgument(action).addArgument(ok ? "ok" : "failed")
+                .addArgument(routeId == null ? "" : " route=" + routeId)
+                .addArgument(target == null ? "" : " target=" + target)
+                .addArgument(detail == null ? "" : ": " + detail)
+                .addKeyValue("omb.audit.user", username).addKeyValue("omb.audit.action", action)
+                .addKeyValue("omb.audit.outcome", ok ? "ok" : "failed")
+                .addKeyValue("omb.audit.route", routeId).addKeyValue("omb.audit.target", target)
+                .log();
         jdbc.update("INSERT INTO OMB_AUDIT_LOG (at, username, action, route_id, target, outcome, detail) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 Timestamp.from(Instant.now()), cut(username, 255), action, routeId, cut(target, 255),

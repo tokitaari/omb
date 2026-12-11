@@ -233,9 +233,9 @@ public class ConfigEditorController {
     }
 
     @PostMapping("/config/test")
-    String test(@RequestParam String draft, @RequestParam String format, Model model) {
+    String test(@RequestParam String draft, @RequestParam String format, Model model, java.security.Principal user) {
         try {
-            model.addAttribute("checks", config.testConnections(draft, ConfigFormat.of(format)));
+            model.addAttribute("checks", config.testConnections(draft, ConfigFormat.of(format), user.getName()));
         } catch (ConfigInvalidException e) {
             model.addAttribute("validation", new ConfigService.Validation(false, e.errors(), null, List.of()));
         }

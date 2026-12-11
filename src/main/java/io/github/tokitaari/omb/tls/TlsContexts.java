@@ -38,11 +38,17 @@ public final class TlsContexts {
     public record Certificates(List<X509Certificate> trusted, List<X509Certificate> client) {
     }
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(TlsContexts.class);
+
     private TlsContexts() {
     }
 
     /** An SSL context (TLS 1.2 and 1.3) that trusts the configured authority and presents the client certificate, if any. */
     public static SSLContext sslContext(TlsSettings tls) {
+        if (!tls.verifyHostname()) {
+            LOG.warn("TLS with verify-hostname: false: any certificate of the trusted CA is accepted, whatever host"
+                    + " it names. Use it only while the server certificate lacks the host name.");
+        }
         try {
             TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
             trust.init(trustStore(tls));

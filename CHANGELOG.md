@@ -4,6 +4,8 @@ All notable changes to Open Message Bridge.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/) - MAJOR: incompatible changes to the route
 configuration, the Helm chart values or the database tables, MINOR: new features, PATCH: fixes.
+Before 1.0.0, which marks the first production use, incompatible changes raise MINOR and are
+marked **Breaking**.
 
 The version in `pom.xml` is always the next release; the release workflow uses the section of a
 version as the text of its GitHub release, and the jar, the Helm chart, the image and the git tag
@@ -19,6 +21,53 @@ change.
   backups to S3, Azure Blob Storage or Google Cloud Storage and restore from a backup work with the
   Barman Cloud plugin. The database is kept when the release is uninstalled. An existing database
   stays the default.
+- Failed logins of local users are throttled (#32): after 5 failures a user name is locked for that
+  client address, and a client address that tries 20 user names is locked for all of them, both for
+  15 minutes (`omb.ui.login.*`, Helm values `ui.login.*`). A locked form login says so, HTTP Basic
+  gets 429 with `Retry-After`, and each lock is audited as `login.locked`.
+- The web UI sends a Content-Security-Policy that allows only the bridge's own scripts, styles,
+  fonts and images (#32), plus `Referrer-Policy` and `Permissions-Policy` headers. The page scripts
+  moved from inline code into `/js/omb.js`.
+- Opening a dead-letter page is audited as `dead-letter.view` (#32), and
+  `omb.ui.hide-dead-letter-content` (Helm value `ui.hideDeadLetterContent`) hides message content
+  and refuses downloads while keeping failure details and headers.
+- Every audit entry is also written as a log line of logger `omb.audit` with key-value fields
+  (#32), so a log collector can forward the audit trail to a SIEM, also as JSON with Spring Boot
+  structured logging.
+- Connection tests in the editor and API are audited as `config.test` with the failed endpoints
+  (#32).
+- The overview names every RabbitMQ and IBM MQ connection that uses TLS without host name
+  verification, and building such a connection logs a warning (#32).
+- The session timeout of the web UI can be set with `OMB_SESSION_TIMEOUT` (Helm value
+  `ui.sessionTimeout`, default 30 minutes) (#32).
+
+### Changed
+- **Breaking:** route expressions (`filter`, `transform`, `file-name`) may only use message data:
+  the body, headers, dates, ids and a few string methods (#32). Expressions that read environment
+  variables, system or Spring properties, call beans or use reflection are refused, because whoever
+  edits routes could otherwise read every secret of the pod or run code. Database mode always
+  applies the rule; file mode stops at start-up unless `omb.config.unrestricted-expressions` is set.
+- **Breaking:** probes and Prometheus metrics moved to the management port 8081 (#32)
+  (`OMB_MANAGEMENT_PORT`); port 8080 serves only the web UI and API. The Helm chart has the Service
+  ports `http` (8080) and `management` (8081) instead of a single `management` port on 8080, so an
+  ingress must now point to port `http`. Health shows its components (broker hosts, errors) only to
+  admins.
+- **Breaking:** local users need a bcrypt, argon2, pbkdf2 or scrypt password hash (#32); `{noop}`
+  and fast hashes such as `{sha256}` stop the start.
+- **Breaking:** the built-in configuration has no fallback passwords any more (#32): the database
+  password must be set, unset RabbitMQ and IBM MQ passwords stay empty instead of `omb-secret`, and
+  `config/dev-local.yml` holds the ones of the local compose stack.
+- Behind an ingress the bridge trusts `X-Forwarded-*` headers from private addresses (#32), so the
+  session cookie is `Secure` behind TLS, the OIDC redirect URI uses `https` and login locks see the
+  real client address. The session cookie is `SameSite=Lax`.
+- Unexpected errors of the configuration API answer with a reference to the log line instead of the
+  exception text (#32).
+
+### Fixed
+- An SMB target file name taken from message data could leave the target directory with `..` or a
+  leading `/` and overwrite files elsewhere on the share (#32). Such names, empty or `.` path
+  parts, the bridge's temporary prefix and Windows device names are now message errors and go to
+  the dead-letter endpoint.
 
 ## [0.1.0] - 2026-12-11
 

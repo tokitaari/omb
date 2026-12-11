@@ -1,10 +1,11 @@
 spring:
   application:
     name: omb
+  # No fallback passwords: a missing variable stops the start. Local development: config/dev-local.yml.
   datasource:
     url: ${OMB_DB_URL:jdbc:postgresql://localhost:5432/omb}
     username: ${OMB_DB_USER:omb}
-    password: ${OMB_DB_PASSWORD:omb-secret}
+    password: ${OMB_DB_PASSWORD}
   sql:
     init:
       # Creates the duplicate-detection table if it does not exist.
@@ -13,10 +14,21 @@ spring:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:omb}
-    password: ${RABBITMQ_PASSWORD:omb-secret}
+    password: ${RABBITMQ_PASSWORD:}
     # Required for guaranteed delivery to RabbitMQ (see ReliableRabbitSender).
     publisher-confirm-type: correlated
     publisher-returns: true
+
+server:
+  # Behind an ingress or reverse proxy: trust X-Forwarded-For/-Proto only from private addresses (the
+  # proxy), so redirects use https, the session cookie gets Secure and logins are throttled per client.
+  forward-headers-strategy: native
+  servlet:
+    session:
+      timeout: ${OMB_SESSION_TIMEOUT:30m}
+      cookie:
+        http-only: true
+        same-site: lax
 
 omb:
   ibmmq:
@@ -24,13 +36,16 @@ omb:
     channel: ${IBMMQ_CHANNEL:DEV.APP.SVRCONN}
     conn-name: ${IBMMQ_CONN_NAME:localhost(1414)}
     user: ${IBMMQ_USER:app}
-    password: ${IBMMQ_PASSWORD:omb-secret}
+    password: ${IBMMQ_PASSWORD:}
 
 camel:
   main:
     name: omb
 
 management:
+  server:
+    # Probes and metrics on their own port: expose only the web port (8080) through the ingress.
+    port: ${OMB_MANAGEMENT_PORT:8081}
   health:
     # A switched-off default connection (omb.rabbitmq.enabled, omb.ibmmq.enabled) is not checked.
     rabbit:
@@ -41,7 +56,9 @@ management:
     health:
       # The readiness group below names rabbit and jms, which do not exist while switched off.
       validate-group-membership: false
-      show-details: always
+      # Broker hosts, queue managers and errors only for admins (HTTP Basic with a local admin user).
+      show-details: when-authorized
+      roles: ADMIN
       probes:
         enabled: true
       group:
