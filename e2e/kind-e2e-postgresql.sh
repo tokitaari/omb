@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end test of the built-in PostgreSQL (postgresql.enabled, CloudNativePG) in a local kind cluster.
 # See docs/testing/test-catalog.md (T-161 to T-165).
-# Prerequisites: as e2e/kind-e2e.sh, plus the CloudNativePG operator chart and images.
+# Prerequisites: as e2e/kind-e2e.sh (including the image omb:<version in pom.xml>), plus the CloudNativePG operator chart and images.
 # Usage: e2e/kind-e2e-postgresql.sh            (keeps the cluster afterwards for inspection)
 # Environment:
 #   CNPG_CHART     operator chart: a local chart directory or "cloudnative-pg" from the CloudNativePG
@@ -17,7 +17,8 @@ CLUSTER=omb-e2e
 CNPG_CHART=${CNPG_CHART:-cloudnative-pg}
 CNPG_VERSION=${CNPG_VERSION:-0.30.0}
 PG_IMAGE=${PG_IMAGE:-}
-IMAGES=(omb:0.1.0-SNAPSHOT rabbitmq:4.4.1-management icr.io/ibm-messaging/mq:10.0.1.0-r2 dockurr/samba:4.23.10)
+VERSION="$(dev/release.sh version)"
+IMAGES=("omb:$VERSION" rabbitmq:4.4.1-management icr.io/ibm-messaging/mq:10.0.1.0-r2 dockurr/samba:4.23.10)
 read -r -a EXTRA <<< "${LOAD_IMAGES:-}"
 PASSED=0
 

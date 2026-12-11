@@ -519,8 +519,8 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-117 Without branding the UI keeps its name and shows the version
 - Class: `ui.WebUiIT#withoutBrandingTheUiKeepsItsNameAndShowsTheVersionInTheFooter`.
-- Expected: login page with `Log in · Open Message Bridge`, `<html lang="en">` without `data-theme`, heading "Open Message Bridge", favicon `/favicon.svg`, no logo or badge; overview with the name in the navigation bar and a footer "Version 0.1.0-SNAPSHOT", no "Powered by"; `/favicon.svg` and `/branding/theme.css` are served.
-- Failed on `main` before the change (no favicon, no footer).
+- Expected: login page with `Log in · Open Message Bridge`, `<html lang="en">` without `data-theme`, heading "Open Message Bridge", favicon `/favicon.svg`, no logo or badge; overview with the name in the navigation bar and a footer "Version <version> (<short commit>)" with the version from `build-info.properties` and the commit from `git.properties`, no "Powered by"; `/favicon.svg` and `/branding/theme.css` are served; `/actuator/info` shows `build.version` and `git.commit.id` (the short commit).
+- Failed on `main` before the change (no favicon, no footer). The commit was added with the release process: the test did not start before (no `GitProperties` bean).
 
 ### T-119 An optional logo in the footer
 - Class: `ui.branding.BrandingTest#theFooterCanShowALogoWithAltTextAndLink` and, in the page, `ui.branding.BrandingIT#loginPageAndPagesAfterLoginShowTheCustomerBranding`.
@@ -624,9 +624,32 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: by default `OMB_API_BASIC_AUTH=true` and no issuer; `api.basicAuth=false`, `api.jwt.issuerUri` and two audiences become `OMB_API_BASIC_AUTH=false`, `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI` and indexed `..._AUDIENCES_0_`, `..._AUDIENCES_1_`; an issuer without audiences is refused with "api.jwt.audiences is required with api.jwt.issuerUri".
 - Failed before the chart change.
 
+### T-139 A version that is not released yet passes the checks
+- Class: `dev.ReleaseScriptTest#anUnreleasedNextVersionPassesTheChecksAndIsNotReleased`; runs `dev/release.sh -C <temp folder>` on a small project (pom.xml, Chart.yaml, CHANGELOG.md, git repository).
+- Steps: pom, chart version and appVersion `0.2.0`, CHANGELOG with an entry under `[Unreleased]` and release `0.1.0`, tag `0.1.0`.
+- Expected: `version` prints `0.2.0`; `check` and `pr-check` pass; `plan` prints `none`.
+
+### T-140 Versions that do not fit together are refused
+- Class: `dev.ReleaseScriptTest#versionsThatDoNotFitTogetherAreRefused`.
+- Expected: `check` exits with 1 and a message naming the file for: `0.2.0-SNAPSHOT` in the pom ("MAJOR.MINOR.PATCH"), a chart `version` or `appVersion` that differs from the pom, `0.3.0` after release `0.1.0` ("0.1.1, 0.2.0 or 1.0.0"), a CHANGELOG release newer than the pom, entries left under `[Unreleased]` of a cut version, a released version without its link at the end, no `## [Unreleased]` section. `pr-check` fails as well.
+
+### T-141 A cut version is released once; then the version must be raised
+- Class: `dev.ReleaseScriptTest#aCutVersionIsReleasedOnceAndThenTheVersionMustBeRaised`.
+- Steps: pom `0.2.0`, CHANGELOG with sections `0.2.0` and `0.1.0`, tag `0.1.0`; then tag `0.2.0`.
+- Expected: before the tag `plan` prints `release`, `notes 0.2.0` and `notes 0.1.0` print exactly their section, `notes 9.9.9` fails naming the version; after the tag `plan` prints `none`, `check` passes and `pr-check` fails with "0.2.0 is already released" and the files to change.
+
+### T-142 This repository's versions fit together
+- Class: `dev.ReleaseScriptTest#thisRepositoryPassesTheChecks`.
+- Expected: the pom version is `MAJOR.MINOR.PATCH`, `check` passes without output, and if the version has a CHANGELOG section, its release notes have subsections and no other version's heading.
+
+### T-143 Helm chart: the default image is the released image of the chart version
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_image_defaults_to_the_released_image_of_the_chart_version`.
+- Expected: `Chart.yaml` `version` equals `appVersion`; by default the container image is `ghcr.io/tokitaari/omb:<version>`; `image.repository` and `image.tag` still replace it.
+- Failed before the chart change (image `omb:0.1.0`).
+
 ## Manual live checks (step 1)
 
-Run against `docker compose up -d` and `java -jar target/omb-0.1.0-SNAPSHOT.jar`:
+Run against `docker compose up -d` and `java -jar target/omb-*.jar`:
 
 | Check | Expected | Result 2026-12-09 |
 |---|---|---|
@@ -908,6 +931,10 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | dead-letter-content branch after merging main (PR 30) | `mvn verify -Dit.test=DeadLetterContentIT` and the chart tests | 192 unit + 2 integration run, 0 failures; chart passed |
 | 2026-12-11 | dead-letter-content branch after merging main (PR 28) | `mvn verify -Dit.test=DeadLetterContentIT,SmbOnlyIT` and the chart tests | 193 unit + 4 integration run, 0 failures; chart: 24 run, 0 failures |
 | 2026-12-11 | dead-letter-content branch after merging main (PR 33) | `mvn verify -Dit.test=DeadLetterContentIT,ApiTokenIT` and the chart tests | 195 unit + 7 integration run, 0 failures; chart: 25 run, 0 failures |
+| 2026-12-11 | releases branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 314 run (189 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-129 to T-132 failed before `dev/release.sh` existed; T-117 failed before the git commit was added; T-133 failed before the chart change |
+| 2026-12-11 | releases branch after merging `main` (PRs 27 and 29) | `mvn verify` and the chart tests | 317 run (191 unit + 126 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. The release tests were renumbered T-129 to T-133, because T-120 and T-121 came with PRs 27 and 29 |
+| 2026-12-11 | releases branch after merging `main` (PR 30) | `mvn verify` (unit and integration tests in two runs, because the local Docker daemon stopped during the first) and the chart tests | 324 run (194 unit + 130 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. Release tests renumbered T-129 to T-133, because T-124 to T-128 came with PR 30 |
+| 2026-12-11 | releases branch after merging `main` (PRs 28, 33, 34) | `mvn verify` and the chart tests | 338 run (199 unit + 139 integration), 0 failures, 0 errors, 0 skipped; chart: 26 run, 0 failures. Release tests renumbered T-139 to T-143, because T-129 to T-138 came with PRs 28, 33 and 34 |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -1055,3 +1082,20 @@ Screenshots in the project files under `omb/dead-letter-content/`.
 | Content opened | PDF as hex dump with ASCII column (`%PDF-1.4`), JSON as readable text with `Müller GmbH` | Passed (02) |
 | *Download* of the PDF | File `invoice-2026-0815.pdf`, byte-for-byte equal to the uploaded file; no console errors | Passed |
 | Audit log as `ada` | `otto`, `dead-letter.download`, route and file name, "131 bytes" | Passed (03) |
+
+## Manual live checks (releases)
+
+Run on the releases branch with the steps of `.github/workflows/release.yml` that do not publish:
+the packaging step as a script with `VERSION=0.1.0`, then `docker build` (linux/amd64 only; the
+arm64 build needs QEMU, which this environment cannot install) and the image started with
+`docker compose up -d --wait`, `config/example-routes.yml` and `config/dev-local.yml`, signed in as
+`ada`. Screenshots in the project files under `omb/releases/`.
+
+| Check | Expected | Result |
+|---|---|---|
+| Packaging | `dist/` holds `omb-0.1.0.jar`, `omb-0.1.0.tgz` (chart `version` and `appVersion` 0.1.0) and `SHA256SUMS` with both; the release notes are the CHANGELOG section of 0.1.0 plus the installation lines | Passed |
+| Jar contents | `META-INF/build-info.properties` has `build.version=0.1.0`; `git.properties` has only branch, commit id, short id and commit time (no name, e-mail or host of the builder) | Passed |
+| Image | Starts as `OmbApplication v0.1.0`, ready with the example routes | Passed |
+| Footer | "Version 0.1.0 (<short commit>)" | Passed (01) |
+| `/actuator/info` | `build.version` 0.1.0 and `git.commit.id` with the short commit | Passed (02) |
+| Workflows | `actionlint` with `shellcheck` reports nothing; `dev/release.sh check` and `notes` also run with bash 3.2 and busybox | Passed |

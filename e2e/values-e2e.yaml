@@ -1,6 +1,5 @@
 image:
   repository: omb
-  tag: 0.1.0-SNAPSHOT
   pullPolicy: Never
 secrets:
   existingSecret: omb-credentials

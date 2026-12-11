@@ -309,7 +309,7 @@ Start the bridge with the loopback routes (file mode):
   export OMB_LOOPBACK_SMB_PASSWORD='$SMB_PASSWORD'
   export OMB_LOOPBACK_SB_CONNECTION='$SB_CONNECTION'
   SPRING_CONFIG_ADDITIONALLOCATION=file:config/loopback-test.yml,file:config/dev-local.yml \\
-    java -jar target/omb-0.1.0-SNAPSHOT.jar
+    java -jar target/omb-*.jar
 
 then check the loopback with: dev/loopback-setup.sh --verify
 EOF

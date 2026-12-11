@@ -1,7 +1,7 @@
 # Default values for the Open Message Bridge chart.
 
 image:
-  repository: omb
+  repository: ghcr.io/tokitaari/omb   # published by the release workflow (docs/releasing.md)
   tag: ""            # defaults to the chart appVersion
   pullPolicy: IfNotPresent
 

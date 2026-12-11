@@ -1,6 +1,7 @@
 # Runtime image for Open Message Bridge.
 # Build the jar first:  mvn package -DskipTests
-# Then:                 docker build -t omb:0.1.0-SNAPSHOT .
+# Then:                 docker build -t omb:"$(dev/release.sh version)" .
+# Released images: ghcr.io/tokitaari/omb:<version> (docs/releasing.md).
 # Override BASE_IMAGE to use a registry mirror, e.g. mirror.gcr.io/library/eclipse-temurin:21-jre
 ARG BASE_IMAGE=eclipse-temurin:21-jre
 
