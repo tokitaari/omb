@@ -44,3 +44,13 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "omb.ibmmqEnabled" -}}
 {{- if eq (toString .Values.ibmmq.enabled) "false" }}false{{ else }}true{{ end }}
 {{- end }}
+
+{{/* Name of the built-in PostgreSQL cluster (CloudNativePG), also the prefix of its services and secrets. */}}
+{{- define "omb.postgresqlName" -}}
+{{- printf "%s-db" (include "omb.fullname" .) | trunc 50 | trimSuffix "-" -}}
+{{- end -}}
+
+{{/* Server name of the built-in PostgreSQL in the backup object store. */}}
+{{- define "omb.postgresqlBackupServerName" -}}
+{{- .Values.postgresql.backup.serverName | default (include "omb.postgresqlName" .) -}}
+{{- end -}}

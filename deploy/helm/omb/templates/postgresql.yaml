@@ -1,0 +1,125 @@
+{{- if .Values.postgresql.enabled }}
+{{- $name := include "omb.postgresqlName" . }}
+{{- $plugin := "barman-cloud.cloudnative-pg.io" }}
+{{- with .Values.postgresql }}
+{{- if not ($.Capabilities.APIVersions.Has "postgresql.cnpg.io/v1/Cluster") }}
+{{- fail "postgresql.enabled needs the CloudNativePG operator in the cluster. Install it first, e.g. helm install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts -n cnpg-system --create-namespace" }}
+{{- end }}
+{{- if lt (int .instances) 1 }}
+{{- fail "postgresql.instances must be at least 1 (3 for a primary with two standbys and automatic failover)" }}
+{{- end }}
+{{- if and (or .backup.objectStore .recovery.objectStore) (not ($.Capabilities.APIVersions.Has "barmancloud.cnpg.io/v1/ObjectStore")) }}
+{{- fail (printf "postgresql.%s.objectStore needs the Barman Cloud plugin of CloudNativePG (https://cloudnative-pg.io/plugin-barman-cloud/) and an ObjectStore resource" (ternary "backup" "recovery" (not (empty .backup.objectStore)))) }}
+{{- end }}
+{{- $recoveryServer := .recovery.serverName | default $name }}
+{{- if and .backup.objectStore (eq .backup.objectStore .recovery.objectStore) (eq (include "omb.postgresqlBackupServerName" $) $recoveryServer) }}
+{{- fail "postgresql.backup.serverName must differ from postgresql.recovery.serverName when both use the same object store: a restored database must not write into the archive it was restored from" }}
+{{- end }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "omb.labels" $ | nindent 4 }}
+  {{- if .keepOnUninstall }}
+  annotations:
+    # helm uninstall leaves the database and its volumes in place; delete the Cluster by hand to remove them.
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  instances: {{ int .instances }}
+  {{- with .imageName }}
+  imageName: {{ . | quote }}
+  {{- end }}
+  bootstrap:
+    {{- if .recovery.objectStore }}
+    recovery:
+      source: backup
+      database: omb
+      owner: omb
+    {{- else }}
+    initdb:
+      database: omb
+      owner: omb
+    {{- end }}
+  {{- if .recovery.objectStore }}
+  externalClusters:
+    - name: backup
+      plugin:
+        name: {{ $plugin }}
+        parameters:
+          barmanObjectName: {{ .recovery.objectStore | quote }}
+          serverName: {{ $recoveryServer | quote }}
+  {{- end }}
+  {{- if .backup.objectStore }}
+  plugins:
+    - name: {{ $plugin }}
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ .backup.objectStore | quote }}
+        serverName: {{ include "omb.postgresqlBackupServerName" $ | quote }}
+  {{- end }}
+  storage:
+    size: {{ .storage.size | quote }}
+    {{- with .storage.storageClass }}
+    storageClass: {{ . | quote }}
+    {{- end }}
+  {{- with .resources }}
+  resources:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- $synchronous := and .synchronous.enabled (gt (int .instances) 1) }}
+  {{- if or .parameters $synchronous }}
+  postgresql:
+    {{- with .parameters }}
+    parameters:
+      {{- range $key, $value := . }}
+      {{ $key }}: {{ $value | toString | quote }}
+      {{- end }}
+    {{- end }}
+    {{- if $synchronous }}
+    # Each commit waits until one standby has it, so a failover never loses stored message ids.
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: {{ .synchronous.dataDurability | quote }}
+    {{- end }}
+  {{- end }}
+{{- if .backup.objectStore }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "omb.labels" $ | nindent 4 }}
+spec:
+  # Six fields, the first one for seconds.
+  schedule: {{ .backup.schedule | quote }}
+  # Take the first backup right away instead of waiting for the schedule.
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: {{ $name }}
+  method: plugin
+  pluginConfiguration:
+    name: {{ $plugin }}
+{{- end }}
+{{- if .podMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "omb.labels" $ | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: {{ $name }}
+      cnpg.io/podRole: instance
+  podMetricsEndpoints:
+    - port: metrics
+{{- end }}
+{{- end }}
+{{- end }}

@@ -12,6 +12,12 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- The Helm chart can run its own PostgreSQL database (#PR1) with `postgresql.enabled: true`, managed by
+  the CloudNativePG operator: one instance or a primary with standbys, synchronous replication and
+  automatic failover, TLS with a verified server certificate and a generated password. Continuous
+  backups to S3, Azure Blob Storage or Google Cloud Storage and restore from a backup work with the
+  Barman Cloud plugin. The database is kept when the release is uninstalled. An existing database
+  stays the default.
 - Dead letters can be downloaded from the web UI (#34) as the original bytes, under the
   original SMB file name where known; every download is written to the audit log
   (`dead-letter.download`).
