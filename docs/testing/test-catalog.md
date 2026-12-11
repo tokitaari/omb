@@ -349,8 +349,8 @@ No mocks are used: every test talks to a real broker or share.
 - Mutation checks: abandoning instead of deferring passed messages makes the first test fail (Service Bus moved `dl-1` away after two deliveries); without mapping `ombDeadLetterSessionId` back on resend the session test fails.
 
 ### T-80 Local quick start logins
-- Class: `dev.DevQuickstartIT` (9 tests), bridge started with `config/dev-local.yml` and `config/dev-oidc.yml` (issuer moved to the test Keycloak's random port), Keycloak 26.4 with the dev realm `dev/keycloak/omb-realm.json`.
-- Expected: `ada`, `otto` and `vera` log in through the local form with their documented passwords and see the overview as admin, operator and viewer; a wrong password goes back to `/login?error`; the login page offers "Log in with Keycloak"; `kim`, `kate` and `vic` log in through Keycloak as admin, operator and viewer; `nora` (no bridge role) gets 403.
+- Class: `dev.DevQuickstartIT` (11 tests), bridge started with `config/dev-local.yml` and `config/dev-oidc.yml` (issuer moved to the test Keycloak's random port), Keycloak 26.4 with the dev realm `dev/keycloak/omb-realm.json`.
+- Expected: `ada`, `otto` and `vera` log in through the local form with their documented passwords and see the overview as admin, operator and viewer; a wrong password goes back to `/login?error`; the login page offers "Log in with Keycloak"; `kim`, `kate` and `vic` log in through Keycloak as admin, operator and viewer; `gus` logs in as operator through the group `/IT/omb-operators`; `nora` (no bridge role) and `pat` (only in `/Partners/omb-operators`) get 403.
 - Mutation check: with `ada` changed to operator in `config/dev-local.yml` the local login test fails.
 
 ### T-81 Local quick start files fit together
@@ -532,94 +532,139 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `logo-dark` and `footer.logo-dark` get versioned URLs and are served (SVG and PNG). Mode `auto`: the light logo is the image and the dark one a `<picture>` source with `media="(prefers-color-scheme: dark)"`, on the login page, in the navigation bar and in the footer (alt text and tooltip kept). Mode `dark`: the dark logo is the image, no `<picture>`; a footer logo without `logo-dark` stays the light one. Mode `light`: the dark logos are never used. Without dark logos the light logos are shown in every mode. Refused with the setting named: a dark logo without its light logo, without `assets-dir`, as a `.css` file, or a missing file.
 - Did not compile before the implementation.
 
+### T-121 The environment badge can have its own color in dark mode
+- Class: `ui.branding.BrandingTest#theEnvironmentBadgeCanHaveItsOwnColorInDarkMode`.
+- Expected: `environment.color-dark` goes with a readable text color (black on `#ffb4ab`) into the dark block (system setting and `data-theme=dark`), while `environment.color` stays in `:root`; without `color-dark` no dark block is written, so the light badge color carries over; `color-dark` alone keeps the gray badge in light mode; `red` is refused naming `omb.branding.environment.color-dark`.
+- Did not compile before the implementation.
+
 ### T-118 Helm chart: branding settings and files
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_branding_settings_become_omb_branding_and_files_come_from_a_configmap`.
 - Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
 - Failed before the chart change.
 
-### T-124 SMB file names cannot leave the target directory (unit test)
+### T-124 Several claims and several roles or groups per bridge role
+- Class: `ui.OidcRoleMapperTest#readsSeveralClaimsAndSeveralGroupsPerRole`.
+- Expected: with `roles-claims: [roles, groups]` a viewer value in `roles` and an operator group in `groups` give both roles; a distinguished name with commas is matched as one value; two configured values give admin and viewer; configured lists replace the default names (`omb-viewer`, `omb-operator`, `omb-admin` give nothing); no case folding or partial matches; the single settings and the lists are combined, a claim named twice is read once.
+- Did not compile before the implementation.
+
+### T-125 Keycloak group paths are matched safely
+- Class: `ui.OidcRoleMapperTest#matchesKeycloakGroupPathsSafely`.
+- Expected: the configured name `omb-viewers` matches the top-level path `/omb-viewers`; `/IT/omb-operators` matches only its full path, not `omb-operators`; `/Partners/omb-admins` does not match `omb-admins`, `/IT/omb-viewers` does not match `omb-viewers`.
+
+### T-126 The Entra ID groups overage is recognized
+- Class: `ui.OidcRoleMapperTest#recognizesTheEntraIdGroupsOverage`.
+- Expected: `_claim_names` with `groups` is an overage when the `groups` claim is read (the bridge logs a warning); a normal `groups` claim, a malformed `_claim_names` and a configuration that does not read groups are not.
+
+### T-127 Helm chart: several claims and groups per role
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_web_ui_oidc_reads_several_claims_and_groups_per_role`.
+- Expected: by default `OMB_UI_OIDC_ROLES_CLAIM` is `roles`, the single role variables are empty (the bridge's defaults apply) and no list variables are set. `rolesClaims`, `adminRoles`, `operatorRoles` and `viewerRoles` become indexed variables such as `OMB_UI_OIDC_ADMINROLES_0_`, so a distinguished name with commas stays one value.
+- Failed before the chart change.
+
+### T-128 Login through a Keycloak group
+- Class: `ui.OidcLoginIT#userInAConfiguredGroupCanOperate` and `#userInAGroupOfTheSameNameElsewhereIsRefused`; test realm with a "Group Membership" mapper (claim `groups`, full path), bridge with `roles-claims: [roles, groups]` and `operator-roles: [omb-operator, /IT/omb-operators]`.
+- Expected: `gus`, who has no realm role but is in `/IT/omb-operators`, sees the overview as operator with *Stop*; `pat`, only in `/Partners/omb-operators`, gets 403. `kate` (realm role) still logs in as operator.
+
+### T-135 Endpoints on a switched-off default connection are refused
+- Class: `config.ConfigRulesTest#endpointsOnASwitchedOffDefaultConnectionAreRefused`.
+- Expected: with both default connections on, a configuration with an SMB-only route, a route on the default RabbitMQ connection and a route from a named RabbitMQ connection to the default IBM MQ connection passes. With `omb.rabbitmq.enabled=false` and `omb.ibmmq.enabled=false`, `check` and `checkDefaultConnections` report exactly `omb.routes[1].source` (default RabbitMQ) and `omb.routes[2].target` (default IBM MQ), each naming the setting and where to define a named connection; SMB endpoints and the named connection pass. With IBM MQ switched on again only the RabbitMQ error remains. Without the settings both default connections are on.
+- Did not compile before the implementation.
+
+### T-136 An SMB-only bridge is ready and moves files without brokers
+- Class: `bridge.SmbOnlyIT#anSmbOnlyBridgeIsReadyAndMovesFilesWithoutBrokers`; PostgreSQL and Samba only, both default connections switched off and pointed at a closed port.
+- Expected: `/actuator/health/readiness` answers 200 `UP` with `db` and without `rabbit` or `jms`; no `ibmMqConnectionFactory` bean; a file in `smbonly-in` arrives unchanged in `smbonly-out`; the editor lists both default connections as `switched off (omb.<system>.enabled=false)`.
+- Failed before the implementation: the start stopped with "Health contributor 'jms' defined in 'management.endpoint.health.group.readiness.include' does not exist" (checked again by restoring the old `application.yml`).
+
+### T-137 A route on a switched-off default connection stops the start
+- Class: `bridge.SmbOnlyIT#aRouteOnASwitchedOffDefaultConnectionStopsTheStart`.
+- Expected: a bridge started from configuration files with a RabbitMQ to IBM MQ route on the default connections and both switched off does not start; the cause names `omb.routes[0].source` (RabbitMQ) and `omb.routes[0].target` (IBM MQ).
+
+### T-138 Helm chart: default connections can be switched off
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_default_rabbitmq_and_ibmmq_connections_can_be_switched_off`.
+- Expected: by default `OMB_RABBITMQ_ENABLED` and `OMB_IBMMQ_ENABLED` are `true` and the host, queue manager and password variables are set. With `rabbitmq.enabled=false` and `ibmmq.enabled=false` both are `false`, and none of `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `OMB_RABBITMQ_TLS_*`, `IBMMQ_QMGR`, `IBMMQ_CHANNEL`, `IBMMQ_CONN_NAME`, `IBMMQ_USER`, `IBMMQ_PASSWORD`, `OMB_IBMMQ_TLS_*` is set; `OMB_DB_PASSWORD` stays.
+
+### T-139 SMB file names cannot leave the target directory (unit test)
 - Class: `bridge.SmbFileNameValidationTest#rejectsNamesThatLeaveTheDirectoryOrAreReserved`, `#acceptsNamesThatOnlyLookSimilar` (23 cases).
 - Expected: refused as message error: `../x.txt`, `../../etc/passwd`, `sub/../../x.txt`, `a/./b.txt`, `/abs.txt`, `sub//x.txt`, `sub/`, `..`, `.`, `.omb-tmp-order.xml`, `sub/.omb-tmp-x`, `CON`, `nul.txt`, `sub/COM1.log`, `LPT9`, `aux.tar.gz`, `prn`. Accepted: `..x.txt`, `x..txt`, `sub/con-tract.pdf`, `CONSOLE.txt`, `omb-tmp-x`, `.hidden`.
 - 17 of the cases failed before the fix.
 
-### T-125 A file name from message data cannot write outside the directory
+### T-140 A file name from message data cannot write outside the directory
 - Class: `bridge.SmbFileNameIT#fileNameFromMessageDataCannotLeaveTheTargetDirectory`.
 - Setup: route `name-from-header` writes to `fn-header/inbox` with `file-name: $simple{header.orderFile}`; `fn-header/keep.txt` holds `original`.
 - Expected: a message with `orderFile=../keep.txt` goes to the dead-letter queue, `keep.txt` still holds `original` and no other file appears in `fn-header`; a message with `orderFile=day/order-1.txt` is written to `fn-header/inbox/day/order-1.txt`.
 - Failed before the fix: the message was not parked (the file was written outside the target directory).
 
-### T-126 Route expressions may only use message data (unit test)
+### T-141 Route expressions may only use message data (unit test)
 - Class: `config.ExpressionPolicyTest` (55 cases).
 - Expected: allowed are all expressions the repository's examples and tests use (`${body}`, `$simple{body.toUpperCase()}`, `${header.type} == 'order'`, `report-$simple{date:now:yyyy}-$simple{header.CamelSpringRabbitmqMessageId}.txt`, `${body.substring(0, 3)}`, `${body} regex '^[0-9]+$'`, ...). Refused with one error naming the token: `${env:...}`, `$simple{env:...}`, `${sysenv.*}`, `${sys.*}`, `${properties:*}`, `${bean:*}`, `${ref:*}`, `${camelContext.*}`, `${exchange.*}`, `${type:*}`, `getClass()`/`.class`, `${exchangeProperty.*}`, nested `${...}`, `${exception.*}`, `${bodyAs(java.io.File)}`, `${variable.*}`, `wait()`, `notify`. The error lists what is allowed. Filter, transform and target file name of every route are checked.
 - Background: checked live with Camel 4.24 before the fix: `${env:HOME}`, `${sysenv.HOME}`, `${properties:user.home}`, `${sys.user.home}`, `${camelContext.name}` and `${body.getClass().forName("java.lang.Runtime")}` all evaluate.
 - Did not compile before the implementation.
 
-### T-127 Database mode refuses an expression that reads a secret
+### T-142 Database mode refuses an expression that reads a secret
 - Class: `configstore.ConfigReloadIT#invalidOrUnsafeConfigurationIsRejectedAndNothingChanges` (extended).
 - Expected: `PUT /api/config` with `transform: "${env:OMB_DB_PASSWORD}"` answers 400 with `omb.routes[2].transform: ${env:OMB_DB_PASSWORD} is not allowed.`; still one version.
 
-### T-128 File mode checks expressions at start
+### T-143 File mode checks expressions at start
 - Class: `configstore.ExpressionPolicyStartTest`.
 - Expected: file mode with `${sysenv.OMB_DB_PASSWORD}` does not start ("Cannot start with the route configuration: omb.routes[0].transform: ..."); with `omb.config.unrestricted-expressions=true` it starts; database mode with that setting refuses to start.
 
-### T-129 Probes and metrics on the management port; health details for admins only
+### T-144 Probes and metrics on the management port; health details for admins only
 - Class: `HealthEndpointIT` (3 tests); `ObservabilityIT`, `bridge.NamedConnectionsIT` and `tls.TlsBridgeIT` set `management.endpoint.health.show-details=always` because they read the components.
 - Expected: the web port answers 404 for `/actuator/health` (also for an admin); on the management port anonymous users and viewers see `status: UP` without `components`, admins see the components; `/actuator/health/readiness` is `{"status":"UP"}` without login.
 
-### T-130 Login throttling (unit test)
+### T-145 Login throttling (unit test)
 - Class: `ui.LoginThrottleTest` (6 tests, clock under test control).
 - Expected: 5 failures lock the user name for that address only (any case), for 15 minutes, then the count starts again; a successful login resets the count; 20 failures from one address with different names lock the address; failures older than the lock duration are forgotten; `failed` reports when a lock starts.
 
-### T-131 Only slow password hashes for local users (unit test)
+### T-146 Only slow password hashes for local users (unit test)
 - Class: `ui.UiPropertiesTest`.
 - Expected: `{bcrypt}`, `{argon2}`, `{pbkdf2}`, `{scrypt}` (also with `@SpringSecurity_v5_8`) are accepted; `{noop}`, `{sha256}`, `{MD5}`, `{SHA-1}`, `{ldap}`, no prefix and an empty hash are refused with a message that shows how to create a bcrypt hash.
 
-### T-132 Failed logins are locked over real HTTP
+### T-147 Failed logins are locked over real HTTP
 - Class: `ui.SecurityHardeningIT#repeatedFailedLoginsLockTheUserNameForThatClient`, `#aClientTryingManyUserNamesIsLocked` (with `max-failures=3`, `max-address-failures=6`; client addresses via `X-Forwarded-For` from the trusted local proxy).
 - Expected: after 3 wrong form logins from 203.0.113.5 the right password redirects to `/login?locked=15`; HTTP Basic gets 429 with `Retry-After` of about 900 s; the same user from 203.0.113.6 and another user from 203.0.113.5 still log in; the page shows "Too many failed logins. Try again in 15 minutes."; `?locked=<b>x` shows nothing; the audit log has `login.locked` with the address and failed logins carry "(from 203.0.113.5)". 6 Basic failures with different names lock 203.0.113.77 for everyone, not 203.0.113.78.
 
-### T-133 Security headers and no inline code
+### T-148 Security headers and no inline code
 - Class: `ui.SecurityHardeningIT#pagesCarrySecurityHeadersAndNoInlineCode`.
 - Expected: the login page sends the Content-Security-Policy, `Referrer-Policy: same-origin`, a `Permissions-Policy`, `X-Frame-Options: DENY`, `nosniff`; `/js/omb.js` is served without login; `/login`, `/`, `/config` and `/audit` contain no inline `<script>`, no `on...=` handler, no `style="` and no `javascript:`.
 
-### T-134 Session cookie behind a TLS proxy
+### T-149 Session cookie behind a TLS proxy
 - Class: `ui.SecurityHardeningIT#behindATlsProxyTheSessionCookieIsSecure`.
 - Expected: over plain HTTP the cookie is `HttpOnly; SameSite=Lax` without `Secure`; with `X-Forwarded-Proto: https` it is also `Secure` and HSTS is sent; the login redirect is relative (`/login`).
-- T-132 to T-134 were written together with the implementation and not run against `main`.
+- T-147 to T-149 were written together with the implementation and not run against `main`.
 
-### T-135 Opening a dead-letter page is audited
+### T-150 Opening a dead-letter page is audited
 - Class: `ui.WebUiIT#operatorReviewsResendsAndDeletesDeadLettersAndAdminSeesTheAuditLog` (extended).
 - Expected: an audit entry `dead-letter.view` by `olga` for route `ui-rabbit` with detail `2 dead letters shown`.
 
-### T-136 Dead-letter content can be hidden
+### T-151 Dead-letter content can be hidden
 - Class: `ui.DeadLetterContentHiddenIT`.
 - Expected: with `omb.ui.hide-dead-letter-content=true` the page of a dead letter with body `IBAN DE89 ...` contains neither `IBAN` nor `DE89`, but "Content hidden", the header `ombDeadLetterReason` and the reason `unroutable`.
 
-### T-137 Audit entries are log lines too (unit test)
+### T-152 Audit entries are log lines too (unit test)
 - Class: `ui.AuditLogTest`.
 - Expected: each `record` writes one INFO line of logger `omb.audit`, e.g. `olga dead-letter.resend ok route=orders target=ID:42` and `eve login failed: Bad credentials (from 203.0.113.5)`, with key-value pairs `omb.audit.user`, `.action`, `.outcome`, `.route`, `.target`.
 
-### T-138 No fallback passwords (unit test)
+### T-153 No fallback passwords (unit test)
 - Class: `config.NoDefaultPasswordsTest`.
-- Expected: `application.yml` has `${OMB_DB_PASSWORD}`, `${RABBITMQ_PASSWORD}`, `${IBMMQ_PASSWORD}` without default; `config/dev-local.yml` sets the three passwords of the compose stack.
+- Expected: `application.yml` has `${OMB_DB_PASSWORD}`, `${RABBITMQ_PASSWORD:}`, `${IBMMQ_PASSWORD:}` (empty, for bridges with switched-off default connections) and no other default; `config/dev-local.yml` sets the three passwords of the compose stack.
 
-### T-139 TLS versions and a warning without host name check (unit test)
+### T-154 TLS versions and a warning without host name check (unit test)
 - Class: `tls.TlsContextsTest#offersOnlyTls12And13`, `#warnsWhenHostNameVerificationIsOff`.
 - Expected: the SSL context offers only `TLSv1.3` and `TLSv1.2` (true before the change: the JDK default, now pinned by the test); `verify-hostname: false` logs one WARN, a normal context none. The warning test failed before the change.
 
-### T-140 Overview names connections without host name check (unit test)
+### T-155 Overview names connections without host name check (unit test)
 - Class: `ui.WeakTlsOverviewTest`.
 - Expected: `ibmmq:central`, `rabbitmq:default`, `rabbitmq:partner` are listed; connections with host name check or without TLS are not; empty when none.
 
-### T-141 Connection tests are audited
+### T-156 Connection tests are audited
 - Class: `configstore.ConfigEditorIT#theConnectionTestFindsMissingQueues` (extended).
 - Expected: an audit entry `config.test` by `ada`, outcome `failed`, detail like `2 checks, 1 failed: ... omb.ed.missing ...`.
 
-### T-142 Unexpected API errors keep internals in the log (unit test)
+### T-157 Unexpected API errors keep internals in the log (unit test)
 - Class: `configstore.ConfigApiErrorsTest`.
 - Expected: a `RuntimeException` with a database host in its text gives 500 and `Internal error; the bridge log has the details under reference <uuid>.` without the host.
 
-### T-143 Helm chart: separate ports and login settings
+### T-158 Helm chart: separate ports and login settings
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_web_ui_and_management_use_separate_ports`, `test_login_and_session_settings`, `test_metrics_are_scrapeable` (extended).
 - Expected: container ports `http` 8080 and `management` 8081; Service ports `http` 8080 and `management` 8081; all probes and the ServiceMonitor use `management`; scrape annotation port `8081`; env `OMB_SESSION_TIMEOUT` (`30m`), `OMB_UI_HIDEDEADLETTERCONTENT` (`false`), `OMB_UI_LOGIN_MAXFAILURES` (`5`), `OMB_UI_LOGIN_MAXADDRESSFAILURES` (`20`), `OMB_UI_LOGIN_LOCKDURATION` (`15m`), each settable.
 - Failed before the chart change.
@@ -894,7 +939,14 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
 | 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
 | 2026-12-11 | dark-mode logos branch | `mvn verify` | 312 run (186 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-120 did not compile before the implementation; live check with `config/branding-example.yml`: the browser loads `logo.svg`/`group.svg` in light and `logo-dark.svg`/`group-dark.svg` in dark system mode |
-| 2026-12-11 | security hardening branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 428 run (294 unit + 134 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. T-124 to T-126, T-143 and the warning case of T-139 failed or did not compile before their implementation; T-132 to T-134 were written together with it |
+| 2026-12-11 | dark-mode logos branch, badge color | `mvn verify` | 313 run (187 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-121 did not compile before the implementation; live check: `/branding/theme.css` has `--env-bg:#b3261e` in `:root` and `#ffd166` with black text in the dark blocks |
+| 2026-12-11 | oidc-groups branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 317 run (188 unit + 129 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-124 to T-126 did not compile before the implementation; T-127 failed before the chart change |
+| 2026-12-11 | oidc-groups branch after merging main (PR 27, 29) | `mvn verify -Dit.test=BrandingIT,OidcLoginIT` and the chart tests | 190 unit + 7 integration run, 0 failures; chart: 23 run, 0 failures |
+| 2026-12-11 | optional-brokers branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 313 run (186 unit + 127 integration), 0 failures, 0 errors, 0 skipped; chart: 23 run, 0 failures. T-135 did not compile before the implementation; T-136 failed with the old `application.yml`; T-138 failed before the chart change |
+| 2026-12-11 | optional-brokers branch after merging main (PR 27, 29); its tests renumbered T-135 to T-138 | `mvn verify -Dit.test=SmbOnlyIT,BrandingIT` and the chart tests | 188 unit + 4 integration run, 0 failures; chart: 23 run, 0 failures |
+| 2026-12-11 | optional-brokers branch after merging main (PR 30) | `mvn verify -Dit.test=SmbOnlyIT` and the chart tests | 191 unit + 2 integration run, 0 failures; chart passed |
+| 2026-12-11 | security hardening branch after merging main (PR 28, 30); its tests renumbered T-139 to T-158 | `mvn verify` and the chart tests | 439 run (299 unit + 140 integration), 0 failures, 0 errors, 0 skipped; chart: 26 run, 0 failures. T-153 failed before broker passwords got an empty default |
+| 2026-12-11 | security hardening branch (before merging PR 28 and 30; its tests were T-124 to T-143 then) | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 428 run (294 unit + 134 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. T-139 to T-141, T-158 and the warning case of T-154 failed or did not compile before their implementation; T-147 to T-149 were written together with it |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -1008,3 +1060,30 @@ seeded with route `live-orders` (RabbitMQ `live.in` to the missing queue `live.m
 | Application log | One `omb.audit` line per audit entry | Passed |
 | Browser console on all pages, including htmx validation and connection test | No errors, no Content-Security-Policy violations | Passed |
 
+## Manual live checks (OIDC groups)
+
+Run with `docker compose --profile keycloak up -d --wait postgres rabbitmq samba keycloak` (dev realm with the new
+groups and users) and the bridge with `config/dev-local.yml` and `config/dev-oidc.yml` without its `omb.ui.oidc`
+block; the role settings came from indexed environment variables as the Helm chart sets them
+(`OMB_UI_OIDC_ROLESCLAIMS_0_=roles`, `..._1_=groups`, `OMB_UI_OIDC_OPERATORROLES_0_=omb-operator`,
+`..._1_=/IT/omb-operators`, `OMB_UI_OIDC_ADMINROLES_0_=omb-admin`, `OMB_UI_OIDC_VIEWERROLES_0_=omb-viewer`).
+Chromium (Playwright). Screenshots in the project files under `omb/oidc-groups/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| `gus` (no realm role, group `/IT/omb-operators`) logs in through Keycloak | Overview as `gus` with the role operator | Passed (01) |
+| `pat` (only in `/Partners/omb-operators`) logs in through Keycloak | Refused with 403 (the existing error page, as for `nora`) | Passed (02) |
+| `kate` (realm role `omb-operator`) logs in | Overview as operator: roles and groups work side by side | Passed (03) |
+## Manual live checks (bridge without RabbitMQ and IBM MQ)
+
+Run with only `docker compose up -d --wait postgres samba` (no RabbitMQ, no IBM MQ) and the bridge
+with `config/example-smb-only.yml` and `config/dev-local.yml`. Screenshots in the project files under
+`omb/optional-brokers/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| Readiness after the start | 200 `UP` with `db`, `rabbitConnections`, `ibmmqConnections`, `readinessState`; no `rabbit`, no `jms`; no RabbitMQ or IBM MQ line in the log | Passed (01) |
+| Upload `order-42.xml` to `outbox` with `smbclient` | Within 6 s the file is in `archive` | Passed (02) |
+| Editor as `ada` | Both `default` connections listed as switched off | Passed (03) |
+| `POST /api/config/validate` and `/api/config/test` with a route on the default RabbitMQ connection | Refused: `omb.routes[0].source: uses the default RabbitMQ connection, which is switched off (omb.rabbitmq.enabled=false); name a connection under omb.rabbitmq.connections` | Passed |
+| Start with `config/example-routes.yml` and `--omb.rabbitmq.enabled=false` | Start stops: `Cannot start with the configuration files: omb.routes[0].target: uses the default RabbitMQ connection, which is switched off (omb.rabbitmq.enabled=false)...` | Passed |

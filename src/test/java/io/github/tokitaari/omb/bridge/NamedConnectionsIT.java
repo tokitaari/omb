@@ -38,7 +38,7 @@ import org.springframework.web.client.RestClient;
  * connections, and readiness reports them. See docs/testing/test-catalog.md (T-85).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
-        // This test reads the health components; by default only admins see them (T-129).
+        // This test reads the health components; by default only admins see them (T-144).
         "management.endpoint.health.show-details=always",
         // Default IBM MQ (QM1) -> named RabbitMQ broker 'partner'.
         "omb.routes[0].id=qm1-to-partner",

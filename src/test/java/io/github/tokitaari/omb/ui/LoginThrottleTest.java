@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Failed logins lock a user name for one client address, and a client address that tries many
- * user names. See docs/testing/test-catalog.md (T-130).
+ * user names. See docs/testing/test-catalog.md (T-145).
  */
 class LoginThrottleTest {
 

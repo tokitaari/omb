@@ -105,20 +105,12 @@ public final class TestInfrastructure {
     }
 
     public static void register(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registerDatabaseAndSmb(registry);
 
         registry.add("spring.rabbitmq.host", RABBITMQ::getHost);
         registry.add("spring.rabbitmq.port", RABBITMQ::getAmqpPort);
         registry.add("spring.rabbitmq.username", RABBITMQ::getAdminUsername);
         registry.add("spring.rabbitmq.password", RABBITMQ::getAdminPassword);
-
-        registry.add("omb.smb.test.host", SAMBA::getHost);
-        registry.add("omb.smb.test.port", () -> SAMBA.getMappedPort(445));
-        registry.add("omb.smb.test.share", () -> SMB_SHARE);
-        registry.add("omb.smb.test.username", () -> SMB_USER);
-        registry.add("omb.smb.test.password", () -> SMB_PASSWORD);
 
         registry.add("omb.ibmmq.queue-manager", () -> "QM1");
         registry.add("omb.ibmmq.channel", () -> "DEV.APP.SVRCONN");
@@ -126,6 +118,19 @@ public final class TestInfrastructure {
                 () -> IBM_MQ.getHost() + "(" + IBM_MQ.getMappedPort(1414) + ")");
         registry.add("omb.ibmmq.user", () -> "app");
         registry.add("omb.ibmmq.password", () -> MQ_APP_PASSWORD);
+    }
+
+    /** Only PostgreSQL and the SMB connection {@code test}, for a bridge without RabbitMQ and IBM MQ. */
+    public static void registerDatabaseAndSmb(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+
+        registry.add("omb.smb.test.host", SAMBA::getHost);
+        registry.add("omb.smb.test.port", () -> SAMBA.getMappedPort(445));
+        registry.add("omb.smb.test.share", () -> SMB_SHARE);
+        registry.add("omb.smb.test.username", () -> SMB_USER);
+        registry.add("omb.smb.test.password", () -> SMB_PASSWORD);
     }
 
     public static String smbUri(String directory) {

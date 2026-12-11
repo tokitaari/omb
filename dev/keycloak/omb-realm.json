@@ -42,6 +42,18 @@
             "userinfo.token.claim": "true",
             "jsonType.label": "String"
           }
+        },
+        {
+          "name": "group paths",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
         }
       ]
     }
@@ -116,6 +128,62 @@
         }
       ],
       "realmRoles": []
+    },
+    {
+      "username": "gus",
+      "enabled": true,
+      "email": "gus@example.org",
+      "emailVerified": true,
+      "firstName": "Gus",
+      "lastName": "Group",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "gus-pass",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [],
+      "groups": [
+        "/IT/omb-operators"
+      ]
+    },
+    {
+      "username": "pat",
+      "enabled": true,
+      "email": "pat@example.org",
+      "emailVerified": true,
+      "firstName": "Pat",
+      "lastName": "Partner",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pat-pass",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [],
+      "groups": [
+        "/Partners/omb-operators"
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "name": "IT",
+      "subGroups": [
+        {
+          "name": "omb-operators"
+        }
+      ]
+    },
+    {
+      "name": "Partners",
+      "subGroups": [
+        {
+          "name": "omb-operators"
+        }
+      ]
     }
   ]
 }

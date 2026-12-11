@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * With {@code omb.ui.hide-dead-letter-content=true} the dead-letter page shows failure details and
- * headers but not the message content. See docs/testing/test-catalog.md (T-136).
+ * headers but not the message content. See docs/testing/test-catalog.md (T-151).
  */
 @SpringBootTest(properties = {
         "omb.ui.hide-dead-letter-content=true",

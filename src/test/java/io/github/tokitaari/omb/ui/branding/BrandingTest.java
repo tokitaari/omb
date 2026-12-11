@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Customer branding: defaults, validation of colors, texts, links and files, the generated theme
- * style sheet and the contrast warnings. See docs/testing/test-catalog.md (T-109 to T-114, T-119, T-120).
+ * style sheet and the contrast warnings. See docs/testing/test-catalog.md (T-109 to T-114, T-119 to T-121).
  */
 class BrandingTest {
 
@@ -121,10 +121,10 @@ class BrandingTest {
                 null, new Footer(null, four, null, null, null, null, null, null), null, null, null)))
                 .hasMessageContaining("omb.branding.footer.links").hasMessageContaining("at most 3");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
-                null, null, null, new Environment("PRODUCTION-CLUSTER-EU-WEST", null), null)))
+                null, null, null, new Environment("PRODUCTION-CLUSTER-EU-WEST", null, null), null)))
                 .hasMessageContaining("omb.branding.environment.label");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
-                null, null, null, new Environment("PROD", "#zzz"), null)))
+                null, null, null, new Environment("PROD", "#zzz", null), null)))
                 .hasMessageContaining("omb.branding.environment.color");
     }
 
@@ -136,7 +136,7 @@ class BrandingTest {
                         List.of(new Link("Support", "https://support.acme.example"),
                                 new Link("Mail", "mailto:it@acme.example")), false, true, null, null, null, null),
                 new Login("Only for ACME operators.\nCall 1234 for access."),
-                new Environment("PROD", "#B3261E"), null));
+                new Environment("PROD", "#B3261E", null), null));
 
         assertThat(branding.footerText()).isEqualTo("ACME Corp · IT Operations");
         assertThat(branding.footerLinks()).extracting(Link::label).containsExactly("Support", "Mail");
@@ -148,7 +148,7 @@ class BrandingTest {
         assertThat(branding.themeCss()).contains("--env-bg:#b3261e;", "--env-fg:#ffffff;");
         // Without a color the badge is neutral gray.
         assertThat(load(new BrandingProperties(null, null, null, null, null, null, null, null, null, null, null,
-                null, new Environment("TEST", null), null)).themeCss()).contains("--env-bg:#5b6575;");
+                null, new Environment("TEST", null, null), null)).themeCss()).contains("--env-bg:#5b6575;");
     }
 
     // T-113 Logo, favicon, font and custom CSS are read once from the assets folder
@@ -341,6 +341,33 @@ class BrandingTest {
         return new BrandingProperties(null, null, dir.toString(), "logo.svg", null, null, null, null, mode, null,
                 new Footer(null, null, null, null, "group.svg", "Member of the Example Group", null, footerLogoDark),
                 null, null, logoDark);
+    }
+
+    // T-121 The environment badge can have its own color in dark mode
+    @Test
+    void theEnvironmentBadgeCanHaveItsOwnColorInDarkMode() {
+        String css = load(new BrandingProperties(null, null, null, null, null, null, null, null, null, null, null,
+                null, new Environment("PROD", "#b3261e", "#FFB4AB"), null)).themeCss();
+
+        // The light color stays in :root, the dark color with a readable text color goes to the dark block.
+        String root = css.substring(css.indexOf(":root{"), css.indexOf("@media"));
+        String darkBlock = css.substring(css.indexOf("@media"));
+        assertThat(root).contains("--env-bg:#b3261e;", "--env-fg:#ffffff;");
+        assertThat(darkBlock).contains("--env-bg:#ffb4ab;", "--env-fg:#000000;").doesNotContain("#b3261e");
+        assertThat(css).contains(":root[data-theme=dark]{--env-bg:#ffb4ab;");
+
+        // Without color-dark the light badge color is used in dark mode too.
+        assertThat(load(new BrandingProperties(null, null, null, null, null, null, null, null, null, null, null,
+                null, new Environment("PROD", "#b3261e", null), null)).themeCss()).doesNotContain("@media");
+        // color-dark alone keeps the gray badge in light mode.
+        String onlyDark = load(new BrandingProperties(null, null, null, null, null, null, null, null, null, null,
+                null, null, new Environment("TEST", null, "#ffb4ab"), null)).themeCss();
+        assertThat(onlyDark.substring(0, onlyDark.indexOf("@media"))).contains("--env-bg:#5b6575;");
+        assertThat(onlyDark.substring(onlyDark.indexOf("@media"))).contains("--env-bg:#ffb4ab;");
+
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
+                null, null, null, new Environment("PROD", null, "red"), null)))
+                .hasMessageContaining("omb.branding.environment.color-dark").hasMessageContaining("#rrggbb");
     }
 
     @Test

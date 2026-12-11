@@ -12,9 +12,11 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 
 /**
- * The built-in configuration has no fallback passwords: a missing Secret key stops the start
- * instead of using a known password. The local development passwords live in config/dev-local.yml.
- * See docs/testing/test-catalog.md (T-138).
+ * The built-in configuration has no fallback passwords: a missing database password stops the start,
+ * and a missing broker password stays empty (a bridge whose default RabbitMQ or IBM MQ connection is
+ * switched off needs none), so no well-known password is ever used. The local development passwords
+ * live in config/dev-local.yml.
+ * See docs/testing/test-catalog.md (T-153).
  */
 class NoDefaultPasswordsTest {
 
@@ -29,7 +31,7 @@ class NoDefaultPasswordsTest {
     void applicationYmlNamesTheVariablesWithoutFallback() throws IOException {
         PropertySource<?> builtIn = load(new ClassPathResource("application.yml"));
         assertThat(PASSWORDS).extracting(key -> String.valueOf(builtIn.getProperty(key)))
-                .containsExactly("${OMB_DB_PASSWORD}", "${RABBITMQ_PASSWORD}", "${IBMMQ_PASSWORD}");
+                .containsExactly("${OMB_DB_PASSWORD}", "${RABBITMQ_PASSWORD:}", "${IBMMQ_PASSWORD:}");
     }
 
     @Test

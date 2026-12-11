@@ -34,3 +34,13 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- .Values.configSource -}}
 {{- end -}}
+
+{{/* Whether the default RabbitMQ connection is used: rabbitmq.enabled, true unless set to false. */}}
+{{- define "omb.rabbitmqEnabled" -}}
+{{- if eq (toString .Values.rabbitmq.enabled) "false" }}false{{ else }}true{{ end }}
+{{- end }}
+
+{{/* Whether the default IBM MQ connection is used: ibmmq.enabled, true unless set to false. */}}
+{{- define "omb.ibmmqEnabled" -}}
+{{- if eq (toString .Values.ibmmq.enabled) "false" }}false{{ else }}true{{ end }}
+{{- end }}

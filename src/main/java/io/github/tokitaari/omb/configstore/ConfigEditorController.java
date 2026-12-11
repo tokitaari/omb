@@ -10,6 +10,7 @@ import io.github.tokitaari.omb.config.BridgeRouteDefinition;
 import io.github.tokitaari.omb.config.ConfigCodec;
 import io.github.tokitaari.omb.config.ConfigFormat;
 import io.github.tokitaari.omb.config.IbmMqConnection;
+import io.github.tokitaari.omb.config.DefaultConnections;
 import io.github.tokitaari.omb.config.NamedConnections;
 import io.github.tokitaari.omb.config.RabbitMqConnection;
 import io.github.tokitaari.omb.config.OmbProperties;
@@ -353,6 +354,8 @@ public class ConfigEditorController {
             model.addAttribute("ibmMqNames", List.of());
         }
         model.addAttribute("rabbitmq", rabbitmq);
+        model.addAttribute("defaultRabbitMqOn", DefaultConnections.of(environment).rabbitMq());
+        model.addAttribute("defaultIbmMqOn", DefaultConnections.of(environment).ibmMq());
         model.addAttribute("ibmmq", ibmmq);
         model.addAttribute("routes", routes);
         model.addAttribute("smb", smb);
@@ -361,6 +364,9 @@ public class ConfigEditorController {
 
     /** The RabbitMQ broker of the deployment settings (spring.rabbitmq.*), shown read-only. */
     private NamedRow defaultRabbitMq() {
+        if (!DefaultConnections.of(environment).rabbitMq()) {
+            return switchedOff(DefaultConnections.RABBITMQ_ENABLED);
+        }
         String vhost = environment.getProperty("spring.rabbitmq.virtual-host", "/");
         return new NamedRow(NamedConnections.DEFAULT, environment.getProperty("spring.rabbitmq.host", "localhost") + ":"
                 + environment.getProperty("spring.rabbitmq.port", "5672") + (vhost.startsWith("/") ? vhost : "/" + vhost),
@@ -370,9 +376,17 @@ public class ConfigEditorController {
 
     /** The IBM MQ queue manager of the deployment settings (omb.ibmmq.*), shown read-only. */
     private NamedRow defaultIbmMq() {
+        if (!DefaultConnections.of(environment).ibmMq()) {
+            return switchedOff(DefaultConnections.IBMMQ_ENABLED);
+        }
         return new NamedRow(NamedConnections.DEFAULT, environment.getProperty("omb.ibmmq.queue-manager", "–") + " at "
                 + environment.getProperty("omb.ibmmq.conn-name", "–"), environment.getProperty("omb.ibmmq.user", ""),
                 tlsLabel(deploymentTls("omb.ibmmq.tls")), true);
+    }
+
+    /** A default connection that the deployment switched off. */
+    private static NamedRow switchedOff(String property) {
+        return new NamedRow(NamedConnections.DEFAULT, "switched off (" + property + "=false)", "", "–", true);
     }
 
     /** The TLS settings of a default connection from the deployment settings, or null if there are none or they are invalid. */

@@ -313,7 +313,7 @@ class ConfigEditorIT {
     void theConnectionTestFindsMissingQueues() throws Exception {
         String result = html(draft("/config/test", SEED.replace("omb.ed.out", "omb.ed.missing")));
         assertThat(result).contains("omb.ed.in", "omb.ed.missing", "not found");
-        // T-141: the connection test reaches into other systems, so it is audited.
+        // T-156: the connection test reaches into other systems, so it is audited.
         assertThat(jdbc.queryForList("SELECT detail FROM OMB_AUDIT_LOG WHERE username = 'ada'"
                 + " AND action = 'config.test' AND outcome = 'failed'", String.class))
                 .anySatisfy(d -> assertThat(d).matches("\\d+ checks?, \\d+ failed: .*omb\\.ed\\.missing.*"));

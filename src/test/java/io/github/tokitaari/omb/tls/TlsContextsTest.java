@@ -203,14 +203,14 @@ class TlsContextsTest {
         assertThat(TlsContexts.certificates(trust(server.resolve("ca.crt"))).client()).isEmpty();
     }
 
-    // T-139
+    // T-154
     @Test
     void offersOnlyTls12And13() {
         SSLContext context = TlsContexts.sslContext(trust(server.resolve("ca.crt")));
         assertThat(context.getDefaultSSLParameters().getProtocols()).containsOnly("TLSv1.3", "TLSv1.2");
     }
 
-    // T-139
+    // T-154
     @Test
     void warnsWhenHostNameVerificationIsOff() {
         ch.qos.logback.classic.Logger logger =

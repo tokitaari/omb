@@ -129,6 +129,7 @@ The three files add:
 | [config/example-routes.yml](../config/example-routes.yml) | four example routes between IBM MQ, RabbitMQ and the SMB share |
 | [config/dev-local.yml](../config/dev-local.yml) | the local web UI users |
 | [config/dev-oidc.yml](../config/dev-oidc.yml) | login with the Keycloak of the profile `keycloak` |
+| [config/example-smb-only.yml](../config/example-smb-only.yml) | a bridge with only the SMB share: RabbitMQ and IBM MQ switched off, so `docker compose up -d --wait postgres samba` is enough |
 
 The bridge is up when `curl http://localhost:8081/actuator/health` reports `"status":"UP"`.
 
@@ -158,6 +159,8 @@ Open http://localhost:8080. Every password is `<name>-pass`.
 | `kate` | "Log in with Keycloak" | operator | as `otto` |
 | `vic` | "Log in with Keycloak" | viewer | as `vera` |
 | `nora` | "Log in with Keycloak" | none | Keycloak accepts her, the bridge refuses her with 403 |
+| `gus` | "Log in with Keycloak" | operator | as `otto`, through the Keycloak group `/IT/omb-operators` instead of a role |
+| `pat` | "Log in with Keycloak" | none | only in `/Partners/omb-operators`, which is not the configured group: refused with 403 |
 
 Logging out of the bridge does not end the Keycloak session, so the next "Log in with Keycloak"
 logs in the same user again. To switch Keycloak users, use a private browser window or sign out at

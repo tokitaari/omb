@@ -87,6 +87,32 @@ public class ConfigRules {
         }
         // Routes edited at runtime may only use message data in expressions; no escape hatch here.
         errors.addAll(ExpressionPolicy.check(config));
+        errors.addAll(checkDefaultConnections(config));
+        return errors;
+    }
+
+    /**
+     * Endpoints must not use a default RabbitMQ or IBM MQ connection that is switched off
+     * ({@code omb.rabbitmq.enabled}, {@code omb.ibmmq.enabled}). Also checked for configuration files.
+     */
+    public List<String> checkDefaultConnections(OmbProperties config) {
+        DefaultConnections defaults = DefaultConnections.of(environment);
+        List<String> errors = new ArrayList<>();
+        for (int i = 0; i < config.routes().size(); i++) {
+            BridgeRouteDefinition route = config.routes().get(i);
+            String path = "omb.routes[" + i + "].";
+            for (var role : new String[] {"source", "target", "dead-letter"}) {
+                EndpointDefinition endpoint = switch (role) {
+                    case "source" -> route.source();
+                    case "target" -> route.target();
+                    default -> route.deadLetter();
+                };
+                String problem = defaults.problem(endpoint);
+                if (problem != null) {
+                    errors.add(path + role + ": " + problem);
+                }
+            }
+        }
         return errors;
     }
 

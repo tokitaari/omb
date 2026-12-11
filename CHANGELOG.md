@@ -31,10 +31,27 @@ made the change.
   verification, and building such a connection logs a warning (#32).
 - The session timeout of the web UI can be set with `OMB_SESSION_TIMEOUT` (Helm value
   `ui.sessionTimeout`, default 30 minutes) (#32).
+- The default RabbitMQ and IBM MQ connections can be switched off (#28) with
+  `omb.rabbitmq.enabled: false` and `omb.ibmmq.enabled: false` (Helm values `rabbitmq.enabled`
+  and `ibmmq.enabled`, both `true` by default), so a bridge with only SMB shares, Service Bus or
+  named connections needs no such broker and becomes ready without one. A switched-off default
+  connection is never opened and not checked by readiness, the editor lists it as switched off,
+  and routes that would use it are refused at start-up, on validation and in the connection test.
+- Web UI roles can come from several claims and several identity-provider roles or groups each
+  (#30): `omb.ui.oidc.roles-claims` (for example `[roles, groups]`) and
+  `viewer-roles`, `operator-roles` and `admin-roles` (Helm values `ui.oidc.rolesClaims`,
+  `viewerRoles`, `operatorRoles`, `adminRoles`), so a customer's existing directory groups, such as
+  Entra ID group object ids, LDAP distinguished names or Keycloak group paths, can be used without
+  new roles or attributes. A configured name without a slash also matches a Keycloak top-level group
+  path, never a group of that name elsewhere in the tree. When Entra ID leaves out the groups of a
+  user in too many groups, the bridge logs a warning.
 - The web UI can show its own logos in dark mode (#27): `omb.branding.logo-dark` and
   `omb.branding.footer.logo-dark` (Helm values `logoDark` and `footer.logoDark`) are optional and
   work like `colors-dark`, so without them the light logos are shown in dark mode too. In mode
   `auto` the browser picks the logo that matches the system setting.
+- The environment badge can have its own color in dark mode (#29):
+  `omb.branding.environment.color-dark` (Helm value `environment.colorDark`) is optional, and
+  without it the badge keeps `environment.color`.
 - The web UI can carry a customer's branding (#26), configured under `omb.branding` (Helm value
   `branding.settings`): the product name in the navigation bar, tab titles and login page, a logo and
   favicon, the primary, navigation and background colors, a font with its own WOFF2 files, a footer
@@ -244,14 +261,17 @@ made the change.
   admins.
 - **Breaking:** local users need a bcrypt, argon2, pbkdf2 or scrypt password hash (#32); `{noop}`
   and fast hashes such as `{sha256}` stop the start.
-- **Breaking:** the built-in configuration has no fallback passwords any more (#32): the database,
-  RabbitMQ and IBM MQ passwords must be set, and `config/dev-local.yml` holds the ones of the local
-  compose stack.
+- **Breaking:** the built-in configuration has no fallback passwords any more (#32): the database
+  password must be set, unset RabbitMQ and IBM MQ passwords stay empty instead of `omb-secret`, and
+  `config/dev-local.yml` holds the ones of the local compose stack.
 - Behind an ingress the bridge trusts `X-Forwarded-*` headers from private addresses (#32), so the
   session cookie is `Secure` behind TLS, the OIDC redirect URI uses `https` and login locks see the
   real client address. The session cookie is `SameSite=Lax`.
 - Unexpected errors of the configuration API answer with a reference to the log line instead of the
   exception text (#32).
+- The Helm values `ui.oidc.viewerRole`, `operatorRole` and `adminRole` are empty by default
+  (#30); the bridge still uses `omb-viewer`, `omb-operator` and `omb-admin` unless a role is
+  configured, so existing installations behave as before.
 - The web UI has a footer with the bridge version and a default favicon, and destructive buttons
   such as *Stop*, *Delete* and *Remove* are outlined in red, so they stay distinct from primary
   buttons also with a red brand color (#26).

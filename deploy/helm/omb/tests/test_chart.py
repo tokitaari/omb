@@ -126,6 +126,28 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("realm_access.roles", env["OMB_UI_OIDC_ROLES_CLAIM"]["value"])
         self.assertEqual("openid,profile", env["SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_SCOPE"]["value"])
 
+    def test_web_ui_oidc_reads_several_claims_and_groups_per_role(self):
+        """T-127"""
+        base = ["ui.oidc.enabled=true", "ui.oidc.issuerUri=https://idp.example/realms/x", "ui.oidc.clientId=omb"]
+        env = {e["name"]: e.get("value") for e in container(render(*base))["env"]}
+        # Without settings the bridge's defaults apply (roles claim, omb-viewer/-operator/-admin).
+        self.assertEqual("roles", env["OMB_UI_OIDC_ROLES_CLAIM"])
+        self.assertEqual("", env["OMB_UI_OIDC_ADMIN_ROLE"])
+        self.assertFalse([n for n in env if n.startswith("OMB_UI_OIDC_") and n.endswith("_0_")])
+
+        docs = render(*base, "ui.oidc.rolesClaims={roles,groups}",
+                      "ui.oidc.adminRoles[0]=CN=OMB-Admins\\,OU=Groups\\,DC=corp",
+                      "ui.oidc.adminRoles[1]=4f2a-admins", "ui.oidc.operatorRoles={/IT/omb-operators}",
+                      "ui.oidc.viewerRoles={omb-viewers}")
+        env = {e["name"]: e.get("value") for e in container(docs)["env"]}
+        # Indexed variables, so a value with commas (a distinguished name) stays one value.
+        self.assertEqual("roles", env["OMB_UI_OIDC_ROLESCLAIMS_0_"])
+        self.assertEqual("groups", env["OMB_UI_OIDC_ROLESCLAIMS_1_"])
+        self.assertEqual("CN=OMB-Admins,OU=Groups,DC=corp", env["OMB_UI_OIDC_ADMINROLES_0_"])
+        self.assertEqual("4f2a-admins", env["OMB_UI_OIDC_ADMINROLES_1_"])
+        self.assertEqual("/IT/omb-operators", env["OMB_UI_OIDC_OPERATORROLES_0_"])
+        self.assertEqual("omb-viewers", env["OMB_UI_OIDC_VIEWERROLES_0_"])
+
     def test_web_ui_oidc_requires_issuer_and_client(self):
         result = render("ui.oidc.enabled=true", expect_failure=True)
         self.assertNotEqual(0, result.returncode)
@@ -203,6 +225,26 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("TLS_AES_256_GCM_SHA384", env["OMB_IBMMQ_TLS_CIPHERSUITE"])
         self.assertEqual("CN=qm1", env["OMB_IBMMQ_TLS_PEERNAME"])
 
+    def test_default_rabbitmq_and_ibmmq_connections_can_be_switched_off(self):
+        """T-138"""
+        env = {e["name"]: e for e in container(render())["env"]}
+        self.assertEqual("true", env["OMB_RABBITMQ_ENABLED"]["value"])
+        self.assertEqual("true", env["OMB_IBMMQ_ENABLED"]["value"])
+        self.assertIn("RABBITMQ_HOST", env)
+        self.assertIn("IBMMQ_QMGR", env)
+        self.assertIn("RABBITMQ_PASSWORD", env)
+
+        env = {e["name"]: e for e in container(render(
+            "rabbitmq.enabled=false", "ibmmq.enabled=false",
+            "rabbitmq.tls.ca=/etc/omb/tls/rabbitmq/ca.crt", "ibmmq.tls.ca=/etc/omb/tls/ibmmq/ca.crt"))["env"]}
+        self.assertEqual("false", env["OMB_RABBITMQ_ENABLED"]["value"])
+        self.assertEqual("false", env["OMB_IBMMQ_ENABLED"]["value"])
+        for name in ["RABBITMQ_HOST", "RABBITMQ_PORT", "RABBITMQ_USER", "RABBITMQ_PASSWORD", "OMB_RABBITMQ_TLS_CA",
+                     "IBMMQ_QMGR", "IBMMQ_CHANNEL", "IBMMQ_CONN_NAME", "IBMMQ_USER", "IBMMQ_PASSWORD",
+                     "OMB_IBMMQ_TLS_CA"]:
+            self.assertNotIn(name, env)
+        self.assertIn("OMB_DB_PASSWORD", env)
+
     def test_certificate_expiry_alert_fires_before_the_configured_days(self):
         rule_doc = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
         rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}
@@ -236,7 +278,7 @@ class ChartTest(unittest.TestCase):
         self.assertTrue(mounts["branding"]["readOnly"])
 
     def test_web_ui_and_management_use_separate_ports(self):
-        """T-143: the ingress gets port http only; probes and metrics stay on port management."""
+        """T-158: the ingress gets port http only; probes and metrics stay on port management."""
         docs = render()
         c = container(docs)
         ports = {p["name"]: p["containerPort"] for p in c["ports"]}
@@ -250,7 +292,7 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("management", monitor["spec"]["endpoints"][0]["port"])
 
     def test_login_and_session_settings(self):
-        """T-143: session timeout, login throttling and hidden dead-letter content are chart values."""
+        """T-158: session timeout, login throttling and hidden dead-letter content are chart values."""
         env = {e["name"]: e.get("value") for e in container(render())["env"]}
         self.assertEqual("30m", env["OMB_SESSION_TIMEOUT"])
         self.assertEqual("false", env["OMB_UI_HIDEDEADLETTERCONTENT"])

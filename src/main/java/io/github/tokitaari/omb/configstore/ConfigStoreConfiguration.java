@@ -55,6 +55,7 @@ public class ConfigStoreConfiguration {
     ActiveConfiguration activeConfiguration(ConfigStoreProperties settings, OmbProperties fromFiles,
             ConfigStore store, ConfigCodec codec, ConfigRules rules, ResourceLoader resources) throws IOException {
         if (settings.source() == ConfigSource.FILE) {
+            check(rules.checkDefaultConnections(fromFiles), "the configuration files");
             List<String> expressions = ExpressionPolicy.check(fromFiles);
             if (settings.unrestrictedExpressions()) {
                 expressions.forEach(error -> LOG.warn("omb.config.unrestricted-expressions=true allows {}", error));

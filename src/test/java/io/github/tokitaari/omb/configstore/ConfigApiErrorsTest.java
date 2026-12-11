@@ -9,7 +9,7 @@ import org.springframework.http.ResponseEntity;
 
 /**
  * An unexpected error of the configuration API answers 500 with a reference to the log line, not
- * with the exception text. See docs/testing/test-catalog.md (T-142).
+ * with the exception text. See docs/testing/test-catalog.md (T-157).
  */
 class ConfigApiErrorsTest {
 

@@ -265,6 +265,19 @@ endpoints on the default connection are shown as before. Readiness checks the na
 that routes use (health components `rabbitConnections` and `ibmmqConnections`), so the pod is not
 ready while one of them is down.
 
+#### Without a default RabbitMQ or IBM MQ connection
+
+A bridge that only connects SMB shares or Service Bus, or only uses named connections, needs no
+default broker. Switch the default connections off with `omb.rabbitmq.enabled: false` and
+`omb.ibmmq.enabled: false` (environment variables `OMB_RABBITMQ_ENABLED`, `OMB_IBMMQ_ENABLED`;
+Helm values `rabbitmq.enabled`, `ibmmq.enabled`; all `true` by default). A switched-off default
+connection is never opened, readiness no longer checks it (health components `rabbit` and `jms`
+disappear), and the editor lists it as *switched off*. Endpoints that would use it are refused: at
+start-up for configuration files, and when validating or applying in the editor or the API, for
+example `omb.routes[1].source: uses the default RabbitMQ connection, which is switched off
+(omb.rabbitmq.enabled=false); name a connection under omb.rabbitmq.connections`. The connection
+test reports the same for such an endpoint.
+
 ### TLS for RabbitMQ and IBM MQ
 
 Every RabbitMQ and IBM MQ connection can use TLS: a named connection with a `tls` block, the
@@ -404,7 +417,7 @@ ids are stored in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`, created at start-u
 
 `omb.config.source` decides where the routes and the named connections (SMB, Service Bus, RabbitMQ,
 IBM MQ) come from; the default RabbitMQ and IBM MQ connections always come from the deployment
-settings:
+settings and can be switched off there (see *Without a default RabbitMQ or IBM MQ connection*):
 
 - `file` (default): from the configuration files as above, for example the Helm value `config`
   kept in Git. Changes are rolled out like any other configuration change; at runtime the
@@ -522,16 +535,47 @@ and keep local users for scripts and emergency access.
 **OIDC** (Keycloak, Microsoft Entra ID, ...) is switched on with the standard Spring Boot
 properties `spring.security.oauth2.client.registration.<id>.*` and
 `spring.security.oauth2.client.provider.<id>.issuer-uri`; the login page then offers
-"Log in with <client-name>". Roles come from a claim of the ID token or user info:
+"Log in with <client-name>". Roles come from one or more claims of the ID token or user info,
+which can hold roles or groups:
 
 | Setting | Default |
 |---|---|
 | `omb.ui.oidc.roles-claim` (dots descend, e.g. `realm_access.roles`) | `roles` |
+| `omb.ui.oidc.roles-claims`: further claims, e.g. `[roles, groups]` | none |
 | `omb.ui.oidc.viewer-role` / `operator-role` / `admin-role` | `omb-viewer` / `omb-operator` / `omb-admin` |
+| `omb.ui.oidc.viewer-roles` / `operator-roles` / `admin-roles`: further roles or groups | none |
 
-Users without one of these roles can log in at the provider but are refused by the bridge.
-Make sure the provider puts the roles into the ID token or the user info (Keycloak: a "User Realm
-Role" mapper with "Add to ID token").
+A role or group in any of the claims grants the bridge role. Each bridge role can name several
+roles or groups, so existing groups of a customer's directory can be used without new roles or
+attributes. The default names apply only while nothing is configured for a role. Values are
+compared exactly (also case); a name with commas, such as an LDAP distinguished name, stays one
+value in a YAML list (Helm: one list entry):
+
+```yaml
+omb:
+  ui:
+    oidc:
+      roles-claims: [roles, groups]
+      admin-roles: ["7f3c1e2a-...-group-object-id"]          # Entra ID: group object ids
+      operator-roles: ["/IT/omb-operators"]                  # Keycloak: group path
+      viewer-roles: ["CN=OMB-Viewers,OU=Groups,DC=corp,DC=example"]   # ADFS / LDAP DN
+```
+
+Users without one of these roles can log in at the provider but are refused by the bridge. The
+provider must put the roles or groups into the ID token or the user info:
+
+- **Keycloak**: realm roles with a "User Realm Role" mapper (claim `roles`, or
+  `realm_access.roles`), groups with a "Group Membership" mapper (claim `groups`). With "Full group
+  path" on, groups arrive as paths: write a sub-group as `/IT/omb-operators`; a top-level group may
+  be written without the slash (`omb-admins` matches `/omb-admins`). A group of the same name
+  elsewhere in the tree, such as `/Partners/omb-admins`, does not match.
+- **Microsoft Entra ID**: app roles arrive in `roles`; groups arrive in `groups` once the app
+  registration's token configuration adds the groups claim, as object ids (or as
+  `sAMAccountName` for groups synchronized from Active Directory). A user in more than 200 groups
+  gets no `groups` claim but a reference to Microsoft Graph ("groups overage"); the bridge does not
+  follow it and logs a warning. Let the app registration emit only "Groups assigned to the
+  application", or use app roles.
+- **ADFS and other providers**: a claim rule that sends the group names, for example as `groups`.
 
 ### Branding the web UI
 
@@ -578,6 +622,7 @@ omb:
     environment:
       label: PROD                    # badge in the navigation bar, login page and tab titles
       color: "#b3261e"               # default gray
+      color-dark: "#ffd166"          # optional badge color in dark mode, default: color
 ```
 
 - Files are served by the bridge under `/branding/assets/...`, open without login because the
@@ -591,6 +636,8 @@ omb:
   the browser picks the logo that matches the system setting; with `mode: dark` the dark logos are
   always shown and with `mode: light` never. A dark navigation logo is useful when
   `colors-dark.nav-background` gives the navigation bar a different color in dark mode.
+- The same goes for `environment.color-dark`: the badge keeps `environment.color` in dark mode
+  unless it is set. Its text is black or white, whichever reads better.
 - SVG files are served with a Content-Security-Policy that keeps scripts in them from running.
 - The bridge does not start when a color, text, link or file is invalid; the message names the
   setting. Colors with too little contrast for text (below WCAG AA, 4.5:1) start but are logged as
@@ -623,9 +670,10 @@ omb:
   the exception text.
 - **TLS** without host name verification (`verify-hostname: false`) logs a warning and is named on
   the overview. Only TLS 1.2 and 1.3 are offered.
-- **Passwords**: there are no built-in fallback passwords; the database, RabbitMQ and IBM MQ
-  passwords must come from the environment (Kubernetes Secret). `config/dev-local.yml` holds the
-  passwords of the local compose stack.
+- **Passwords**: there are no built-in fallback passwords. The database password must come from the
+  environment (Kubernetes Secret), or the bridge does not start; an unset RabbitMQ or IBM MQ password
+  stays empty, so a bridge whose default connections are switched off needs none.
+  `config/dev-local.yml` holds the passwords of the local compose stack.
 
 ## Kubernetes
 
@@ -659,7 +707,9 @@ helm install omb deploy/helm/omb \
   `management` (8081, probes and metrics; keep it inside the cluster).
 - Probes on port `management`: liveness `/actuator/health/liveness` (does not depend on brokers), readiness
   `/actuator/health/readiness` (RabbitMQ, IBM MQ, the named connections that routes use and the
-  database must be reachable).
+  database must be reachable). With `rabbitmq.enabled: false` or `ibmmq.enabled: false` the chart
+  sets no connection settings or password for that default connection and readiness does not check
+  it, e.g. for a bridge with only SMB shares.
 - Metrics: `/actuator/prometheus` on port `management` (per-route counters such as `camel_exchanges_succeeded_total`);
   the Service has Prometheus scrape annotations, `metrics.serviceMonitor.enabled=true` adds a ServiceMonitor.
 - Web UI security: `ui.sessionTimeout` (default `30m`), `ui.hideDeadLetterContent` (default

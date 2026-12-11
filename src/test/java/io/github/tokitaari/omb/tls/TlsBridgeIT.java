@@ -39,7 +39,7 @@ import org.springframework.web.client.RestClient;
  * the certificate expiry metric lists every TLS connection. See docs/testing/test-catalog.md (T-91).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
-        // This test reads the health components; by default only admins see them (T-129).
+        // This test reads the health components; by default only admins see them (T-144).
         "management.endpoint.health.show-details=always",
         // Default IBM MQ (QM3, TLS) -> named RabbitMQ broker 'partner' (mutual TLS).
         "omb.routes[0].id=qm3-to-partner",

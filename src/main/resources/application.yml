@@ -14,7 +14,7 @@ spring:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:omb}
-    password: ${RABBITMQ_PASSWORD}
+    password: ${RABBITMQ_PASSWORD:}
     # Required for guaranteed delivery to RabbitMQ (see ReliableRabbitSender).
     publisher-confirm-type: correlated
     publisher-returns: true
@@ -36,7 +36,7 @@ omb:
     channel: ${IBMMQ_CHANNEL:DEV.APP.SVRCONN}
     conn-name: ${IBMMQ_CONN_NAME:localhost(1414)}
     user: ${IBMMQ_USER:app}
-    password: ${IBMMQ_PASSWORD}
+    password: ${IBMMQ_PASSWORD:}
 
 camel:
   main:
@@ -46,8 +46,16 @@ management:
   server:
     # Probes and metrics on their own port: expose only the web port (8080) through the ingress.
     port: ${OMB_MANAGEMENT_PORT:8081}
+  health:
+    # A switched-off default connection (omb.rabbitmq.enabled, omb.ibmmq.enabled) is not checked.
+    rabbit:
+      enabled: ${omb.rabbitmq.enabled:true}
+    jms:
+      enabled: ${omb.ibmmq.enabled:true}
   endpoint:
     health:
+      # The readiness group below names rabbit and jms, which do not exist while switched off.
+      validate-group-membership: false
       # Broker hosts, queue managers and errors only for admins (HTTP Basic with a local admin user).
       show-details: when-authorized
       roles: ADMIN

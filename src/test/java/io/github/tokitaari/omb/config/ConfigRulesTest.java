@@ -95,4 +95,48 @@ class ConfigRulesTest {
                 "omb.smb.nas.host: placeholders such as ${...} are only resolved in password and connection-string",
                 "omb.routes[0].source.queue: placeholders such as ${...} are only resolved in password and connection-string");
     }
+
+    private static final String BROKER_ROUTES = """
+            omb:
+              rabbitmq:
+                connections:
+                  partner: {host: rmq.partner, username: omb}
+              smb:
+                nas: {host: nas, share: s, username: u}
+              routes:
+                - id: smb-only
+                  source: {type: smb, connection: nas, directory: in}
+                  target: {type: smb, connection: nas, directory: out}
+                - id: rabbit-default
+                  source: {type: rabbitmq, queue: in}
+                  target: {type: smb, connection: nas, directory: out2}
+                - id: rabbit-named
+                  source: {type: rabbitmq, connection: partner, queue: in}
+                  target: {type: ibmmq, connection: default, queue: OUT}
+                  redelivery: {max-redeliveries: 1}
+                  dead-letter: {type: smb, connection: nas, directory: dlq}
+            """;
+
+    /** T-135: endpoints on a switched-off default RabbitMQ or IBM MQ connection are refused. */
+    @Test
+    void endpointsOnASwitchedOffDefaultConnectionAreRefused() {
+        OmbProperties config = new ConfigCodec().read(BROKER_ROUTES, ConfigFormat.YAML).config();
+        assertThat(rules.check(config)).isEmpty();
+        assertThat(rules.checkDefaultConnections(config)).isEmpty();
+
+        environment.setProperty("omb.rabbitmq.enabled", "false");
+        environment.setProperty("omb.ibmmq.enabled", "false");
+        List<String> expected = List.of(
+                "omb.routes[1].source: uses the default RabbitMQ connection, which is switched off"
+                        + " (omb.rabbitmq.enabled=false); name a connection under omb.rabbitmq.connections",
+                "omb.routes[2].target: uses the default IBM MQ connection, which is switched off"
+                        + " (omb.ibmmq.enabled=false); name a connection under omb.ibmmq.connections");
+        assertThat(rules.check(config)).containsExactlyElementsOf(expected);
+        assertThat(rules.checkDefaultConnections(config)).containsExactlyElementsOf(expected);
+
+        environment.setProperty("omb.ibmmq.enabled", "true");
+        assertThat(rules.check(config)).containsExactly(expected.get(0));
+        assertThat(DefaultConnections.of(environment)).isEqualTo(new DefaultConnections(false, true));
+        assertThat(DefaultConnections.of(new MockEnvironment())).isEqualTo(new DefaultConnections(true, true));
+    }
 }

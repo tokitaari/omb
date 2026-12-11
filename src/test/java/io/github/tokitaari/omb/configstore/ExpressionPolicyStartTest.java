@@ -14,7 +14,7 @@ import org.springframework.mock.env.MockEnvironment;
 
 /**
  * Route expressions from configuration files are checked at start; only file mode may switch the
- * check off. See docs/testing/test-catalog.md (T-128).
+ * check off. See docs/testing/test-catalog.md (T-143).
  */
 class ExpressionPolicyStartTest {
 

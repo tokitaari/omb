@@ -21,7 +21,7 @@ import org.springframework.test.context.DynamicPropertySource;
  * that SMB cannot store as a plain file (here a colon, which SMB treats as an alternate data
  * stream) is rejected instead of being written where nobody finds it. A name taken from message
  * data that would leave the target directory is parked too, and nothing is written outside.
- * See docs/testing/test-catalog.md (T-20, T-21, T-125).
+ * See docs/testing/test-catalog.md (T-20, T-21, T-140).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=dated-files",
