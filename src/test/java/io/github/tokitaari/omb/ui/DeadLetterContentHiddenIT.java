@@ -38,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
         "omb.routes[0].dead-letter.queue=omb.hc.dlq"
 })
 @AutoConfigureMockMvc
+@org.springframework.test.annotation.DirtiesContext
 class DeadLetterContentHiddenIT {
 
     private static BrokerClient brokers;
