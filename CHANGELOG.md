@@ -12,7 +12,7 @@ made the change.
 ## [Unreleased]
 
 ### Added
-- The Helm chart can run its own PostgreSQL database (#PR1) with `postgresql.enabled: true`, managed by
+- The Helm chart can run its own PostgreSQL database (#35) with `postgresql.enabled: true`, managed by
   the CloudNativePG operator: one instance or a primary with standbys, synchronous replication and
   automatic failover, TLS with a verified server certificate and a generated password. Continuous
   backups to S3, Azure Blob Storage or Google Cloud Storage and restore from a backup work with the
