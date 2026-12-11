@@ -12,7 +12,7 @@ made the change.
 ## [Unreleased]
 
 ### Added
-- The default RabbitMQ and IBM MQ connections can be switched off (#PRNUM) with
+- The default RabbitMQ and IBM MQ connections can be switched off (#28) with
   `omb.rabbitmq.enabled: false` and `omb.ibmmq.enabled: false` (Helm values `rabbitmq.enabled`
   and `ibmmq.enabled`, both `true` by default), so a bridge with only SMB shares, Service Bus or
   named connections needs no such broker and becomes ready without one. A switched-off default
