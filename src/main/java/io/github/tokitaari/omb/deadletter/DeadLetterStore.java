@@ -14,6 +14,12 @@ interface DeadLetterStore {
     /** Up to {@code limit} of the route's messages, oldest first, without removing them. */
     List<DeadLetter> list(int limit);
 
+    /** The route's message with this id, without removing it; looks at most at {@link #MAX_SCAN} messages. */
+    default java.util.Optional<DeadLetter> find(String id) {
+        checkId(id);
+        return list(MAX_SCAN).stream().filter(deadLetter -> deadLetter.id().equals(id)).findFirst();
+    }
+
     /**
      * Messages in a shared endpoint that belong to none of the sharing routes; 0 for an endpoint
      * of the route's own. Counts at most {@link #MAX_SCAN} messages.

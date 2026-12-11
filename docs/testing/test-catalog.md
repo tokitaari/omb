@@ -563,6 +563,14 @@ No mocks are used: every test talks to a real broker or share.
 ### T-128 Login through a Keycloak group
 - Class: `ui.OidcLoginIT#userInAConfiguredGroupCanOperate` and `#userInAGroupOfTheSameNameElsewhereIsRefused`; test realm with a "Group Membership" mapper (claim `groups`, full path), bridge with `roles-claims: [roles, groups]` and `operator-roles: [omb-operator, /IT/omb-operators]`.
 - Expected: `gus`, who has no realm role but is in `/IT/omb-operators`, sees the overview as operator with *Stop*; `pat`, only in `/Partners/omb-operators`, gets 403. `kate` (realm role) still logs in as operator.
+### T-133 Dead-letter content is shown as text or hex
+- Class: `deadletter.DeadLetterContentTest` (2 tests).
+- Expected: UTF-8 text with umlauts, tabs and line breaks and an empty body are printable; a PDF (marked as text by the SMB store), a NUL byte, invalid UTF-8 and an escape character are not. The hex dump has offset, 16 bytes in two groups of 8 and the ASCII column, and the last line is padded. Pages show at most 64 KB of text (never half a multi-byte character) and 4 KB as hex and say so. Download names: the original SMB file name with unsafe characters and leading dots replaced (`..\x"y.pdf` becomes `___x_y.pdf`), an id with an extension as it is, otherwise the id with `.txt` or `.bin`.
+- Did not compile before the implementation.
+
+### T-134 Hex view and download on the dead-letter page
+- Class: `deadletter.DeadLetterContentIT` (2 tests); route with an SMB dead-letter directory holding a 14-byte PDF and a JSON file.
+- Expected: the page shows "Binary content (14 bytes), shown as hex" with the hex line and `|%PDF-1.7......|`, the JSON as escaped text, and a download link for each. An operator's download returns exactly the PDF bytes as `application/octet-stream`, `attachment; filename="invoice-7.pdf"`, `nosniff` and `no-store`, and is audited as `dead-letter.download` with user, route and id; a viewer gets 403, an unknown id 404, an encoded `../` id 4xx.
 
 ### T-135 Endpoints on a switched-off default connection are refused
 - Class: `config.ConfigRulesTest#endpointsOnASwitchedOffDefaultConnectionAreRefused`.
@@ -684,6 +692,11 @@ No mocks are used: every test talks to a real broker or share.
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_web_ui_and_management_use_separate_ports`, `test_login_and_session_settings`, `test_metrics_are_scrapeable` (extended).
 - Expected: container ports `http` 8080 and `management` 8081; Service ports `http` 8080 and `management` 8081; all probes and the ServiceMonitor use `management`; scrape annotation port `8081`; env `OMB_SESSION_TIMEOUT` (`30m`), `OMB_UI_HIDEDEADLETTERCONTENT` (`false`), `OMB_UI_LOGIN_MAXFAILURES` (`5`), `OMB_UI_LOGIN_MAXADDRESSFAILURES` (`20`), `OMB_UI_LOGIN_LOCKDURATION` (`15m`), each settable.
 - Failed before the chart change.
+
+### T-159 Hidden dead-letter content cannot be downloaded
+- Class: `ui.DeadLetterContentHiddenIT#theContentIsNotShown` (extended).
+- Expected: with `omb.ui.hide-dead-letter-content=true` the page has no *Download* link, `GET /routes/hidden-content/dead-letters/<id>/content` answers 403 without the content, and the audit log has `dead-letter.download` `failed` with detail `content hidden (omb.ui.hide-dead-letter-content)`.
+- Failed before the fix (the page offered *Download*, from PR 34).
 
 ## Manual live checks (step 1)
 
@@ -965,6 +978,10 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | api-tokens branch after merging main (PR 27, 29) | `mvn verify -Dit.test=ApiTokenIT,BrandingIT` and the chart tests | 189 unit + 7 integration run, 0 failures; chart: 23 run, 0 failures |
 | 2026-12-11 | api-tokens branch after merging main (PR 30) | `mvn verify -Dit.test=ApiTokenIT,OidcLoginIT` and the chart tests | 192 unit + 10 integration run, 0 failures; chart passed |
 | 2026-12-11 | api-tokens branch after merging main (PR 28) | `mvn verify -Dit.test=ApiTokenIT,SmbOnlyIT` and the chart tests | 193 unit + 7 integration run, 0 failures; chart: 25 run, 0 failures |
+| 2026-12-11 | dead-letter-content branch (with main up to PR 29) | `mvn verify` | 317 run (189 unit + 128 integration), 0 failures, 0 errors, 0 skipped. T-133 did not compile before the implementation |
+| 2026-12-11 | dead-letter-content branch after merging main (PR 30) | `mvn verify -Dit.test=DeadLetterContentIT` and the chart tests | 192 unit + 2 integration run, 0 failures; chart passed |
+| 2026-12-11 | dead-letter-content branch after merging main (PR 28) | `mvn verify -Dit.test=DeadLetterContentIT,SmbOnlyIT` and the chart tests | 193 unit + 4 integration run, 0 failures; chart: 24 run, 0 failures |
+| 2026-12-11 | dead-letter-content branch after merging main (PR 33) | `mvn verify -Dit.test=DeadLetterContentIT,ApiTokenIT` and the chart tests | 195 unit + 7 integration run, 0 failures; chart: 25 run, 0 failures |
 | 2026-12-11 | security hardening branch (before merging PR 28 and 30; its tests were T-124 to T-143 then) | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 428 run (294 unit + 134 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. T-139 to T-141, T-158 and the warning case of T-154 failed or did not compile before their implementation; T-147 to T-149 were written together with it |
 | 2026-12-11 | security hardening branch after merging main (PR 28, 30); its tests renumbered T-139 to T-158 | `mvn verify` and the chart tests | 439 run (299 unit + 140 integration), 0 failures, 0 errors, 0 skipped; chart: 26 run, 0 failures. T-153 failed before broker passwords got an empty default |
 
@@ -1123,3 +1140,16 @@ Run with `docker compose up -d --wait postgres rabbitmq samba`, a Keycloak 26.4 
 | `other-app` token (admin role, audience `other-api`) | 401; one audit entry `bearer token`, "The aud claim is not valid", no token text | Passed (01) |
 | `curl -u ada:ada-pass` with Basic switched off | 401 | Passed |
 | Found during the check | A refused token also wrote a second entry "No AuthenticationProvider found for BearerTokenAuthenticationToken" from the login form's provider manager | Fixed (T-130 extended: such entries are skipped) |
+## Manual live checks (dead-letter content)
+
+Run with `docker compose up -d --wait postgres rabbitmq samba` and the bridge with `config/dev-local.yml` and a
+route whose dead-letter endpoint is the SMB directory `dlq-live`, holding a 131-byte PDF and a JSON file with
+umlauts (uploaded with `smbclient`). Chromium (Playwright), signed in as `otto` (operator), then `ada`.
+Screenshots in the project files under `omb/dead-letter-content/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| Dead-letter page | The PDF shows "Binary content, 131 bytes", the JSON its text; each has *Resend*, *Download*, *Delete* | Passed (01) |
+| Content opened | PDF as hex dump with ASCII column (`%PDF-1.4`), JSON as readable text with `Müller GmbH` | Passed (02) |
+| *Download* of the PDF | File `invoice-2026-0815.pdf`, byte-for-byte equal to the uploaded file; no console errors | Passed |
+| Audit log as `ada` | `otto`, `dead-letter.download`, route and file name, "131 bytes" | Passed (03) |

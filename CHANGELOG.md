@@ -21,7 +21,7 @@ made the change.
   moved from inline code into `/js/omb.js`.
 - Opening a dead-letter page is audited as `dead-letter.view` (#32), and
   `omb.ui.hide-dead-letter-content` (Helm value `ui.hideDeadLetterContent`) hides message content
-  while keeping failure details and headers.
+  and refuses downloads while keeping failure details and headers.
 - Every audit entry is also written as a log line of logger `omb.audit` with key-value fields
   (#32), so a log collector can forward the audit trail to a SIEM, also as JSON with Spring Boot
   structured logging.
@@ -31,6 +31,9 @@ made the change.
   verification, and building such a connection logs a warning (#32).
 - The session timeout of the web UI can be set with `OMB_SESSION_TIMEOUT` (Helm value
   `ui.sessionTimeout`, default 30 minutes) (#32).
+- Dead letters can be downloaded from the web UI (#34) as the original bytes, under the
+  original SMB file name where known; every download is written to the audit log
+  (`dead-letter.download`).
 - Scripts can call the API with bearer tokens from the identity provider (#33), for example
   from the client credentials flow of a Keycloak service account or an Entra ID app registration:
   `spring.security.oauth2.resourceserver.jwt.issuer-uri` with the required `audiences` (Helm values
@@ -276,6 +279,9 @@ made the change.
   real client address. The session cookie is `SameSite=Lax`.
 - Unexpected errors of the configuration API answer with a reference to the log line instead of the
   exception text (#32).
+- The dead-letter page shows binary content, such as a PDF from an SMB share, as a hex dump of the
+  first 4 KB instead of unreadable text (#34), and text only up to 64 KB, so very large messages
+  no longer slow the page down.
 - The Helm values `ui.oidc.viewerRole`, `operatorRole` and `adminRole` are empty by default
   (#30); the bridge still uses `omb-viewer`, `omb-operator` and `omb-admin` unless a role is
   configured, so existing installations behave as before.
