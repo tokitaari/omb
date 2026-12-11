@@ -15,7 +15,10 @@ import io.github.tokitaari.omb.config.IbmMqConnection;
 import io.github.tokitaari.omb.config.NamedConnections;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.config.RabbitMqConnection;
+import io.github.tokitaari.omb.config.TlsSettings;
 import io.github.tokitaari.omb.ibmmq.IbmMqConfiguration;
+import io.github.tokitaari.omb.tls.TlsCertificateMetrics;
+import io.github.tokitaari.omb.tls.TlsContexts;
 import jakarta.jms.JMSException;
 import org.apache.camel.CamelContext;
 import org.apache.camel.component.springrabbit.SpringRabbitMQComponent;
@@ -62,6 +65,7 @@ public class MessagingConnections implements AutoCloseable {
     private final ReliableRabbitSender defaultRabbitSender;
     private final jakarta.jms.ConnectionFactory defaultIbmMqFactory;
     private final Duration confirmTimeout;
+    private final TlsCertificateMetrics tlsMetrics;
     private final Map<Key, Rabbit> rabbit = new LinkedHashMap<>();
     private final Map<Key, IbmMq> ibmMq = new LinkedHashMap<>();
     private int sequence;
@@ -69,11 +73,19 @@ public class MessagingConnections implements AutoCloseable {
     public MessagingConnections(CamelContext camel, ConnectionFactory defaultRabbitFactory,
             ReliableRabbitSender defaultRabbitSender, jakarta.jms.ConnectionFactory defaultIbmMqFactory,
             Duration confirmTimeout) {
+        this(camel, defaultRabbitFactory, defaultRabbitSender, defaultIbmMqFactory, confirmTimeout, null);
+    }
+
+    /** With {@code tlsMetrics}, the certificates of named TLS connections are shown while they are open. */
+    public MessagingConnections(CamelContext camel, ConnectionFactory defaultRabbitFactory,
+            ReliableRabbitSender defaultRabbitSender, jakarta.jms.ConnectionFactory defaultIbmMqFactory,
+            Duration confirmTimeout, TlsCertificateMetrics tlsMetrics) {
         this.camel = camel;
         this.defaultRabbitFactory = defaultRabbitFactory;
         this.defaultRabbitSender = defaultRabbitSender;
         this.defaultIbmMqFactory = defaultIbmMqFactory;
         this.confirmTimeout = confirmTimeout;
+        this.tlsMetrics = tlsMetrics;
     }
 
     /** The RabbitMQ connection of a RabbitMQ endpoint of the configuration. */
@@ -94,6 +106,9 @@ public class MessagingConnections implements AutoCloseable {
             SpringRabbitMQComponent camelComponent = new SpringRabbitMQComponent();
             camelComponent.setConnectionFactory(factory);
             camel.addComponent(component, camelComponent);
+            if (tlsMetrics != null) {
+                tlsMetrics.register("rabbitmq", name, settings.tls());
+            }
             LOG.info("Opened RabbitMQ connection '{}' ({}) as Camel component {}", name, settings, component);
             return new Rabbit(component, factory, sender(factory, confirmTimeout));
         });
@@ -116,6 +131,9 @@ public class MessagingConnections implements AutoCloseable {
                     IbmMqConfiguration.cachingConnectionFactory(newIbmMqFactory(settings));
             String component = componentName("ibmmq", name);
             camel.addComponent(component, IbmMqConfiguration.transactedComponent(factory));
+            if (tlsMetrics != null) {
+                tlsMetrics.register("ibmmq", name, settings.tls());
+            }
             LOG.info("Opened IBM MQ connection '{}' ({}) as Camel component {}", name, settings, component);
             return new IbmMq(component, factory);
         });
@@ -159,6 +177,7 @@ public class MessagingConnections implements AutoCloseable {
     private boolean closeRabbit(Key key, Rabbit connection) {
         stopComponent(connection.component());
         ((CachingConnectionFactory) connection.factory()).destroy();
+        removeMetrics("rabbitmq", key);
         LOG.info("Closed RabbitMQ connection '{}' ({})", key.name(), key.settings());
         return true;
     }
@@ -166,8 +185,21 @@ public class MessagingConnections implements AutoCloseable {
     private boolean closeIbmMq(Key key, IbmMq connection) {
         stopComponent(connection.component());
         ((org.springframework.jms.connection.CachingConnectionFactory) connection.factory()).destroy();
+        removeMetrics("ibmmq", key);
         LOG.info("Closed IBM MQ connection '{}' ({})", key.name(), key.settings());
         return true;
+    }
+
+    /** Removes the expiry metric unless another open connection (new settings, same name) has replaced it. */
+    private void removeMetrics(String system, Key closed) {
+        if (tlsMetrics == null) {
+            return;
+        }
+        Map<Key, ?> open = "rabbitmq".equals(system) ? rabbit : ibmMq;
+        boolean replaced = open.keySet().stream().anyMatch(k -> k.name().equals(closed.name()) && !k.equals(closed));
+        if (!replaced) {
+            tlsMetrics.remove(system, closed.name());
+        }
     }
 
     private void stopComponent(String component) {
@@ -197,14 +229,30 @@ public class MessagingConnections implements AutoCloseable {
         factory.setPublisherConfirmType(CachingConnectionFactory.ConfirmType.CORRELATED);
         factory.setPublisherReturns(true);
         factory.setConnectionNameStrategy(f -> "omb-" + name);
+        applyTls(factory.getRabbitConnectionFactory(), settings.tls());
         return factory;
+    }
+
+    /** Switches a RabbitMQ client factory to TLS (AMQPS), with host name verification unless switched off. */
+    public static void applyTls(com.rabbitmq.client.ConnectionFactory factory, TlsSettings tls) {
+        if (!TlsSettings.on(tls)) {
+            return;
+        }
+        javax.net.ssl.SSLContext context = TlsContexts.sslContext(tls);
+        if (tls.verifyHostname()) {
+            // Also switches on host name verification.
+            factory.useSslProtocol(context);
+        } else {
+            // Only the socket factory: useSslProtocol and setSslContextFactory would switch verification on.
+            factory.setSocketFactory(context.getSocketFactory());
+        }
     }
 
     /** An uncached JMS connection factory for a named queue manager. */
     public static jakarta.jms.ConnectionFactory newIbmMqFactory(IbmMqConnection settings) {
         try {
             return IbmMqConfiguration.mqConnectionFactory(settings.queueManager(), settings.channel(),
-                    settings.connName(), settings.user(), settings.password());
+                    settings.connName(), settings.user(), settings.password(), settings.tls());
         } catch (JMSException e) {
             throw new IllegalStateException("ibmmq connection settings " + settings + " are invalid: " + e.getMessage(), e);
         }

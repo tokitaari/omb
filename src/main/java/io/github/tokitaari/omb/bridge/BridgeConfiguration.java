@@ -7,6 +7,7 @@ import javax.sql.DataSource;
 
 import io.github.tokitaari.omb.config.ActiveConfiguration;
 import io.github.tokitaari.omb.config.OmbProperties;
+import io.github.tokitaari.omb.tls.TlsCertificateMetrics;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.apache.camel.CamelContext;
@@ -34,9 +35,10 @@ public class BridgeConfiguration {
     MessagingConnections messagingConnections(CamelContext camelContext, ConnectionFactory connectionFactory,
             ReliableRabbitSender reliableRabbitSender,
             @Qualifier("ibmMqConnectionFactory") ObjectProvider<jakarta.jms.ConnectionFactory> ibmMqConnectionFactory,
-            @Value("${omb.rabbitmq.confirm-timeout:10s}") Duration confirmTimeout) {
+            @Value("${omb.rabbitmq.confirm-timeout:10s}") Duration confirmTimeout,
+            ObjectProvider<TlsCertificateMetrics> tlsCertificateMetrics) {
         return new MessagingConnections(camelContext, connectionFactory, reliableRabbitSender,
-                ibmMqConnectionFactory.getIfAvailable(), confirmTimeout);
+                ibmMqConnectionFactory.getIfAvailable(), confirmTimeout, tlsCertificateMetrics.getIfAvailable());
     }
 
     @Bean(destroyMethod = "close")

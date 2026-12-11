@@ -161,6 +161,59 @@ class ChartTest(unittest.TestCase):
         # Selector labels stay unchanged, so existing Deployments can be upgraded.
         self.assertNotIn("azure.workload.identity/use", deployment(docs)["spec"]["selector"]["matchLabels"])
 
+    # ---- TLS (T-92) ----------------------------------------------------------------------
+
+    def test_tls_secrets_are_mounted_read_only_for_the_pod_group(self):
+        docs = render()
+        self.assertFalse([v for v in deployment(docs)["spec"]["template"]["spec"]["volumes"] if v["name"].startswith("tls-")])
+
+        docs = render("tls.secrets[0].secretName=partner-tls", "tls.secrets[0].mountPath=/etc/omb/tls/partner",
+                      "tls.secrets[1].secretName=central-tls", "tls.secrets[1].mountPath=/etc/omb/tls/central")
+        c = container(docs)
+        self.assertIn({"name": "tls-0", "mountPath": "/etc/omb/tls/partner", "readOnly": True}, c["volumeMounts"])
+        self.assertIn({"name": "tls-1", "mountPath": "/etc/omb/tls/central", "readOnly": True}, c["volumeMounts"])
+        volumes = {v["name"]: v for v in deployment(docs)["spec"]["template"]["spec"]["volumes"]}
+        self.assertEqual("partner-tls", volumes["tls-0"]["secret"]["secretName"])
+        self.assertEqual(0o440, volumes["tls-0"]["secret"]["defaultMode"])
+        self.assertEqual("central-tls", volumes["tls-1"]["secret"]["secretName"])
+
+    def test_tls_secret_entries_need_name_and_path(self):
+        result = render("tls.secrets[0].secretName=partner-tls", expect_failure=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("each entry of tls.secrets needs secretName and mountPath", result.stderr)
+
+    def test_tls_of_the_default_connections_becomes_spring_settings(self):
+        env = {e["name"]: e.get("value") for e in container(render())["env"]}
+        self.assertFalse([n for n in env if "_TLS_" in n])
+
+        docs = render("rabbitmq.port=5671", "rabbitmq.tls.ca=/etc/omb/tls/rabbitmq/ca.crt",
+                      "rabbitmq.tls.privateKey=/etc/omb/tls/rabbitmq/tls.key",
+                      "rabbitmq.tls.certificate=/etc/omb/tls/rabbitmq/tls.crt", "rabbitmq.tls.verifyHostname=false",
+                      "ibmmq.tls.ca=/etc/omb/tls/ibmmq/ca.crt", "ibmmq.tls.cipherSuite=TLS_AES_256_GCM_SHA384",
+                      "ibmmq.tls.peerName=CN=qm1")
+        env = {e["name"]: e.get("value") for e in container(docs)["env"]}
+        # Spring binds OMB_RABBITMQ_TLS_PRIVATEKEY to omb.rabbitmq.tls.private-key.
+        self.assertEqual("5671", env["RABBITMQ_PORT"])
+        self.assertEqual("/etc/omb/tls/rabbitmq/ca.crt", env["OMB_RABBITMQ_TLS_CA"])
+        self.assertEqual("/etc/omb/tls/rabbitmq/tls.key", env["OMB_RABBITMQ_TLS_PRIVATEKEY"])
+        self.assertEqual("/etc/omb/tls/rabbitmq/tls.crt", env["OMB_RABBITMQ_TLS_CERTIFICATE"])
+        self.assertEqual("false", env["OMB_RABBITMQ_TLS_VERIFYHOSTNAME"])
+        self.assertEqual("/etc/omb/tls/ibmmq/ca.crt", env["OMB_IBMMQ_TLS_CA"])
+        self.assertEqual("TLS_AES_256_GCM_SHA384", env["OMB_IBMMQ_TLS_CIPHERSUITE"])
+        self.assertEqual("CN=qm1", env["OMB_IBMMQ_TLS_PEERNAME"])
+
+    def test_certificate_expiry_alert_fires_before_the_configured_days(self):
+        rule_doc = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
+        rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}
+        alert = rules["OmbTlsCertificateExpiresSoon"]
+        self.assertIn("omb_tls_certificate_expiry_seconds", alert["expr"])
+        self.assertTrue(alert["expr"].endswith("< 1209600"), alert["expr"])
+        self.assertIn("{{ $labels.connection }}", alert["annotations"]["summary"])
+        rule_doc = render("metrics.prometheusRule.enabled=true",
+                          "metrics.prometheusRule.certificateExpiryDays=30")[("PrometheusRule", "omb")]
+        rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}
+        self.assertTrue(rules["OmbTlsCertificateExpiresSoon"]["expr"].endswith("< 2592000"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,6 +12,25 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- TLS for RabbitMQ and IBM MQ connections (#22): a named connection gets a `tls` block, the default
+  connections `omb.rabbitmq.tls` and `omb.ibmmq.tls` (Helm values `rabbitmq.tls` and `ibmmq.tls`).
+  The certificate authority to trust comes from a PEM file (`ca`) or a PKCS12 truststore; a client
+  certificate from PEM files (`certificate`, `private-key`, also encrypted keys) or a PKCS12
+  keystore switches on mutual TLS. Host names are verified unless `verify-hostname: false`; IBM MQ
+  connections set the `cipher-suite` of the channel (standard Java names) and can check the queue
+  manager's distinguished name with `peer-name`. Passwords of keys and stores are `${VAR}`
+  references to the Secret, and in database mode the files must exist. Connections without `tls`
+  stay unencrypted, so existing configurations work unchanged.
+- The gauge `omb_tls_certificate_expiry_seconds` (#22) shows for each TLS connection the seconds until
+  its earliest loaded CA or client certificate expires, and the chart's PrometheusRule has the
+  alert `OmbTlsCertificateExpiresSoon`, which fires `metrics.prometheusRule.certificateExpiryDays`
+  (default 14) days before.
+- The Helm value `tls.secrets` (#22) mounts Secrets with certificates (for example from cert-manager)
+  read-only into the pod.
+- A local TLS setup (#22): `dev/tls/generate-certs.sh` creates a test CA with server and client
+  certificates, the docker compose profile `tls` starts a RabbitMQ broker with mutual TLS (port
+  5671) and an IBM MQ queue manager `QM3` with a TLS channel (port 1415), and
+  `config/dev-tls.yml` has routes between them. The development guide describes it in section 9.
 - Several RabbitMQ brokers and IBM MQ queue managers (#20): further connections are defined under
   `omb.rabbitmq.connections.<name>` and `omb.ibmmq.connections.<name>` and referenced by source,
   target and dead-letter endpoints with `connection: <name>`. Endpoints without a connection keep

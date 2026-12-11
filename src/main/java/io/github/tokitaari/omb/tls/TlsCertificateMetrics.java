@@ -1,0 +1,80 @@
+package io.github.tokitaari.omb.tls;
+
+import java.security.cert.X509Certificate;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import io.github.tokitaari.omb.config.TlsSettings;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.Meter;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The gauge {@value #NAME} (Prometheus: {@code omb_tls_certificate_expiry_seconds}): seconds until
+ * the earliest certificate a connection has loaded expires, labelled with {@code system}
+ * ({@code rabbitmq}, {@code ibmmq}), {@code connection} and {@code certificate} ({@code ca} or
+ * {@code client}). Negative once expired. Renewed files take effect when the connection is opened
+ * again (after a restart or a changed configuration), so the gauge shows what is in use.
+ */
+public class TlsCertificateMetrics {
+
+    public static final String NAME = "omb.tls.certificate.expiry";
+
+    private static final Logger LOG = LoggerFactory.getLogger(TlsCertificateMetrics.class);
+
+    private final MeterRegistry registry;
+    private final Map<String, List<Meter.Id>> meters = new ConcurrentHashMap<>();
+
+    public TlsCertificateMetrics(MeterRegistry registry) {
+        this.registry = registry;
+    }
+
+    /** Shows the certificates of the connection; replaces earlier values of the same connection. */
+    public synchronized void register(String system, String connection, TlsSettings tls) {
+        remove(system, connection);
+        if (!TlsSettings.on(tls)) {
+            return;
+        }
+        TlsContexts.Certificates certificates;
+        try {
+            certificates = TlsContexts.certificates(tls);
+        } catch (TlsException e) {
+            LOG.warn("No TLS expiry metric for {} connection '{}': {}", system, connection, e.getMessage());
+            return;
+        }
+        List<Meter.Id> ids = new java.util.ArrayList<>();
+        gauge(system, connection, "ca", certificates.trusted(), ids);
+        gauge(system, connection, "client", certificates.client(), ids);
+        meters.put(key(system, connection), ids);
+    }
+
+    /** Removes the values of a closed connection. */
+    public synchronized void remove(String system, String connection) {
+        List<Meter.Id> ids = meters.remove(key(system, connection));
+        if (ids != null) {
+            ids.forEach(registry::remove);
+        }
+    }
+
+    private void gauge(String system, String connection, String kind, List<X509Certificate> certificates,
+            List<Meter.Id> ids) {
+        Instant earliest = certificates.stream().map(c -> c.getNotAfter().toInstant()).min(Instant::compareTo).orElse(null);
+        if (earliest == null) {
+            return;
+        }
+        Gauge gauge = Gauge.builder(NAME, () -> earliest.getEpochSecond() - Instant.now().getEpochSecond())
+                .description("Seconds until the earliest TLS certificate of the connection expires; negative once expired")
+                .baseUnit("seconds")
+                .tags("system", system, "connection", connection, "certificate", kind)
+                .register(registry);
+        ids.add(gauge.getId());
+    }
+
+    private static String key(String system, String connection) {
+        return system + ":" + connection;
+    }
+}

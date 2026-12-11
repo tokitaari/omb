@@ -10,7 +10,8 @@ import java.util.regex.Pattern;
 import org.springframework.core.env.Environment;
 
 /**
- * Rules for configuration edited at runtime. Passwords (SMB, RabbitMQ, IBM MQ) and Service Bus connection strings are never
+ * Rules for configuration edited at runtime. Passwords (SMB, RabbitMQ, IBM MQ, TLS stores and keys) and Service Bus
+ * connection strings are never
  * stored: the configuration holds a reference such as {@code ${OMB_SMB_NAS_PASSWORD}}, resolved from
  * the environment (the Kubernetes Secret) when the configuration is applied.
  */
@@ -61,6 +62,7 @@ public class ConfigRules {
             noPlaceholder(errors, path + ".host", c.host());
             noPlaceholder(errors, path + ".virtual-host", c.virtualHost());
             noPlaceholder(errors, path + ".username", c.username());
+            tls(errors, path + ".tls", "OMB_RABBITMQ_" + variablePart(name), c.tls());
         });
         config.ibmmq().connections().forEach((name, c) -> {
             String path = "omb.ibmmq.connections." + name;
@@ -69,6 +71,7 @@ public class ConfigRules {
             noPlaceholder(errors, path + ".channel", c.channel());
             noPlaceholder(errors, path + ".conn-name", c.connName());
             noPlaceholder(errors, path + ".user", c.user());
+            tls(errors, path + ".tls", "OMB_IBMMQ_" + variablePart(name), c.tls());
         });
         config.smb().forEach((name, c) -> {
             noPlaceholder(errors, "omb.smb." + name + ".host", c.host());
@@ -87,15 +90,48 @@ public class ConfigRules {
 
     /** A password must be empty or a reference to a variable that is set. */
     private void password(List<String> errors, String path, String example, String password) {
-        if (password.isEmpty()) {
+        secret(errors, path + ".password", example, password);
+    }
+
+    /** TLS files must be readable, their passwords references; ${...} is refused in all other TLS settings. */
+    private void tls(List<String> errors, String path, String variablePrefix, TlsSettings tls) {
+        if (tls == null) {
             return;
         }
-        Matcher reference = REFERENCE.matcher(password);
+        Map<String, String> files = new LinkedHashMap<>();
+        files.put("ca", tls.ca());
+        files.put("truststore", tls.truststore());
+        files.put("certificate", tls.certificate());
+        files.put("private-key", tls.privateKey());
+        files.put("keystore", tls.keystore());
+        files.forEach((key, file) -> {
+            if (file == null || file.isBlank()) {
+                return;
+            }
+            if (file.contains("${")) {
+                noPlaceholder(errors, path + "." + key, file);
+            } else if (tls.enabled() && !java.nio.file.Files.isReadable(java.nio.file.Path.of(file))) {
+                errors.add(path + "." + key + ": file " + file + " does not exist or is not readable");
+            }
+        });
+        secret(errors, path + ".truststore-password", variablePrefix + "_TRUSTSTORE_PASSWORD", tls.truststorePassword());
+        secret(errors, path + ".private-key-password", variablePrefix + "_PRIVATE_KEY_PASSWORD", tls.privateKeyPassword());
+        secret(errors, path + ".keystore-password", variablePrefix + "_KEYSTORE_PASSWORD", tls.keystorePassword());
+        noPlaceholder(errors, path + ".cipher-suite", tls.cipherSuite());
+        noPlaceholder(errors, path + ".peer-name", tls.peerName());
+    }
+
+    /** A secret setting must be empty or a reference to a variable that is set. */
+    private void secret(List<String> errors, String path, String example, String value) {
+        if (value.isEmpty()) {
+            return;
+        }
+        Matcher reference = REFERENCE.matcher(value);
         if (!reference.matches()) {
-            errors.add(path + ".password: write a reference such as ${" + example
+            errors.add(path + ": write a reference such as ${" + example
                     + "} and put the password into the Kubernetes Secret, not the password itself");
         } else if (!environment.containsProperty(reference.group(1))) {
-            errors.add(path + ".password: variable " + reference.group(1) + " is not set");
+            errors.add(path + ": variable " + reference.group(1) + " is not set");
         }
     }
 
@@ -132,11 +168,11 @@ public class ConfigRules {
         config.servicebus().forEach((name, c) -> servicebus.put(name, c.usesEntraId() ? c
                 : new ServiceBusConnection(environment.resolveRequiredPlaceholders(c.connectionString()), null)));
         Map<String, RabbitMqConnection> rabbitmq = new LinkedHashMap<>();
-        config.rabbitmq().connections().forEach((name, c) -> rabbitmq.put(name, new RabbitMqConnection(c.host(), c.port(),
-                c.virtualHost(), c.username(), environment.resolveRequiredPlaceholders(c.password()))));
+        config.rabbitmq().connections().forEach((name, c) -> rabbitmq.put(name,
+                c.withPasswords(environment::resolveRequiredPlaceholders)));
         Map<String, IbmMqConnection> ibmmq = new LinkedHashMap<>();
-        config.ibmmq().connections().forEach((name, c) -> ibmmq.put(name, new IbmMqConnection(c.queueManager(),
-                c.channel(), c.connName(), c.user(), environment.resolveRequiredPlaceholders(c.password()))));
+        config.ibmmq().connections().forEach((name, c) -> ibmmq.put(name,
+                c.withPasswords(environment::resolveRequiredPlaceholders)));
         return new OmbProperties(config.routes(), smb, servicebus, new RabbitMqConnections(rabbitmq),
                 new IbmMqConnections(ibmmq));
     }
@@ -152,11 +188,9 @@ public class ConfigRules {
                 c.usesEntraId() || REFERENCE.matcher(c.connectionString()).matches() ? c
                         : new ServiceBusConnection("******", null)));
         Map<String, RabbitMqConnection> rabbitmq = new LinkedHashMap<>();
-        config.rabbitmq().connections().forEach((name, c) -> rabbitmq.put(name, new RabbitMqConnection(c.host(), c.port(),
-                c.virtualHost(), c.username(), mask(c.password()))));
+        config.rabbitmq().connections().forEach((name, c) -> rabbitmq.put(name, c.withPasswords(ConfigRules::mask)));
         Map<String, IbmMqConnection> ibmmq = new LinkedHashMap<>();
-        config.ibmmq().connections().forEach((name, c) -> ibmmq.put(name, new IbmMqConnection(c.queueManager(),
-                c.channel(), c.connName(), c.user(), mask(c.password()))));
+        config.ibmmq().connections().forEach((name, c) -> ibmmq.put(name, c.withPasswords(ConfigRules::mask)));
         return new OmbProperties(config.routes(), smb, servicebus, new RabbitMqConnections(rabbitmq),
                 new IbmMqConnections(ibmmq));
     }

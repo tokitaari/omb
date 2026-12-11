@@ -196,8 +196,63 @@ dead-letter endpoint, and resending writes to the source through the source's co
 `ombDeadLetterSource` and the web UI name the connection, e.g. `ibmmq:central:ORDERS.OUT`;
 endpoints on the default connection are shown as before. Readiness checks the named connections
 that routes use (health components `rabbitConnections` and `ibmmqConnections`), so the pod is not
-ready while one of them is down. TLS is not supported yet, neither for the default nor for named
-connections.
+ready while one of them is down.
+
+### TLS for RabbitMQ and IBM MQ
+
+Every RabbitMQ and IBM MQ connection can use TLS: a named connection with a `tls` block, the
+default connections with `omb.rabbitmq.tls` and `omb.ibmmq.tls` (Helm values `rabbitmq.tls` and
+`ibmmq.tls`). Without it a connection stays unencrypted as before.
+
+```yaml
+omb:
+  rabbitmq:
+    connections:
+      partner:
+        host: rmq.partner.local
+        port: 5671
+        username: omb
+        password: ${OMB_RABBITMQ_PARTNER_PASSWORD}
+        tls:
+          ca: /etc/omb/tls/partner/ca.crt
+          certificate: /etc/omb/tls/partner/tls.crt
+          private-key: /etc/omb/tls/partner/tls.key
+  ibmmq:
+    connections:
+      central:
+        queue-manager: QM2
+        channel: OMB.TLS.SVRCONN
+        conn-name: mq2(1414)
+        tls:
+          truststore: /etc/omb/tls/central/truststore.p12
+          truststore-password: ${OMB_TLS_CENTRAL_TRUSTSTORE_PASSWORD}
+          cipher-suite: TLS_AES_256_GCM_SHA384
+          peer-name: CN=qm2.example.com
+```
+
+| Setting | Meaning |
+|---|---|
+| `ca` | PEM file with the certificate authority to trust (required, or `truststore`) |
+| `truststore`, `truststore-password` | the same as PKCS12 file |
+| `certificate`, `private-key` | PEM files of the client certificate: mutual TLS (optional) |
+| `private-key-password` | password of an encrypted private key |
+| `keystore`, `keystore-password` | client certificate and key as PKCS12 file, instead of `certificate` and `private-key` |
+| `verify-hostname` | check that the host name matches the server certificate (default `true`) |
+| `cipher-suite` | IBM MQ only, required: the cipher suite matching the channel's CipherSpec, as Java name, e.g. `TLS_AES_256_GCM_SHA384` for a channel with CipherSpec `TLS_AES_256_GCM_SHA384`, `ANY_TLS13` or `ANY_TLS12_OR_HIGHER` |
+| `peer-name` | IBM MQ only: the distinguished name the queue manager's certificate must match (`SSLPEERNAME`) |
+| `enabled` | `false` switches TLS off without removing the settings (default `true`) |
+
+Mount the files from a Kubernetes Secret (Helm value `tls.secrets`, see *Kubernetes*); a Secret of
+type `kubernetes.io/tls`, e.g. from cert-manager, has `ca.crt`, `tls.crt` and `tls.key`. Passwords
+are `${VAR}` references to the Secret like the connection passwords; in database mode plain
+passwords are refused and the files must exist. The bridge uses TLS 1.2 or 1.3 and the standard
+Java cipher suite names for IBM MQ (`com.ibm.mq.cfg.useIBMCipherMappings=false`).
+
+Connections load their certificates when they open. After a certificate was renewed, restart the
+bridge (or apply a changed configuration in database mode). The gauge
+`omb_tls_certificate_expiry_seconds` (labels `system`, `connection`, `certificate` = `ca` or
+`client`) shows the seconds until the earliest loaded certificate of each TLS connection expires,
+negative once expired; the alert `OmbTlsCertificateExpiresSoon` of the chart fires 14 days before.
 
 ### SMB shares
 
@@ -404,6 +459,10 @@ helm install omb deploy/helm/omb \
 - Bridge routes and named connections (SMB, Service Bus, RabbitMQ, IBM MQ) go into `config` in the values (see
   `e2e/values-e2e.yaml`). Passwords and connection strings stay in the Secret: list extra keys under
   `secrets.extraEnv` and reference them as `${KEY}` in `config`.
+- TLS for RabbitMQ and IBM MQ: list Secrets with certificates under `tls.secrets` (each with
+  `secretName` and `mountPath`, mounted read-only, readable for the pod's group only) and refer to
+  the files in `rabbitmq.tls`, `ibmmq.tls` or the `tls` of named connections in `config`. Set
+  `rabbitmq.port: 5671` for AMQPS.
 - Azure workload identity (Service Bus with `namespace`): set `serviceAccountName` to a service
   account annotated with `azure.workload.identity/client-id` and
   `podLabels: {azure.workload.identity/use: "true"}`.
@@ -416,7 +475,9 @@ helm install omb deploy/helm/omb \
   the Service has Prometheus scrape annotations, `metrics.serviceMonitor.enabled=true` adds a ServiceMonitor.
 - Alerting: `metrics.prometheusRule.enabled=true` adds a PrometheusRule with alert `OmbDeadLetters`
   (severity `warning`), which fires for a route as soon as a message was dead-lettered within
-  `metrics.prometheusRule.window` (default `15m`).
+  `metrics.prometheusRule.window` (default `15m`), and alert `OmbTlsCertificateExpiresSoon`, which
+  fires when a TLS certificate of a RabbitMQ or IBM MQ connection expires within
+  `metrics.prometheusRule.certificateExpiryDays` (default `14`) or has expired.
 - The PostgreSQL database for duplicate detection, route state and audit log is provided by the operator.
 - Web UI login: `ui.usersSecret` names a Secret with key `users.yml` (local users, see above);
   `ui.oidc.enabled=true` with `ui.oidc.issuerUri`, `ui.oidc.clientId` and the client secret under

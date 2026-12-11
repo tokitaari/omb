@@ -89,7 +89,8 @@ class ConfigSchemaTest {
         Map<String, Class<?>> defs = Map.of("route", BridgeRouteDefinition.class, "endpoint", EndpointDefinition.class,
                 "smbConnection", SmbConnection.class, "serviceBusConnection", ServiceBusConnection.class,
                 "redelivery", RedeliveryPolicy.class,
-                "rabbitmqConnection", RabbitMqConnection.class, "ibmmqConnection", IbmMqConnection.class);
+                "rabbitmqConnection", RabbitMqConnection.class, "ibmmqConnection", IbmMqConnection.class,
+                "tls", TlsSettings.class);
         defs.forEach((def, type) -> assertThat(names(root.path("$defs").path(def).path("properties")))
                 .as(def).isEqualTo(components(type)));
         assertThat(names(root.path("properties").path("omb").path("properties"))).isEqualTo(components(OmbProperties.class));

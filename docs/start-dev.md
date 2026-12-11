@@ -16,7 +16,7 @@ each step, the variants and what to do when something does not work.
 | Docker with Compose | Compose v2 (`docker compose`, not `docker-compose`) | `docker compose version` |
 
 Memory: the base stack (PostgreSQL, RabbitMQ, IBM MQ, Samba) needs about 2 GB, Keycloak about
-1 GB more and the Azure Service Bus emulator about 2 GB more. Give Docker Desktop at least 6 GB if
+1 GB more, the Azure Service Bus emulator about 2 GB more and the TLS brokers about 2 GB more. Give Docker Desktop at least 6 GB if
 you want everything at once.
 
 The stack uses these ports on `localhost`; stop anything else that uses them:
@@ -30,6 +30,8 @@ The stack uses these ports on `localhost`; stop anything else that uses them:
 | 1445 | Samba (SMB) |
 | 8180 | Keycloak (profile `keycloak`) |
 | 5673 | Azure Service Bus emulator (profile `servicebus`) |
+| 5671, 15673 | RabbitMQ with TLS (profile `tls`; AMQPS, management UI) |
+| 1415, 9444 | IBM MQ with TLS, queue manager `QM3` (profile `tls`; listener, web console) |
 
 The IBM MQ image is pulled from `icr.io`, Keycloak from `mirror.gcr.io` and the Service Bus
 emulator from `mcr.microsoft.com`; a company proxy must allow these registries.
@@ -94,6 +96,7 @@ Profiles add optional services:
 | `docker compose up -d` | PostgreSQL, RabbitMQ, IBM MQ, Samba |
 | `docker compose --profile keycloak up -d` | the above and Keycloak |
 | `docker compose --profile keycloak --profile servicebus up -d` | the above and the Service Bus emulator |
+| `docker compose --profile tls up -d` | RabbitMQ and IBM MQ with TLS (section 9; create the certificates first) |
 
 Addresses and logins of the services:
 
@@ -371,24 +374,72 @@ MQ and RabbitMQ objects only until `docker compose down`, so run it again after 
 recreated. The Service Bus entities come from `dev/servicebus-emulator.json`, because the emulator
 cannot create entities at runtime.
 
-## 9. Stop and reset
+## 9. RabbitMQ and IBM MQ with TLS (optional)
+
+The profile `tls` starts a RabbitMQ broker that accepts only AMQPS with a client certificate
+(mutual TLS, port 5671) and a queue manager `QM3` whose channel `DEV.APP.SVRCONN` requires TLS
+(port 1415). Their certificates come from a local test CA that a script creates in
+`dev/tls/certs` (ignored by git). Create the certificates first, then start the brokers:
+
+```sh
+dev/tls/generate-certs.sh
+docker compose --profile tls up -d --wait
+```
+
+`config/dev-tls.yml` has a RabbitMQ connection and an IBM MQ connection named `secure` with TLS
+and two routes between them: `DEV.QUEUE.1` on QM3 to `tls.out`, and `tls.in` to `DEV.QUEUE.2` on
+QM3. Start the bridge from the repository root, because the certificate paths in the file are
+relative to it, and with the base stack running for PostgreSQL and the default connections:
+
+```sh
+export OMB_RABBITMQ_SECURE_PASSWORD=omb-secret OMB_IBMMQ_SECURE_PASSWORD=omb-secret
+java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=\
+file:config/dev-tls.yml,file:config/dev-local.yml
+```
+
+The overview shows `rabbitmq:secure` and `ibmmq:secure` as UP. Send a message through each route:
+
+```sh
+docker compose exec ibmmq-tls bash -c "echo 'hello over TLS' | /opt/mqm/samp/bin/amqsput DEV.QUEUE.1 QM3"
+curl -u omb:omb-secret -H 'content-type: application/json' -X POST \
+  http://localhost:15673/api/exchanges/%2F/amq.default/publish \
+  -d '{"properties":{},"routing_key":"tls.in","payload":"hello over TLS","payload_encoding":"string"}'
+```
+
+The first message shows up in `tls.out` in the management UI of the TLS broker
+(http://localhost:15673, `omb` / `omb-secret`), the second one in `DEV.QUEUE.2` of QM3 (web
+console https://localhost:9444/ibmmq/console). The certificate expiry metric lists the three
+loaded certificates:
+
+```sh
+curl -s http://localhost:8080/actuator/prometheus | grep omb_tls
+```
+
+The script also writes the client certificate as PKCS12 file `dev/tls/certs/client.p12` (password
+`omb-dev-store`) to try `keystore` instead of `certificate` and `private-key`. To try the default
+connections over TLS instead, point `RABBITMQ_PORT`, `IBMMQ_QMGR` and `IBMMQ_CONN_NAME` to the TLS
+brokers and set `omb.rabbitmq.tls` and `omb.ibmmq.tls` (README, *TLS for RabbitMQ and IBM MQ*).
+`dev/tls/generate-certs.sh --force` replaces the certificates; recreate the TLS brokers afterwards
+with `docker compose --profile tls up -d --force-recreate`.
+
+## 10. Stop and reset
 
 Stop the bridge with Ctrl+C. Then either stop the containers and keep their data, or remove the
 containers and their data:
 
 ```sh
-docker compose --profile keycloak --profile servicebus stop
+docker compose --profile keycloak --profile servicebus --profile tls stop
 ```
 
 ```sh
-docker compose --profile keycloak --profile servicebus down
+docker compose --profile keycloak --profile servicebus --profile tls down
 ```
 
 The data lives in the containers: route state (a route stopped in the web UI stays stopped across
 restarts), dead letters, the audit log and the configuration versions survive `stop` but not
 `down`.
 
-## 10. Troubleshooting
+## 11. Troubleshooting
 
 | Problem | Cause and fix |
 |---|---|
@@ -400,6 +451,10 @@ restarts), dead letters, the audit log and the configuration versions survive `s
 | On a Mac with Apple silicon: `no matching manifest for linux/arm64` for IBM MQ, or IBM MQ or SQL Server keep restarting | Use the current `docker-compose.yml` (it sets `platform: linux/amd64`) and turn on Rosetta emulation in Docker Desktop (section 1). |
 | `unknown option: #`, or `command not found` for a word after a command | zsh (default on macOS) does not treat `#` as a comment on the command line and passes it on. Paste the commands of this guide as they are (they carry no comments), or run `setopt interactivecomments`. |
 | `dev/loopback-setup.sh` stops with `bad array subscript` or `declare: -A: invalid option` | An older version of the script needed bash 4; the current one runs with the bash 3.2 of macOS. |
+| TLS brokers do not start, or the bridge reports `cannot read dev/tls/certs/...` | The certificates are missing: run `dev/tls/generate-certs.sh` before `docker compose --profile tls up -d`. If Docker already created empty folders, run the script and then `docker compose --profile tls up -d --force-recreate`. |
+| `PKIX path building failed` / `unable to find valid certification path` | The server certificate is not signed by the CA in `ca` or `truststore`. With the local brokers: the certificates were replaced (`--force`) but the brokers still use the old ones; recreate them. |
+| `No subject alternative names matching` / `No name matching ... found` | The host name in the connection differs from the names in the server certificate. Use the name of the certificate, or set `verify-hostname: false` (testing only). |
+| IBM MQ reason `2393` or `2397` | The `cipher-suite` does not match the channel's CipherSpec, or the queue manager does not trust the client certificate. The error log of the queue manager names the cause. |
 | `toomanyrequests` while pulling images | Docker Hub rate limit. Log in with `docker login`, or wait and retry. |
 | `mvn verify` fails in integration tests with Docker errors | Docker is not running, or Testcontainers cannot reach it; check `docker ps`. |
 | `mvn verify`: `Could not find a valid Docker environment` while `docker ps` works | Testcontainers does not find the socket of the current Docker context. Export `DOCKER_HOST` as shown in section 2, or allow the default Docker socket in Docker Desktop. |

@@ -1,5 +1,7 @@
 package io.github.tokitaari.omb.config;
 
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
+
 /**
  * A named RabbitMQ broker, configured under {@code omb.rabbitmq.connections.<name>} and referenced by
  * RabbitMQ endpoints via {@code connection}. Endpoints without a connection use the broker from the
@@ -10,9 +12,17 @@ package io.github.tokitaari.omb.config;
  * @param virtualHost virtual host, default {@code /}
  * @param username    user name
  * @param password    password; a reference such as {@code ${OMB_RABBITMQ_PARTNER_PASSWORD}} to the Secret
+ * @param tls         TLS settings; {@code null} for an unencrypted connection
  */
-public record RabbitMqConnection(String host, Integer port, String virtualHost, String username, String password) {
+public record RabbitMqConnection(String host, Integer port, String virtualHost, String username, String password,
+        TlsSettings tls) {
 
+    /** A connection without TLS. */
+    public RabbitMqConnection(String host, Integer port, String virtualHost, String username, String password) {
+        this(host, port, virtualHost, username, password, null);
+    }
+
+    @ConstructorBinding
     public RabbitMqConnection {
         if (EndpointDefinition.isBlank(host)) {
             throw new IllegalArgumentException("rabbitmq connection requires a host");
@@ -26,11 +36,21 @@ public record RabbitMqConnection(String host, Integer port, String virtualHost, 
         }
         virtualHost = EndpointDefinition.isBlank(virtualHost) ? "/" : virtualHost;
         password = password == null ? "" : password;
+        if (tls != null && (!EndpointDefinition.isBlank(tls.cipherSuite()) || !EndpointDefinition.isBlank(tls.peerName()))) {
+            throw new IllegalArgumentException("rabbitmq connection: tls.cipher-suite and tls.peer-name are IBM MQ settings");
+        }
+    }
+
+    /** The connection with another password, e.g. resolved or masked; TLS passwords are changed alike. */
+    public RabbitMqConnection withPasswords(java.util.function.UnaryOperator<String> change) {
+        return new RabbitMqConnection(host, port, virtualHost, username, change.apply(password),
+                tls == null ? null : tls.withPasswords(change));
     }
 
     @Override
     public String toString() {
         // Never print the password.
-        return "RabbitMqConnection[" + username + "@" + host + ":" + port + virtualHost + "]";
+        return "RabbitMqConnection[" + username + "@" + host + ":" + port + virtualHost
+                + (TlsSettings.on(tls) ? ", " + tls : "") + "]";
     }
 }

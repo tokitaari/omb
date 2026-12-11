@@ -109,3 +109,45 @@ services:
       - ./dev/keycloak/omb-realm.json:/opt/keycloak/data/import/omb-realm.json:ro
     ports:
       - "8180:8080"     # mapped to 8180 because the bridge uses 8080
+
+  # TLS brokers, only with: docker compose --profile tls up -d
+  # Run dev/tls/generate-certs.sh first: it creates the certificates in dev/tls/certs.
+  # RabbitMQ accepts AMQPS only and requires a client certificate (mutual TLS).
+  rabbitmq-tls:
+    image: rabbitmq:4.4.1-management
+    profiles: ["tls"]
+    volumes:
+      - ./dev/tls/rabbitmq-tls.conf:/etc/rabbitmq/conf.d/30-omb-tls.conf:ro
+      - ./dev/tls/rabbitmq-definitions.json:/etc/rabbitmq/definitions.json:ro
+      - ./dev/tls/certs/rabbitmq:/etc/omb-tls:ro
+    ports:
+      - "5671:5671"     # AMQPS
+      - "15673:15672"   # Management UI: http://localhost:15673 (omb / omb-secret)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  # Queue manager QM3 with TLS on channel DEV.APP.SVRCONN (client certificate optional): the
+  # developer image imports the key and the CA (ca.crt) from /etc/mqm/pki/keys/<label>.
+  ibmmq-tls:
+    image: icr.io/ibm-messaging/mq:10.0.1.0-r2
+    platform: linux/amd64
+    profiles: ["tls"]
+    environment:
+      LICENSE: accept             # IBM MQ Advanced for Developers licence, not for production
+      MQ_QMGR_NAME: QM3
+      MQ_APP_USER: app
+      MQ_APP_PASSWORD: omb-secret
+      MQ_ADMIN_PASSWORD: omb-admin
+    volumes:
+      - ./dev/tls/certs/ibmmq:/etc/mqm/pki/keys/default:ro
+    ports:
+      - "1415:1414"     # MQ listener with TLS
+      - "9444:9443"     # Web console: https://localhost:9444/ibmmq/console (admin / omb-admin)
+    healthcheck:
+      test: ["CMD", "chkmqhealthy"]
+      interval: 10s
+      timeout: 10s
+      retries: 18

@@ -188,6 +188,13 @@
       <scope>test</scope>
     </dependency>
     <dependency>
+      <!-- Generates certificate authorities and certificates for the TLS tests -->
+      <groupId>org.bouncycastle</groupId>
+      <artifactId>bcpkix-jdk18on</artifactId>
+      <version>1.85</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <!-- The Service Bus emulator stores its state in SQL Server -->
       <groupId>org.testcontainers</groupId>
       <artifactId>testcontainers-mssqlserver</artifactId>

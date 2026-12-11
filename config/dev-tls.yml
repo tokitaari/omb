@@ -1,0 +1,40 @@
+# Routes over TLS for the compose profile "tls" (docs/start-dev.md, section 9). Local development only.
+#
+#   dev/tls/generate-certs.sh
+#   docker compose --profile tls up -d
+#   export OMB_RABBITMQ_SECURE_PASSWORD=omb-secret OMB_IBMMQ_SECURE_PASSWORD=omb-secret
+#   java -jar target/omb-0.1.0-SNAPSHOT.jar \
+#     --spring.config.additional-location=file:config/dev-tls.yml,file:config/dev-local.yml
+#
+# Start the bridge from the repository root: the certificate paths are relative to it.
+omb:
+  rabbitmq:
+    connections:
+      secure:
+        host: localhost
+        port: 5671
+        username: omb
+        password: ${OMB_RABBITMQ_SECURE_PASSWORD}
+        tls:
+          ca: dev/tls/certs/ca.crt
+          certificate: dev/tls/certs/client/tls.crt
+          private-key: dev/tls/certs/client/tls.key
+  ibmmq:
+    connections:
+      secure:
+        queue-manager: QM3
+        channel: DEV.APP.SVRCONN
+        conn-name: localhost(1415)
+        user: app
+        password: ${OMB_IBMMQ_SECURE_PASSWORD}
+        tls:
+          ca: dev/tls/certs/ca.crt
+          cipher-suite: TLS_AES_256_GCM_SHA384
+          peer-name: CN=ibmmq-tls
+  routes:
+    - id: secure-mq-to-rabbit
+      source: {type: ibmmq, connection: secure, queue: DEV.QUEUE.1}
+      target: {type: rabbitmq, connection: secure, queue: tls.out}
+    - id: secure-rabbit-to-mq
+      source: {type: rabbitmq, connection: secure, queue: tls.in}
+      target: {type: ibmmq, connection: secure, queue: DEV.QUEUE.2}
