@@ -15,7 +15,7 @@ change.
 ## [Unreleased]
 
 ### Added
-- The Helm chart runs on OpenShift (#PR2): it detects OpenShift (`openshift: auto`) and leaves out the
+- The Helm chart runs on OpenShift (#37): it detects OpenShift (`openshift: auto`) and leaves out the
   fixed user, group and fsGroup ids, which the `restricted-v2` security context constraint assigns.
 - The Helm chart can run its own PostgreSQL database (#35) with `postgresql.enabled: true`, managed by
   the CloudNativePG operator: one instance or a primary with standbys, synchronous replication and
@@ -44,7 +44,7 @@ change.
   `ui.sessionTimeout`, default 30 minutes) (#32).
 
 ### Changed
-- The image is hardened (#PR2): its Java runtime is cut down with jlink from Eclipse Temurin 21 to
+- The image is hardened (#37): its Java runtime is cut down with jlink from Eclipse Temurin 21 to
   the modules the bridge needs, on the distroless base `gcr.io/distroless/base-nossl-debian13`
   without shell or package manager, and both base images are pinned by digest. A scan with Trivy
   finds 10 low or unrated findings in the operating system instead of 155, and the image is about half the
