@@ -49,7 +49,7 @@ public final class TestInfrastructure {
     public static final List<String> MQ_TEST_QUEUES = List.of(
             "DEV.OMB.IN", "DEV.OMB.OUT", "DEV.OMB.LATE", "DEV.OMB.POISON", "DEV.OMB.DLQ",
             "DEV.OMB.MQSTR", "DEV.OMB.JMS", "DEV.OMB.DEDUP", "DEV.OMB.OBS", "DEV.OMB.DLQINFO", "DEV.OMB.RS.IN", "DEV.OMB.RS.DLQ",
-            "DEV.OMB.RT.DLQ", "DEV.OMB.NC.IN");
+            "DEV.OMB.RT.DLQ", "DEV.OMB.NC.IN", "DEV.OMB.SH.A", "DEV.OMB.SH.B", "DEV.OMB.SH.DLQ");
 
     public static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(DockerImageName.parse("postgres:18.7"))

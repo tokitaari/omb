@@ -4,9 +4,11 @@
 #   smb_to_DPCU2 -> RabbitMQ fanout exchange rabbit_to_DPCU2 -> queue rabbit_from_DPCU2 -> smb_from_DPCU2
 #   smb_to_DPCU3 -> Service Bus topic asb_to_DPCU3 -> subscription asb_from_DPCU3      -> smb_from_DPCU3
 #
-# Every route has its own dead-letter queue on the messaging system of its pair; a message goes
-# there after 3 failed redeliveries (about 7 seconds). The shares, queues, alias and exchange are
-# created by dev/loopback-setup.sh; the Service Bus entities come from dev/servicebus-emulator.json.
+# Dead letters go to a queue on the messaging system of each pair after 3 failed redeliveries
+# (about 7 seconds). Pairs 1 and 3 have one dead-letter queue per route; the two routes of pair 2
+# share rabbit_dlq_DPCU2, where each route only sees its own dead letters (header
+# ombDeadLetterRoute). The shares, queues, alias and exchange are created by
+# dev/loopback-setup.sh; the Service Bus entities come from dev/servicebus-emulator.json.
 # See docs/start-dev.md, section "DPCU loopback test setup".
 #
 # Run with (OMB_LOOPBACK_* variables as printed by dev/loopback-setup.sh):
@@ -73,12 +75,12 @@ omb:
       source: {type: smb, connection: smb_to_DPCU2, directory: /}
       target: {type: rabbitmq, exchange: rabbit_to_DPCU2, routing-key: DPCU2}
       redelivery: {max-redeliveries: 3, initial-delay: 1s, max-delay: 10s}
-      dead-letter: {type: rabbitmq, queue: rabbit_dlq_to_DPCU2}
+      dead-letter: {type: rabbitmq, queue: rabbit_dlq_DPCU2}
     - id: DPCU2-rabbit-to-smb
       source: {type: rabbitmq, queue: rabbit_from_DPCU2}
       target: {type: smb, connection: smb_from_DPCU2, directory: /}
       redelivery: {max-redeliveries: 3, initial-delay: 1s, max-delay: 10s}
-      dead-letter: {type: rabbitmq, queue: rabbit_dlq_from_DPCU2}
+      dead-letter: {type: rabbitmq, queue: rabbit_dlq_DPCU2}
 
     # Pair 3: Azure Service Bus. Service Bus has no queue aliases: the bridge sends to the topic
     # asb_to_DPCU3 and reads it back through its subscription asb_from_DPCU3.

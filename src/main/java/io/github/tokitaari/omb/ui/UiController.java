@@ -86,6 +86,8 @@ public class UiController {
         model.addAttribute("deadLetters", deadLetters.list(routeId, DEAD_LETTER_PAGE_SIZE));
         model.addAttribute("pageSize", DEAD_LETTER_PAGE_SIZE);
         model.addAttribute("resendable", deadLetters.canResend(routeId));
+        model.addAttribute("sharedWith", deadLetters.sharedWith(routeId));
+        model.addAttribute("unassigned", deadLetters.sharedWith(routeId).isEmpty() ? 0 : deadLetters.unassigned(routeId));
         java.time.Duration retention = deadLetters.retention(routeId);
         model.addAttribute("retention", retention);
         model.addAttribute("retentionText", retention == null ? null

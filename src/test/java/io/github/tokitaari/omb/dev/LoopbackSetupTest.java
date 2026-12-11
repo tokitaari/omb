@@ -67,7 +67,7 @@ class LoopbackSetupTest {
     }
 
     @Test
-    void everyRouteHasItsOwnDeadLetterQueueOnTheSystemOfItsPair() {
+    void deadLetterQueuesAreOnTheSystemOfEachPairAndOnlyTheRabbitMqPairSharesOne() {
         Map<String, String> deadLetters = new LinkedHashMap<>();
         for (BridgeRouteDefinition route : config.routes()) {
             deadLetters.put(route.id(), describe(route.deadLetter()));
@@ -76,10 +76,16 @@ class LoopbackSetupTest {
         assertThat(deadLetters).containsExactly(
                 Map.entry("DPCU1-smb-to-ibm", "ibmmq ibm_dlq_to_DPCU1"),
                 Map.entry("DPCU1-ibm-to-smb", "ibmmq ibm_dlq_from_DPCU1"),
-                Map.entry("DPCU2-smb-to-rabbit", "rabbitmq rabbit_dlq_to_DPCU2"),
-                Map.entry("DPCU2-rabbit-to-smb", "rabbitmq rabbit_dlq_from_DPCU2"),
+                Map.entry("DPCU2-smb-to-rabbit", "rabbitmq rabbit_dlq_DPCU2"),
+                Map.entry("DPCU2-rabbit-to-smb", "rabbitmq rabbit_dlq_DPCU2"),
                 Map.entry("DPCU3-smb-to-asb", "servicebus asb_dlq_to_DPCU3"),
                 Map.entry("DPCU3-asb-to-smb", "servicebus asb_dlq_from_DPCU3"));
+        // Both setups stay tested: pair 2 shares one queue, the others keep one queue per route.
+        io.github.tokitaari.omb.config.DeadLetterSharing sharing =
+                io.github.tokitaari.omb.config.DeadLetterSharing.of(config.routes());
+        assertThat(sharing.sharedWith("DPCU2-smb-to-rabbit")).containsExactly("DPCU2-rabbit-to-smb");
+        assertThat(List.of("DPCU1-smb-to-ibm", "DPCU1-ibm-to-smb", "DPCU3-smb-to-asb", "DPCU3-asb-to-smb"))
+                .allSatisfy(id -> assertThat(sharing.isShared(id)).as(id).isFalse());
     }
 
     @Test

@@ -59,6 +59,16 @@ public final class BrokerClient implements AutoCloseable {
         jms.convertAndSend(queue, body);
     }
 
+    /** Puts a JMS text message with these string properties. */
+    public void putToMqWithProperties(String queue, String body, java.util.Map<String, String> properties) {
+        jms.convertAndSend(queue, body, message -> {
+            for (var property : properties.entrySet()) {
+                message.setStringProperty(property.getKey(), property.getValue());
+            }
+            return message;
+        });
+    }
+
     /** Receives up to {@code count} messages, waiting at most {@code timeoutMillis} in total. */
     public List<String> receiveFromMq(String queue, int count, long timeoutMillis) {
         List<String> received = new ArrayList<>();
@@ -186,6 +196,14 @@ public final class BrokerClient implements AutoCloseable {
 
     public void publishToRabbit(String queue, String body) {
         rabbit.convertAndSend("", queue, body);
+    }
+
+    /** Publishes a text message with these headers, e.g. a dead letter of a route that no longer exists. */
+    public void publishToRabbitWithHeaders(String queue, String body, java.util.Map<String, Object> headers) {
+        rabbit.convertAndSend("", queue, body, message -> {
+            message.getMessageProperties().getHeaders().putAll(headers);
+            return message;
+        });
     }
 
     /** Receives up to {@code count} messages, waiting at most {@code timeoutMillis} in total. */

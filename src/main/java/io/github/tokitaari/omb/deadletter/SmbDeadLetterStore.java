@@ -21,7 +21,10 @@ import com.hierynomus.smbj.share.DiskShare;
 import com.hierynomus.smbj.share.File;
 import io.github.tokitaari.omb.config.SmbConnection;
 
-/** Dead letters as files in a directory of an SMB share; the file name is the id. */
+/**
+ * Dead letters as files in a directory of an SMB share; the file name is the id. A file carries no
+ * route, so the directory is never shared (see DeadLetterSharing).
+ */
 class SmbDeadLetterStore implements DeadLetterStore {
 
     private final SmbConnection connection;
@@ -47,6 +50,11 @@ class SmbDeadLetterStore implements DeadLetterStore {
             }
             return result;
         });
+    }
+
+    @Override
+    public int countUnassigned() {
+        return 0;
     }
 
     @Override

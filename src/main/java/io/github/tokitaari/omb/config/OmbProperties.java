@@ -72,5 +72,6 @@ public record OmbProperties(List<BridgeRouteDefinition> routes, Map<String, SmbC
                 }
             }
         }
+        DeadLetterSharing.of(routes).checkSmbDirectories();
     }
 }

@@ -12,6 +12,11 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- Routes can share a dead-letter queue per system (#24): when several routes name the same IBM MQ,
+  RabbitMQ or Service Bus queue on the same connection, each route lists, resends, deletes and
+  expires only the dead letters whose `ombDeadLetterRoute` names it. The dead-letter page names
+  the other routes sharing the queue and counts the messages that belong to none of them, which
+  are left in place. One dead-letter queue per route stays the recommended setup.
 - The RabbitMQ and IBM MQ connection forms of the configuration editor have a TLS section (#23):
   TLS off, on, or off with the settings kept; CA file or truststore, client certificate and key or
   keystore, password references, host name verification, and for IBM MQ the cipher suite and peer
@@ -182,6 +187,11 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
+- The DPCU loopback setup has one shared dead-letter queue, `rabbit_dlq_DPCU2`, for both routes
+  of the RabbitMQ pair (#24), so shared and separate dead-letter queues are both tested; the other
+  pairs keep one dead-letter queue per route.
+- A configuration in which two routes park dead letters in the same SMB directory is refused
+  (#24), because files carry no route and their dead letters could not be told apart.
 - The RabbitMQ of docker compose creates the queues of the example routes at startup (#15), so
   `config/example-routes.yml` runs without creating them by hand.
 - Route ids may only contain letters, digits, `.`, `_` and `-` and are at most 100 characters
@@ -196,6 +206,9 @@ made the change.
   closing many connections made the IBM MQ client fail with a `NullPointerException`.
 
 ### Fixed
+- Routes that named the same dead-letter queue saw each other's dead letters (#24): the
+  dead-letter page of one route listed the other's messages, a resend from there sent them to the
+  wrong source, and retention deleted them by the wrong route's rules.
 - `docs/start-dev.md` explains how `mvn verify` finds Docker when Testcontainers reports
   `Could not find a valid Docker environment`, as on a Mac whose `docker` uses the socket of its
   own context: export `DOCKER_HOST` from that context, or allow the default Docker socket in

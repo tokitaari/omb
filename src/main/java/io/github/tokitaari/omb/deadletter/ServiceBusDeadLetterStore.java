@@ -27,25 +27,24 @@ import io.github.tokitaari.omb.config.ServiceBusConnection;
  */
 class ServiceBusDeadLetterStore implements DeadLetterStore {
 
-    /** Upper bound of messages inspected when looking for one id. */
-    static final int MAX_SCAN = 10_000;
-
     private static final int BATCH = 50;
     private static final Duration RECEIVE_WAIT = Duration.ofSeconds(5);
 
     private final ServiceBusConnection connection;
     private final String queue;
+    private final RouteFilter filter;
 
-    ServiceBusDeadLetterStore(ServiceBusConnection connection, String queue) {
+    ServiceBusDeadLetterStore(ServiceBusConnection connection, String queue, RouteFilter filter) {
         this.connection = connection;
         this.queue = queue;
+        this.filter = filter;
     }
 
     @Override
     public List<DeadLetter> list(int limit) {
         try (ServiceBusReceiverClient receiver = receiver()) {
             List<DeadLetter> result = new ArrayList<>();
-            for (ServiceBusReceivedMessage message : peek(receiver, limit)) {
+            for (ServiceBusReceivedMessage message : peek(receiver, limit, this::accepts)) {
                 result.add(toDeadLetter(message));
             }
             return result;
@@ -55,10 +54,26 @@ class ServiceBusDeadLetterStore implements DeadLetterStore {
     }
 
     @Override
+    public int countUnassigned() {
+        if (!filter.shared()) {
+            return 0;
+        }
+        try (ServiceBusReceiverClient receiver = receiver()) {
+            return peek(receiver, MAX_SCAN, message -> filter.unassigned(headers(message))).size();
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("cannot read Service Bus queue " + queue, e);
+        }
+    }
+
+    private boolean accepts(ServiceBusReceivedMessage message) {
+        return filter.accepts(headers(message));
+    }
+
+    @Override
     public boolean take(String id, Action action) throws Exception {
         DeadLetterStore.checkId(id);
         try (ServiceBusReceiverClient receiver = receiver()) {
-            ServiceBusReceivedMessage peeked = peek(receiver, MAX_SCAN).stream()
+            ServiceBusReceivedMessage peeked = peek(receiver, MAX_SCAN, this::accepts).stream()
                     .filter(message -> toDeadLetter(message).id().equals(id)).findFirst().orElse(null);
             if (peeked == null) {
                 return false;
@@ -112,17 +127,27 @@ class ServiceBusDeadLetterStore implements DeadLetterStore {
         return true;
     }
 
-    /** Up to {@code limit} messages from the start of the queue, active and deferred, by sequence number. */
-    private static List<ServiceBusReceivedMessage> peek(ServiceBusReceiverClient receiver, int limit) {
+    /**
+     * Up to {@code limit} messages matching {@code wanted} from the start of the queue, active and
+     * deferred, by sequence number; at most {@link #MAX_SCAN} messages are looked at.
+     */
+    private static List<ServiceBusReceivedMessage> peek(ServiceBusReceiverClient receiver, int limit,
+            java.util.function.Predicate<ServiceBusReceivedMessage> wanted) {
         List<ServiceBusReceivedMessage> result = new ArrayList<>();
         long next = 0;
-        while (result.size() < limit) {
+        int seen = 0;
+        while (result.size() < limit && seen < MAX_SCAN) {
             List<ServiceBusReceivedMessage> batch = new ArrayList<>();
-            receiver.peekMessages(Math.min(BATCH, limit - result.size()), next).forEach(batch::add);
+            receiver.peekMessages(Math.min(BATCH, MAX_SCAN - seen), next).forEach(batch::add);
             if (batch.isEmpty()) {
                 break;
             }
-            result.addAll(batch);
+            seen += batch.size();
+            for (ServiceBusReceivedMessage message : batch) {
+                if (result.size() < limit && wanted.test(message)) {
+                    result.add(message);
+                }
+            }
             next = batch.get(batch.size() - 1).getSequenceNumber() + 1;
         }
         return result;
@@ -134,13 +159,18 @@ class ServiceBusDeadLetterStore implements DeadLetterStore {
                 .disableAutoComplete().buildClient();
     }
 
-    static DeadLetter toDeadLetter(ServiceBusReceivedMessage message) {
+    private static Map<String, String> headers(ServiceBusReceivedMessage message) {
         Map<String, String> headers = new HashMap<>();
         message.getApplicationProperties().forEach((key, value) -> {
             if (value != null) {
                 headers.put(key, value.toString());
             }
         });
+        return headers;
+    }
+
+    static DeadLetter toDeadLetter(ServiceBusReceivedMessage message) {
+        Map<String, String> headers = headers(message);
         String id = headers.get(DeadLetterDetails.ID);
         if (id == null || !isSafe(id)) {
             id = message.getMessageId();

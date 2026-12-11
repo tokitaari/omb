@@ -154,6 +154,31 @@ letters per route; more follow in the next run. Deletions are written to the aud
 `system`, action `dead-letter.expire`) and counted in `omb_dead_letters_expired_total{route="..."}`;
 the web UI shows when each dead letter expires.
 
+#### Sharing a dead-letter queue
+
+Give each route its own dead-letter queue unless you have a reason not to: that is the simplest
+setup, and a queue then shows at a glance which route has problems. Routes may still share one
+queue per system, e.g. several routes with
+`dead-letter: {type: ibmmq, queue: OMB.DLQ}`. Routes share a queue when their dead-letter
+endpoints name the same system, connection and queue (Service Bus queue names ignore case; two
+connection names that point to the same broker are not recognised as the same, so use the same
+connection name).
+
+In a shared queue each route only lists, resends, deletes and expires the dead letters whose
+`ombDeadLetterRoute` names it, so its `retention` applies to its own dead letters only. The web UI
+names the other routes sharing the queue. Messages that name none of these routes (put there by
+hand, or parked by a route that was renamed or removed) are left in place and only counted on the
+dead-letter page; remove them with the tools of the message broker. A route with a queue of its
+own still sees every message in it, with or without `ombDeadLetterRoute`.
+
+IBM MQ filters by route itself (message selector). RabbitMQ and Service Bus cannot, so the bridge
+reads up to 10,000 messages of the queue for each page or action and keeps the route's own; in a
+shared queue with more messages, the route's dead letters beyond them are not reached until earlier
+ones are removed.
+
+An SMB dead-letter directory cannot be shared, because a file carries no route: a configuration in
+which two routes park dead letters in the same directory of the same SMB connection is refused.
+
 ### Several RabbitMQ brokers and IBM MQ queue managers
 
 The broker in `spring.rabbitmq.*` and the queue manager in `omb.ibmmq.*` (environment variables

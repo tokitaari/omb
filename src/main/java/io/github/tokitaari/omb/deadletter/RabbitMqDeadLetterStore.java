@@ -18,33 +18,61 @@ import org.springframework.amqp.rabbit.connection.ConnectionFactory;
  */
 class RabbitMqDeadLetterStore implements DeadLetterStore {
 
-    /** Upper bound of messages inspected when looking for one id. */
-    static final int MAX_SCAN = 10_000;
-
     private final ConnectionFactory connectionFactory;
     private final String queue;
+    private final RouteFilter filter;
 
-    RabbitMqDeadLetterStore(ConnectionFactory connectionFactory, String queue) {
+    RabbitMqDeadLetterStore(ConnectionFactory connectionFactory, String queue, RouteFilter filter) {
         this.connectionFactory = connectionFactory;
         this.queue = queue;
+        this.filter = filter;
     }
 
     @Override
     public List<DeadLetter> list(int limit) {
+        List<DeadLetter> result = new ArrayList<>();
+        scan(deadLetter -> {
+            if (filter.accepts(deadLetter.headers())) {
+                result.add(deadLetter);
+            }
+            return result.size() < limit;
+        });
+        return result;
+    }
+
+    @Override
+    public int countUnassigned() {
+        if (!filter.shared()) {
+            return 0;
+        }
+        int[] count = {0};
+        scan(deadLetter -> {
+            if (filter.unassigned(deadLetter.headers())) {
+                count[0]++;
+            }
+            return true;
+        });
+        return count[0];
+    }
+
+    /** Fetches up to {@link #MAX_SCAN} messages in order while {@code visitor} returns true, then returns all of them. */
+    private void scan(java.util.function.Predicate<DeadLetter> visitor) {
         try (var connection = connectionFactory.createConnection();
                 Channel channel = connection.createChannel(false)) {
-            List<DeadLetter> result = new ArrayList<>();
             long lastTag = -1;
             try {
                 GetResponse response;
-                while (result.size() < limit && (response = channel.basicGet(queue, false)) != null) {
+                int position = 0;
+                while (position < MAX_SCAN && (response = channel.basicGet(queue, false)) != null) {
+                    position++;
                     lastTag = response.getEnvelope().getDeliveryTag();
-                    result.add(toDeadLetter(response, result.size() + 1));
+                    if (!visitor.test(toDeadLetter(response, position))) {
+                        break;
+                    }
                 }
             } finally {
                 requeue(channel, lastTag);
             }
-            return result;
         } catch (Exception e) {
             throw new IllegalStateException("cannot read RabbitMQ queue " + queue, e);
         }
@@ -63,7 +91,7 @@ class RabbitMqDeadLetterStore implements DeadLetterStore {
                     position++;
                     long tag = response.getEnvelope().getDeliveryTag();
                     DeadLetter deadLetter = toDeadLetter(response, position);
-                    if (deadLetter.id().equals(id)) {
+                    if (deadLetter.id().equals(id) && filter.accepts(deadLetter.headers())) {
                         try {
                             action.accept(deadLetter);
                         } catch (Exception e) {
