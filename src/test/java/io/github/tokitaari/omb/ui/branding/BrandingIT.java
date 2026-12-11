@@ -23,12 +23,13 @@ import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * The web UI with a full customer branding: login page, pages after login, theme style sheet and
- * files from the assets folder. See docs/testing/test-catalog.md (T-115, T-116).
+ * files from the assets folder. See docs/testing/test-catalog.md (T-115, T-116, T-120).
  */
 @SpringBootTest(properties = {
         "omb.branding.title=ACME Message Hub",
         "omb.branding.show-title-with-logo=false",
         "omb.branding.logo=logo.svg",
+        "omb.branding.logo-dark=logo-dark.svg",
         "omb.branding.favicon=favicon.png",
         "omb.branding.custom-css=custom.css",
         "omb.branding.colors.primary=#c8102e",
@@ -62,6 +63,7 @@ class BrandingIT {
         try {
             Path dir = Files.createTempDirectory("omb-branding");
             Files.writeString(dir.resolve("logo.svg"), SVG);
+            Files.writeString(dir.resolve("logo-dark.svg"), SVG);
             Files.writeString(dir.resolve("group.svg"), SVG);
             Files.write(dir.resolve("favicon.png"), new byte[] {(byte) 0x89, 'P', 'N', 'G'});
             Files.writeString(dir.resolve("custom.css"), ".nav { border-bottom: 3px solid gold; }");
@@ -90,8 +92,10 @@ class BrandingIT {
                 .containsPattern("<link rel=\"icon\" href=\"/branding/assets/favicon\\.png\\?v=[0-9a-f]{12}\"")
                 .containsPattern("<link rel=\"stylesheet\" href=\"/branding/theme\\.css\\?v=[0-9a-f]{12}\">")
                 .containsPattern("<link rel=\"stylesheet\" href=\"/branding/assets/custom\\.css\\?v=[0-9a-f]{12}\">")
-                .containsPattern("<img class=\"logo\" src=\"/branding/assets/logo\\.svg\\?v=[0-9a-f]{12}\" "
+                // T-120: mode dark shows the dark logo, without a <picture> for the system setting.
+                .containsPattern("<img class=\"logo\" src=\"/branding/assets/logo-dark\\.svg\\?v=[0-9a-f]{12}\" "
                         + "alt=\"ACME Message Hub\">")
+                .doesNotContain("<picture>")
                 .contains("<h1>ACME Message Hub</h1>")
                 .contains("<span class=\"env\">PROD</span>")
                 // Texts are escaped, never rendered as HTML.
@@ -102,7 +106,7 @@ class BrandingIT {
                 .andReturn().getResponse().getContentAsString();
         assertThat(overview)
                 .contains("<title>[PROD] Overview · ACME Message Hub</title>")
-                .containsPattern("<a class=\"brand\" href=\"/\"><img class=\"logo\" src=\"/branding/assets/logo"
+                .containsPattern("<a class=\"brand\" href=\"/\"><img class=\"logo\" src=\"/branding/assets/logo-dark"
                         + "\\.svg\\?v=[0-9a-f]{12}\" alt=\"ACME Message Hub\"></a>")
                 .contains("<span class=\"env\">PROD</span>")
                 .contains("<footer class=\"footer\">", "ACME Corp · IT Operations",
@@ -112,7 +116,9 @@ class BrandingIT {
                 .containsPattern("ACME Corp · IT Operations</span>\\s*<a class=\"footer-logo\" "
                         + "href=\"https://group.example\" rel=\"noopener\"><img src=\"/branding/assets/group\\.svg"
                         + "\\?v=[0-9a-f]{12}\" alt=\"Member of the Example Group\" "
-                        + "title=\"Member of the Example Group\"></a>");
+                        + "title=\"Member of the Example Group\"></a>")
+                // T-120: without footer.logo-dark the footer keeps its light logo in dark mode.
+                .doesNotContain("<picture>");
 
         String css = mvc.perform(get("/branding/theme.css")).andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", "text/css;charset=UTF-8"))

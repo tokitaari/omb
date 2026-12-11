@@ -20,7 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Customer branding: defaults, validation of colors, texts, links and files, the generated theme
- * style sheet and the contrast warnings. See docs/testing/test-catalog.md (T-109 to T-114, T-119).
+ * style sheet and the contrast warnings. See docs/testing/test-catalog.md (T-109 to T-114, T-119 to T-121).
  */
 class BrandingTest {
 
@@ -30,7 +30,7 @@ class BrandingTest {
     Path dir;
 
     private static BrandingProperties props() {
-        return new BrandingProperties(null, null, null, null, null, null, null, null, null, null, null, null, null);
+        return new BrandingProperties(null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static Branding load(BrandingProperties properties) {
@@ -64,7 +64,7 @@ class BrandingTest {
     void colorsBecomeCssVariablesWithAReadableTextColorAndDarkOverrides() {
         BrandingProperties properties = new BrandingProperties("ACME Message Hub", null, null, null, null, null,
                 new Colors("#C8102E", "#1a1a1a", null, "#f7f7f7"), new Colors("#ff6b81", null, null, null),
-                "auto", null, null, null, null);
+                "auto", null, null, null, null, null);
 
         Branding branding = load(properties);
         String css = branding.themeCss();
@@ -79,7 +79,7 @@ class BrandingTest {
         assertThat(darkBlock).contains("--nav-bg:#1a1a1a;", "--nav-fg:#ffffff;").doesNotContain("--bg:#f7f7f7");
         // Without colors-dark the light primary color carries over too.
         String onlyLight = load(new BrandingProperties(null, null, null, null, null, null,
-                new Colors("#c8102e", null, null, null), null, null, null, null, null, null)).themeCss();
+                new Colors("#c8102e", null, null, null), null, null, null, null, null, null, null)).themeCss();
         assertThat(onlyLight.substring(onlyLight.indexOf("@media"))).contains("--primary:#c8102e;");
         assertThat(branding.title()).isEqualTo("ACME Message Hub");
         assertThat(branding.pageTitle("Log in")).isEqualTo("Log in · ACME Message Hub");
@@ -87,13 +87,13 @@ class BrandingTest {
 
         // A light primary color gets dark text on buttons.
         assertThat(load(new BrandingProperties(null, null, null, null, null, null,
-                new Colors("#ffd200", null, null, null), null, null, null, null, null, null)).themeCss())
+                new Colors("#ffd200", null, null, null), null, null, null, null, null, null, null)).themeCss())
                 .contains("--on-primary:#000000;");
         // Mode "light" and "dark" fix the scheme; anything else is refused.
         assertThat(load(new BrandingProperties(null, null, null, null, null, null, null, null, "DARK", null, null,
-                null, null)).mode()).isEqualTo("dark");
+                null, null, null)).mode()).isEqualTo("dark");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, "night",
-                null, null, null, null)))
+                null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.mode").hasMessageContaining("auto, light or dark");
     }
 
@@ -101,30 +101,30 @@ class BrandingTest {
     @Test
     void invalidColorsTextsAndLinksAreRefused() {
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null,
-                new Colors("red; } body { display:none", null, null, null), null, null, null, null, null, null)))
+                new Colors("red; } body { display:none", null, null, null), null, null, null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.colors.primary").hasMessageContaining("#rrggbb");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null,
-                new Colors(null, "blue", null, null), null, null, null, null, null)))
+                new Colors(null, "blue", null, null), null, null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.colors-dark.nav-background");
         assertThatThrownBy(() -> load(new BrandingProperties("x".repeat(81), null, null, null, null, null, null, null,
-                null, null, null, null, null)))
+                null, null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.title").hasMessageContaining("80");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
-                new Font("Inter\"; } * { x", null, null), null, null, null)))
+                new Font("Inter\"; } * { x", null, null), null, null, null, null)))
                 .hasMessageContaining("omb.branding.font.family");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
-                null, new Footer(null, List.of(new Link("Help", "javascript:alert(1)")), null, null, null, null, null), null, null)))
+                null, new Footer(null, List.of(new Link("Help", "javascript:alert(1)")), null, null, null, null, null, null), null, null, null)))
                 .hasMessageContaining("omb.branding.footer.links[0].url").hasMessageContaining("https");
         List<Link> four = List.of(new Link("a", "https://a.example"), new Link("b", "https://b.example"),
                 new Link("c", "https://c.example"), new Link("d", "https://d.example"));
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
-                null, new Footer(null, four, null, null, null, null, null), null, null)))
+                null, new Footer(null, four, null, null, null, null, null, null), null, null, null)))
                 .hasMessageContaining("omb.branding.footer.links").hasMessageContaining("at most 3");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
-                null, null, null, new Environment("PRODUCTION-CLUSTER-EU-WEST", null))))
+                null, null, null, new Environment("PRODUCTION-CLUSTER-EU-WEST", null, null), null)))
                 .hasMessageContaining("omb.branding.environment.label");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
-                null, null, null, new Environment("PROD", "#zzz"))))
+                null, null, null, new Environment("PROD", "#zzz", null), null)))
                 .hasMessageContaining("omb.branding.environment.color");
     }
 
@@ -134,9 +134,9 @@ class BrandingTest {
         Branding branding = load(new BrandingProperties(null, null, null, null, null, null, null, null, null, null,
                 new Footer("ACME Corp · IT Operations",
                         List.of(new Link("Support", "https://support.acme.example"),
-                                new Link("Mail", "mailto:it@acme.example")), false, true, null, null, null),
+                                new Link("Mail", "mailto:it@acme.example")), false, true, null, null, null, null),
                 new Login("Only for ACME operators.\nCall 1234 for access."),
-                new Environment("PROD", "#B3261E")));
+                new Environment("PROD", "#B3261E", null), null));
 
         assertThat(branding.footerText()).isEqualTo("ACME Corp · IT Operations");
         assertThat(branding.footerLinks()).extracting(Link::label).containsExactly("Support", "Mail");
@@ -148,7 +148,7 @@ class BrandingTest {
         assertThat(branding.themeCss()).contains("--env-bg:#b3261e;", "--env-fg:#ffffff;");
         // Without a color the badge is neutral gray.
         assertThat(load(new BrandingProperties(null, null, null, null, null, null, null, null, null, null, null,
-                null, new Environment("TEST", null))).themeCss()).contains("--env-bg:#5b6575;");
+                null, new Environment("TEST", null, null), null)).themeCss()).contains("--env-bg:#5b6575;");
     }
 
     // T-113 Logo, favicon, font and custom CSS are read once from the assets folder
@@ -162,7 +162,7 @@ class BrandingTest {
 
         Branding branding = load(new BrandingProperties("ACME", false, dir.toString(), "logo.svg", "favicon.png",
                 "custom.css", null, null, null, new Font("Inter", "inter-regular.woff2", "inter-bold.woff2"), null,
-                null, null));
+                null, null, null));
 
         assertThat(branding.logoUrl()).matches("/branding/assets/logo\\.svg\\?v=[0-9a-f]{12}");
         assertThat(branding.faviconUrl()).matches("/branding/assets/favicon\\.png\\?v=[0-9a-f]{12}");
@@ -189,7 +189,7 @@ class BrandingTest {
         // Changed content gives a new URL, so browsers do not keep an old logo after a restart.
         Files.writeString(dir.resolve("logo.svg"), SVG.replace("10", "20"));
         Branding changed = load(new BrandingProperties("ACME", false, dir.toString(), "logo.svg", null, null, null,
-                null, null, null, null, null, null));
+                null, null, null, null, null, null, null));
         assertThat(changed.logoUrl()).isNotEqualTo(branding.logoUrl());
     }
 
@@ -201,33 +201,33 @@ class BrandingTest {
         Files.write(dir.resolve("huge.png"), new byte[600 * 1024]);
 
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, "logo.svg", null, null, null, null,
-                null, null, null, null, null)))
+                null, null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.assets-dir");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.resolve("nope").toString(), "logo.svg",
-                null, null, null, null, null, null, null, null, null)))
+                null, null, null, null, null, null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.assets-dir").hasMessageContaining("not a readable folder");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), "missing.svg", null, null,
-                null, null, null, null, null, null, null)))
+                null, null, null, null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.logo").hasMessageContaining("missing.svg");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), "../logo.svg", null, null,
-                null, null, null, null, null, null, null)))
+                null, null, null, null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.logo").hasMessageContaining("file name");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), "logo.txt", null, null,
-                null, null, null, null, null, null, null)))
+                null, null, null, null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.logo").hasMessageContaining(".svg, .png");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, "logo.svg",
-                null, null, null, null, null, null, null)))
+                null, null, null, null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.custom-css").hasMessageContaining(".css");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), "huge.png", null, null,
-                null, null, null, null, null, null, null)))
+                null, null, null, null, null, null, null, null)))
                 .hasMessageContaining("omb.branding.logo").hasMessageContaining("512 KB");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, null, null, null,
-                null, new Font("Inter", "logo.svg", null), null, null, null)))
+                null, new Font("Inter", "logo.svg", null), null, null, null, null)))
                 .hasMessageContaining("omb.branding.font.regular").hasMessageContaining(".woff2");
 
         // Gray text on a gray nav bar and a dark page background are allowed but reported.
         Branding poor = load(new BrandingProperties(null, null, null, null, null, null,
-                new Colors(null, "#777777", "#999999", "#333333"), null, null, null, null, null, null));
+                new Colors(null, "#777777", "#999999", "#333333"), null, null, null, null, null, null, null));
         assertThat(poor.warnings()).anySatisfy(warning -> assertThat(warning)
                 .contains("colors.nav-text", "colors.nav-background", "4.5"));
         assertThat(poor.warnings()).anySatisfy(warning -> assertThat(warning).contains("colors.background"));
@@ -242,7 +242,7 @@ class BrandingTest {
 
         Branding branding = load(new BrandingProperties(null, null, dir.toString(), null, null, null, null, null,
                 null, null, new Footer("ACME Corp · IT Operations", null, null, null, "group.svg",
-                        "Member of the Example Group", "https://group.example"), null, null));
+                        "Member of the Example Group", "https://group.example", null), null, null, null));
 
         assertThat(branding.footerLogoUrl()).matches("/branding/assets/group\\.svg\\?v=[0-9a-f]{12}");
         assertThat(branding.footerLogoAlt()).isEqualTo("Member of the Example Group");
@@ -253,19 +253,121 @@ class BrandingTest {
 
         // The logo needs the assets folder, an image type and an alt text; the link follows the link rules.
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
-                null, new Footer(null, null, null, null, "group.svg", "Group", null), null, null)))
+                null, new Footer(null, null, null, null, "group.svg", "Group", null, null), null, null, null)))
                 .hasMessageContaining("omb.branding.assets-dir");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, null, null,
-                null, null, null, new Footer(null, null, null, null, "group.svg", null, null), null, null)))
+                null, null, null, new Footer(null, null, null, null, "group.svg", null, null, null), null, null, null)))
                 .hasMessageContaining("omb.branding.footer.logo-alt").hasMessageContaining("required");
         Files.writeString(dir.resolve("group.css"), "x");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, null, null,
-                null, null, null, new Footer(null, null, null, null, "group.css", "Group", null), null, null)))
+                null, null, null, new Footer(null, null, null, null, "group.css", "Group", null, null), null, null, null)))
                 .hasMessageContaining("omb.branding.footer.logo").hasMessageContaining(".svg, .png");
         assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, null, null,
-                null, null, null, new Footer(null, null, null, null, "group.svg", "Group", "ftp://group.example"),
-                null, null)))
+                null, null, null, new Footer(null, null, null, null, "group.svg", "Group", "ftp://group.example", null),
+                null, null, null)))
                 .hasMessageContaining("omb.branding.footer.logo-url").hasMessageContaining("https");
+    }
+
+    // T-120 Optional dark-mode logos for the navigation bar and the footer
+    @Test
+    void darkModeLogosAreUsedInDarkModeAndFallBackToTheLightLogos() throws IOException {
+        Files.writeString(dir.resolve("logo.svg"), SVG);
+        Files.writeString(dir.resolve("logo-dark.svg"), SVG.replace("10", "11"));
+        Files.writeString(dir.resolve("group.svg"), SVG.replace("10", "12"));
+        Files.writeString(dir.resolve("group-dark.png"), "png");
+
+        Branding auto = load(darkLogos("auto", "logo-dark.svg", "group-dark.png"));
+        String light = "/branding/assets/logo\\.svg\\?v=[0-9a-f]{12}";
+        String dark = "/branding/assets/logo-dark\\.svg\\?v=[0-9a-f]{12}";
+        String footerLight = "/branding/assets/group\\.svg\\?v=[0-9a-f]{12}";
+        String footerDark = "/branding/assets/group-dark\\.png\\?v=[0-9a-f]{12}";
+        // Mode auto: the light logo is the image, the dark one a source for the system's dark setting.
+        assertThat(auto.logoUrl()).matches(light);
+        assertThat(auto.logoDarkUrl()).matches(dark);
+        assertThat(auto.logoSrc()).matches(light);
+        assertThat(auto.logoDarkSource()).matches(dark);
+        assertThat(auto.footerLogoSrc()).matches(footerLight);
+        assertThat(auto.footerLogoDarkSource()).matches(footerDark);
+        assertThat(auto.asset("logo-dark.svg")).isPresent();
+        assertThat(auto.asset("group-dark.png")).get().extracting(Branding.Asset::contentType)
+                .isEqualTo("image/png");
+
+        // Mode dark: the dark logos are the images; mode light: the dark logos are never shown.
+        Branding fixedDark = load(darkLogos("dark", "logo-dark.svg", "group-dark.png"));
+        assertThat(fixedDark.logoSrc()).matches(dark);
+        assertThat(fixedDark.logoDarkSource()).isNull();
+        assertThat(fixedDark.footerLogoSrc()).matches(footerDark);
+        assertThat(fixedDark.footerLogoDarkSource()).isNull();
+        Branding fixedLight = load(darkLogos("light", "logo-dark.svg", "group-dark.png"));
+        assertThat(fixedLight.logoSrc()).matches(light);
+        assertThat(fixedLight.logoDarkSource()).isNull();
+        assertThat(fixedLight.footerLogoSrc()).matches(footerLight);
+        assertThat(fixedLight.footerLogoDarkSource()).isNull();
+
+        // Without dark logos the light logos are shown in every mode.
+        for (String mode : List.of("auto", "dark", "light")) {
+            Branding fallback = load(darkLogos(mode, null, null));
+            assertThat(fallback.logoDarkUrl()).isNull();
+            assertThat(fallback.logoSrc()).matches(light);
+            assertThat(fallback.logoDarkSource()).isNull();
+            assertThat(fallback.footerLogoSrc()).matches(footerLight);
+            assertThat(fallback.footerLogoDarkSource()).isNull();
+        }
+        // Without any logo there is nothing to show.
+        assertThat(load(props()).logoSrc()).isNull();
+        assertThat(load(props()).footerLogoSrc()).isNull();
+
+        // A dark logo needs its light logo, the assets folder and an image type.
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, null, null, null,
+                null, null, null, null, null, "logo-dark.svg")))
+                .hasMessageContaining("omb.branding.logo-dark").hasMessageContaining("omb.branding.logo");
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, null, null, null,
+                null, null, new Footer(null, null, null, null, null, null, null, "group-dark.png"), null, null, null)))
+                .hasMessageContaining("omb.branding.footer.logo-dark").hasMessageContaining("omb.branding.footer.logo");
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null,
+                null, null, null, null, null, "logo-dark.svg")))
+                .hasMessageContaining("omb.branding.assets-dir");
+        Files.writeString(dir.resolve("logo-dark.css"), "x");
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), "logo.svg", null, null, null,
+                null, null, null, null, null, null, "logo-dark.css")))
+                .hasMessageContaining("omb.branding.logo-dark").hasMessageContaining(".svg, .png");
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, dir.toString(), null, null, null, null, null,
+                null, null, new Footer(null, null, null, null, "group.svg", "Group", null, "missing.svg"), null, null,
+                null)))
+                .hasMessageContaining("omb.branding.footer.logo-dark").hasMessageContaining("not found");
+    }
+
+    private BrandingProperties darkLogos(String mode, String logoDark, String footerLogoDark) {
+        return new BrandingProperties(null, null, dir.toString(), "logo.svg", null, null, null, null, mode, null,
+                new Footer(null, null, null, null, "group.svg", "Member of the Example Group", null, footerLogoDark),
+                null, null, logoDark);
+    }
+
+    // T-121 The environment badge can have its own color in dark mode
+    @Test
+    void theEnvironmentBadgeCanHaveItsOwnColorInDarkMode() {
+        String css = load(new BrandingProperties(null, null, null, null, null, null, null, null, null, null, null,
+                null, new Environment("PROD", "#b3261e", "#FFB4AB"), null)).themeCss();
+
+        // The light color stays in :root, the dark color with a readable text color goes to the dark block.
+        String root = css.substring(css.indexOf(":root{"), css.indexOf("@media"));
+        String darkBlock = css.substring(css.indexOf("@media"));
+        assertThat(root).contains("--env-bg:#b3261e;", "--env-fg:#ffffff;");
+        assertThat(darkBlock).contains("--env-bg:#ffb4ab;", "--env-fg:#000000;").doesNotContain("#b3261e");
+        assertThat(css).contains(":root[data-theme=dark]{--env-bg:#ffb4ab;");
+
+        // Without color-dark the light badge color is used in dark mode too.
+        assertThat(load(new BrandingProperties(null, null, null, null, null, null, null, null, null, null, null,
+                null, new Environment("PROD", "#b3261e", null), null)).themeCss()).doesNotContain("@media");
+        // color-dark alone keeps the gray badge in light mode.
+        String onlyDark = load(new BrandingProperties(null, null, null, null, null, null, null, null, null, null,
+                null, null, new Environment("TEST", null, "#ffb4ab"), null)).themeCss();
+        assertThat(onlyDark.substring(0, onlyDark.indexOf("@media"))).contains("--env-bg:#5b6575;");
+        assertThat(onlyDark.substring(onlyDark.indexOf("@media"))).contains("--env-bg:#ffb4ab;");
+
+        assertThatThrownBy(() -> load(new BrandingProperties(null, null, null, null, null, null, null, null, null,
+                null, null, null, new Environment("PROD", null, "red"), null)))
+                .hasMessageContaining("omb.branding.environment.color-dark").hasMessageContaining("#rrggbb");
     }
 
     @Test
