@@ -12,6 +12,14 @@ made the change.
 ## [Unreleased]
 
 ### Added
+- The RabbitMQ and IBM MQ connection forms of the configuration editor have a TLS section (#23):
+  TLS off, on, or off with the settings kept; CA file or truststore, client certificate and key or
+  keystore, password references, host name verification, and for IBM MQ the cipher suite and peer
+  name. The connection lists have a TLS column, also for the `default` connections.
+- The connection test explains TLS failures of RabbitMQ and IBM MQ connections in plain words
+  (#23): an untrusted or expired server certificate, a host name that is not in the certificate,
+  a missing client certificate, a port without TLS, and the IBM MQ reasons 2393, 2397, 2398, 2399
+  and a refused channel negotiation (AMQ9503).
 - TLS for RabbitMQ and IBM MQ connections (#22): a named connection gets a `tls` block, the default
   connections `omb.rabbitmq.tls` and `omb.ibmmq.tls` (Helm values `rabbitmq.tls` and `ibmmq.tls`).
   The certificate authority to trust comes from a PEM file (`ca`) or a PKCS12 truststore; a client

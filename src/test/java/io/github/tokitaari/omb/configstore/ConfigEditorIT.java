@@ -32,7 +32,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 /**
  * The configuration editor in the web UI (database mode): forms change the draft, validation
  * shows errors and the diff, the connection test finds missing queues, applying stores a version,
- * and versions can be viewed and restored. See docs/testing/test-catalog.md (T-65 to T-70, T-84).
+ * and versions can be viewed and restored. See docs/testing/test-catalog.md (T-65 to T-70, T-84, T-94).
  */
 @SpringBootTest(properties = {
         "omb.config.source=database",
@@ -225,6 +225,67 @@ class ConfigEditorIT {
 
         String removed = html(draft("/config/draft/ibmmq/remove", draft).param("name", "central"));
         assertThat(textOf(removed)).doesNotContain("central");
+    }
+
+    @Test
+    @Order(2)
+    void tlsOfRabbitMqAndIbmMqConnectionsCanBeEditedWithTheForms() throws Exception {
+        String page = html(get("/config"));
+        assertThat(page).contains("<th>TLS</th>");
+
+        String newForm = html(draft("/config/draft/rabbitmq-form", SEED));
+        assertThat(newForm).contains("name=\"rabbitmq.tls\"", "<option value=\"off\" selected=\"selected\">off</option>",
+                "name=\"rabbitmq.tls.ca\"", "name=\"rabbitmq.tls.keystore\"")
+                .containsPattern("name=\"rabbitmq.tls.verify-hostname\" value=\"true\"\\s+checked=\"checked\"")
+                .doesNotContain("rabbitmq.tls.cipher-suite");
+
+        // Mutual TLS without host name verification (the checkbox is not sent).
+        String rabbit = html(draft("/config/draft/rabbitmq", SEED).param("originalId", "")
+                .param("rabbitmq.name", "secure").param("rabbitmq.host", "rmq.partner.local")
+                .param("rabbitmq.port", "5671").param("rabbitmq.username", "omb")
+                .param("rabbitmq.password", "${OMB_RABBITMQ_SECURE_PASSWORD}")
+                .param("rabbitmq.tls", "on").param("rabbitmq.tls.ca", "/etc/omb/tls/partner/ca.crt")
+                .param("rabbitmq.tls.truststore", "").param("rabbitmq.tls.truststore-password", "")
+                .param("rabbitmq.tls.certificate", "/etc/omb/tls/partner/tls.crt")
+                .param("rabbitmq.tls.private-key", "/etc/omb/tls/partner/tls.key")
+                .param("rabbitmq.tls.private-key-password", "").param("rabbitmq.tls.keystore", "")
+                .param("rabbitmq.tls.keystore-password", ""));
+        String draft = textOf(rabbit);
+        assertThat(draft).contains("tls:", "ca: /etc/omb/tls/partner/ca.crt", "verify-hostname: false");
+        assertThat(rabbit).contains("<td>mutual TLS, no host name check</td>");
+
+        String form = html(draft("/config/draft/rabbitmq-form", draft).param("name", "secure"));
+        assertThat(form).contains("<option value=\"on\" selected=\"selected\">on</option>",
+                "value=\"/etc/omb/tls/partner/tls.key\"")
+                .doesNotContainPattern("name=\"rabbitmq.tls.verify-hostname\" value=\"true\"\\s+checked");
+
+        // IBM MQ needs the cipher suite; the form says so and keeps what was typed.
+        String refused = html(draft("/config/draft/ibmmq", draft).param("originalId", "")
+                .param("ibmmq.name", "central").param("ibmmq.queue-manager", "QM2")
+                .param("ibmmq.channel", "DEV.APP.SVRCONN").param("ibmmq.conn-name", "mq2(1414)")
+                .param("ibmmq.user", "app").param("ibmmq.password", "${OMB_IBMMQ_CENTRAL_PASSWORD}")
+                .param("ibmmq.tls", "on").param("ibmmq.tls.ca", "/etc/omb/tls/mq/ca.crt")
+                .param("ibmmq.tls.verify-hostname", "true").param("ibmmq.tls.cipher-suite", ""));
+        assertThat(refused).contains("requires tls.cipher-suite", "name=\"ibmmq.tls.cipher-suite\"",
+                "value=\"/etc/omb/tls/mq/ca.crt\"");
+        String mq = html(draft("/config/draft/ibmmq", draft).param("originalId", "")
+                .param("ibmmq.name", "central").param("ibmmq.queue-manager", "QM2")
+                .param("ibmmq.channel", "DEV.APP.SVRCONN").param("ibmmq.conn-name", "mq2(1414)")
+                .param("ibmmq.user", "app").param("ibmmq.password", "${OMB_IBMMQ_CENTRAL_PASSWORD}")
+                .param("ibmmq.tls", "on").param("ibmmq.tls.ca", "/etc/omb/tls/mq/ca.crt")
+                .param("ibmmq.tls.verify-hostname", "true").param("ibmmq.tls.cipher-suite", "TLS_AES_256_GCM_SHA384")
+                .param("ibmmq.tls.peer-name", "CN=qm2"));
+        assertThat(textOf(mq)).contains("cipher-suite: TLS_AES_256_GCM_SHA384", "peer-name: CN=qm2");
+        assertThat(mq).contains("<td>TLS</td>");
+
+        // Switched off but kept.
+        String kept = html(draft("/config/draft/rabbitmq", textOf(mq)).param("originalId", "secure")
+                .param("rabbitmq.name", "secure").param("rabbitmq.host", "rmq.partner.local")
+                .param("rabbitmq.username", "omb").param("rabbitmq.password", "${OMB_RABBITMQ_SECURE_PASSWORD}")
+                .param("rabbitmq.tls", "kept").param("rabbitmq.tls.ca", "/etc/omb/tls/partner/ca.crt")
+                .param("rabbitmq.tls.verify-hostname", "true"));
+        assertThat(textOf(kept)).contains("enabled: false");
+        assertThat(kept).contains("<td>off (settings kept)</td>");
     }
 
     private static String textOf(String html) {

@@ -120,7 +120,7 @@ public class DraftEditor {
     private Edit putNamed(String draft, ConfigFormat format, String system, String originalName,
             Map<String, String> fields) {
         return change(draft, format, tree -> {
-            Map<String, Object> connection = nest(fields);
+            Map<String, Object> connection = nest(tlsFields(fields));
             Object name = connection.remove("name");
             Map<String, Object> connections = connections(tree, system);
             if (originalName != null && !originalName.isBlank()) {
@@ -151,7 +151,46 @@ public class DraftEditor {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("name", name);
         fields.putAll(flatten(connection));
+        boolean tls = fields.keySet().stream().anyMatch(key -> key.startsWith("tls."));
+        String enabled = fields.remove("tls.enabled");
+        fields.put("tls", !tls ? "off" : "false".equals(enabled) ? "kept" : "on");
+        fields.putIfAbsent("tls.verify-hostname", "true");
         return fields;
+    }
+
+    /**
+     * The TLS part of a RabbitMQ or IBM MQ connection form: the field {@code tls} chooses
+     * {@code off} (no tls block, even if fields are filled), {@code on} or {@code kept} (the
+     * settings are kept with {@code enabled: false}); the checkbox {@code tls.verify-hostname}
+     * sends {@code true} when ticked and nothing otherwise. Without a {@code tls} field the
+     * fields are taken as they are.
+     */
+    static Map<String, String> tlsFields(Map<String, String> fields) {
+        String mode = fields.get("tls");
+        if (mode == null) {
+            return fields;
+        }
+        Map<String, String> kept = new LinkedHashMap<>();
+        fields.forEach((path, value) -> {
+            if (!path.equals("tls") && !path.startsWith("tls.")) {
+                kept.put(path, value);
+            }
+        });
+        if ("off".equals(mode.trim())) {
+            return kept;
+        }
+        if ("kept".equals(mode.trim())) {
+            kept.put("tls.enabled", "false");
+        }
+        fields.forEach((path, value) -> {
+            if (path.startsWith("tls.") && !path.equals("tls.verify-hostname") && !path.equals("tls.enabled")) {
+                kept.put(path, value);
+            }
+        });
+        if (!"true".equals(fields.getOrDefault("tls.verify-hostname", "").trim())) {
+            kept.put("tls.verify-hostname", "false");
+        }
+        return kept;
     }
 
     /** The named connections of RabbitMQ or IBM MQ: {@code omb.<system>.connections}. */

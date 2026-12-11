@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Form editing in the web UI changes the draft text: add, change and remove routes, SMB,
- * Service Bus, RabbitMQ and IBM MQ connections. See docs/testing/test-catalog.md (T-63, T-84).
+ * Service Bus, RabbitMQ and IBM MQ connections, also with TLS. See docs/testing/test-catalog.md (T-63, T-84, T-94).
  */
 class DraftEditorTest {
 
@@ -214,5 +214,52 @@ class DraftEditorTest {
                 "name", "default", "host", "rmq", "username", "omb"));
         assertThat(edit.errors()).anySatisfy(e -> assertThat(e).contains("the name 'default' is reserved"));
         assertThat(edit.text()).isEqualTo(DRAFT);
+    }
+
+    @Test
+    void editsTheTlsSettingsOfRabbitMqAndIbmMqConnections() {
+        // The form sends a TLS mode (off, on, kept but switched off) and a checkbox for host name verification.
+        DraftEditor.Edit on = editor.putRabbitMq(DRAFT, ConfigFormat.YAML, "", fields(
+                "name", "partner", "host", "rmq", "port", "5671", "username", "omb",
+                "tls", "on", "tls.ca", "/etc/omb/tls/partner/ca.crt", "tls.truststore", "",
+                "tls.certificate", "/etc/omb/tls/partner/tls.crt", "tls.private-key", "/etc/omb/tls/partner/tls.key",
+                "tls.private-key-password", "", "tls.keystore", "", "tls.keystore-password", ""));
+        assertThat(on.errors()).isEmpty();
+        assertThat(on.text()).contains("tls:", "ca: /etc/omb/tls/partner/ca.crt", "private-key: /etc/omb/tls/partner/tls.key",
+                "verify-hostname: false").doesNotContain("enabled");
+        DraftEditor.Edit verified = editor.putRabbitMq(DRAFT, ConfigFormat.YAML, "", fields(
+                "name", "partner", "host", "rmq", "username", "omb",
+                "tls", "on", "tls.ca", "/ca.crt", "tls.verify-hostname", "true"));
+        assertThat(verified.text()).contains("ca: /ca.crt").doesNotContain("verify-hostname");
+
+        // Reading the form back: TLS on, the checkbox reflects the default.
+        assertThat(editor.rabbitMqFields(verified.text(), ConfigFormat.YAML, "partner"))
+                .containsEntry("tls", "on").containsEntry("tls.ca", "/ca.crt").containsEntry("tls.verify-hostname", "true");
+        assertThat(editor.rabbitMqFields(on.text(), ConfigFormat.YAML, "partner"))
+                .containsEntry("tls", "on").containsEntry("tls.verify-hostname", "false");
+
+        // Off leaves out the whole block, even with filled fields; "kept" keeps them with enabled: false.
+        DraftEditor.Edit off = editor.putRabbitMq(on.text(), ConfigFormat.YAML, "partner", fields(
+                "name", "partner", "host", "rmq", "username", "omb", "tls", "off", "tls.ca", "/ca.crt"));
+        assertThat(off.text()).doesNotContain("tls", "ca.crt");
+        assertThat(editor.rabbitMqFields(off.text(), ConfigFormat.YAML, "partner")).containsEntry("tls", "off");
+        DraftEditor.Edit kept = editor.putRabbitMq(on.text(), ConfigFormat.YAML, "partner", fields(
+                "name", "partner", "host", "rmq", "username", "omb", "tls", "kept", "tls.ca", "/ca.crt",
+                "tls.verify-hostname", "true"));
+        assertThat(kept.text()).contains("enabled: false", "ca: /ca.crt");
+        assertThat(editor.rabbitMqFields(kept.text(), ConfigFormat.YAML, "partner")).containsEntry("tls", "kept");
+
+        // IBM MQ: cipher suite and peer name; without cipher suite the model refuses TLS.
+        DraftEditor.Edit mq = editor.putIbmMq(DRAFT, ConfigFormat.YAML, "", fields(
+                "name", "central", "queue-manager", "QM2", "channel", "CH", "conn-name", "mq2(1414)",
+                "tls", "on", "tls.truststore", "/t.p12", "tls.truststore-password", "${OMB_TLS_TRUST}",
+                "tls.verify-hostname", "true", "tls.cipher-suite", "TLS_AES_256_GCM_SHA384", "tls.peer-name", "CN=qm2"));
+        assertThat(mq.errors()).isEmpty();
+        assertThat(mq.text()).contains("truststore: /t.p12", "cipher-suite: TLS_AES_256_GCM_SHA384", "peer-name: CN=qm2");
+        DraftEditor.Edit noCipher = editor.putIbmMq(DRAFT, ConfigFormat.YAML, "", fields(
+                "name", "central", "queue-manager", "QM2", "channel", "CH", "conn-name", "mq2(1414)",
+                "tls", "on", "tls.ca", "/ca.crt", "tls.verify-hostname", "true"));
+        assertThat(noCipher.errors()).anySatisfy(e -> assertThat(e).contains("requires tls.cipher-suite"));
+        assertThat(noCipher.text()).isEqualTo(DRAFT);
     }
 }

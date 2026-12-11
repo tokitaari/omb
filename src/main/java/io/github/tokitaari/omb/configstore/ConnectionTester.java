@@ -27,8 +27,10 @@ import io.github.tokitaari.omb.config.NamedConnections;
 import io.github.tokitaari.omb.config.BridgeRouteDefinition;
 import io.github.tokitaari.omb.config.ServiceBusConnection;
 import io.github.tokitaari.omb.config.EndpointDefinition;
+import io.github.tokitaari.omb.config.EndpointType;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.config.SmbConnection;
+import io.github.tokitaari.omb.tls.TlsErrors;
 import io.github.tokitaari.omb.ui.RouteOverview;
 import jakarta.jms.JMSException;
 import jakarta.jms.QueueBrowser;
@@ -39,7 +41,8 @@ import jakarta.jms.Session;
  * entities of every route exist and can be reached with the configured credentials. Nothing is
  * sent or received: RabbitMQ queues and exchanges are declared passively, IBM MQ source queues are
  * opened for browsing and other IBM MQ queues for putting, SMB shares are connected, Service Bus
- * sources are peeked and Service Bus targets opened for sending.
+ * sources are peeked and Service Bus targets opened for sending. TLS failures of RabbitMQ and IBM MQ
+ * connections are explained in plain words ({@link TlsErrors}).
  */
 public class ConnectionTester {
 
@@ -119,7 +122,9 @@ public class ConnectionTester {
             };
             return new Check(route, role, description, true, detail);
         } catch (Exception e) {
-            return new Check(route, role, description, false, message(e));
+            String tls = endpoint.type() == EndpointType.RABBITMQ || endpoint.type() == EndpointType.IBMMQ
+                    ? TlsErrors.explain(e, endpoint.type() == EndpointType.IBMMQ) : null;
+            return new Check(route, role, description, false, tls != null ? tls : message(e));
         }
     }
 

@@ -419,6 +419,11 @@ The script also writes the client certificate as PKCS12 file `dev/tls/certs/clie
 `omb-dev-store`) to try `keystore` instead of `certificate` and `private-key`. To try the default
 connections over TLS instead, point `RABBITMQ_PORT`, `IBMMQ_QMGR` and `IBMMQ_CONN_NAME` to the TLS
 brokers and set `omb.rabbitmq.tls` and `omb.ibmmq.tls` (README, *TLS for RabbitMQ and IBM MQ*).
+To edit the TLS settings in the web UI, start the bridge in database mode with this file as seed
+(`--omb.config.source=database --omb.config.seed-file=file:config/dev-tls.yml`) and open
+*Configuration* as `ada`: the connection forms have a TLS section, and *Test connections* explains
+TLS failures, for example a connection with `port: 5672` says that the server does not answer with
+TLS on this port.
 `dev/tls/generate-certs.sh --force` replaces the certificates; recreate the TLS brokers afterwards
 with `docker compose --profile tls up -d --force-recreate`.
 
