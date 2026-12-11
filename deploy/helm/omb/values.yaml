@@ -62,6 +62,8 @@ ibmmq:
 tls:
   secrets: []
 
+# External PostgreSQL database (duplicate detection, route state, audit log, configuration versions).
+# Ignored with postgresql.enabled.
 database:
   url: jdbc:postgresql://postgres:5432/omb
   username: omb
@@ -69,6 +71,53 @@ database:
   # OMB_DB_MIGRATION_PASSWORD). The user above then gets only the rights it needs and cannot change
   # or delete audit log entries. Empty: the user above owns the tables.
   migrationUsername: ""
+
+# Built-in PostgreSQL database instead of the external one above, run by the CloudNativePG operator
+# (https://cloudnative-pg.io). Install the operator once per Kubernetes cluster first. The chart creates
+# the database cluster "<release>-db" with database and user "omb"; the bridge connects to the primary
+# with TLS (server certificate verified) and the generated password from the Secret "<release>-db-app".
+postgresql:
+  enabled: false
+  # 1 for a single instance; 3 for a primary with two standbys and automatic failover.
+  instances: 1
+  # PostgreSQL image; empty for the default image of the installed operator.
+  imageName: ""
+  storage:
+    size: 5Gi
+    # Empty for the cluster's default storage class.
+    storageClass: ""
+  resources: {}
+  # postgresql.conf parameters, e.g. {max_connections: "50"}.
+  parameters: {}
+  # Synchronous replication with more than one instance: each commit waits until a standby has it, so
+  # a failover loses no processed message ids (which would let a message be delivered twice).
+  synchronous:
+    enabled: true
+    # required: writes pause while no standby is reachable (the bridge then waits, messages stay in
+    # their source queues); preferred: writes go on without a standby. Use 3 instances with required.
+    dataDurability: required
+  # Keep the database and its volumes when the release is uninstalled (helm.sh/resource-policy: keep).
+  keepOnUninstall: true
+  # Continuous backups (WAL archiving plus scheduled base backups) with the Barman Cloud plugin of
+  # CloudNativePG (https://cloudnative-pg.io/plugin-barman-cloud/), which must be installed too.
+  backup:
+    # Name of an ObjectStore resource (barmancloud.cnpg.io/v1) in the release namespace that points to
+    # S3, Azure Blob Storage or Google Cloud Storage and holds the credentials and retention policy.
+    objectStore: ""
+    # Server name (folder) in the object store; empty for the cluster name.
+    serverName: ""
+    # Base backup schedule with six fields, the first one for seconds (default: daily at 02:00).
+    schedule: "0 0 2 * * *"
+  # Create the database from a backup instead of an empty one (disaster recovery).
+  recovery:
+    # ObjectStore with the backup to restore from.
+    objectStore: ""
+    # Server name of the backed-up cluster in that store; empty for the cluster name. When backup uses
+    # the same object store, backup.serverName must be a different name.
+    serverName: ""
+  # PodMonitor for the database metrics (requires the Prometheus Operator CRDs).
+  podMonitor:
+    enabled: false
 
 secrets:
   # Name of an existing Secret with the keys RABBITMQ_PASSWORD, IBMMQ_PASSWORD, OMB_DB_PASSWORD

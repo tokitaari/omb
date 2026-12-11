@@ -15,6 +15,12 @@ change.
 ## [Unreleased]
 
 ### Added
+- The Helm chart can run its own PostgreSQL database (#35) with `postgresql.enabled: true`, managed by
+  the CloudNativePG operator: one instance or a primary with standbys, synchronous replication and
+  automatic failover, TLS with a verified server certificate and a generated password. Continuous
+  backups to S3, Azure Blob Storage or Google Cloud Storage and restore from a backup work with the
+  Barman Cloud plugin. The database is kept when the release is uninstalled. An existing database
+  stays the default.
 - Failed logins of local users are throttled (#32): after 5 failures a user name is locked for that
   client address, and a client address that tries 20 user names is locked for all of them, both for
   15 minutes (`omb.ui.login.*`, Helm values `ui.login.*`). A locked form login says so, HTTP Basic
