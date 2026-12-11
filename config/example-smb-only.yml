@@ -1,0 +1,29 @@
+# A bridge with only SMB shares: no RabbitMQ or IBM MQ is needed, because the default connections
+# are switched off. Files dropped into "outbox" of the local Samba share are copied to "archive".
+#
+# Run with the local stack's database and Samba only:
+#   docker compose up -d --wait postgres samba
+#   java -jar target/omb-*.jar \
+#     --spring.config.additional-location=file:config/example-smb-only.yml,file:config/dev-local.yml
+omb:
+  rabbitmq:
+    enabled: false
+  ibmmq:
+    enabled: false
+  smb:
+    local:
+      host: localhost
+      port: 1445
+      share: Shared
+      username: omb
+      password: ${OMB_SMB_PASSWORD:omb-secret}
+  routes:
+    - id: outbox-to-archive
+      source:
+        type: smb
+        connection: local
+        directory: outbox
+      target:
+        type: smb
+        connection: local
+        directory: archive

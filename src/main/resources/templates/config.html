@@ -158,14 +158,14 @@
           </label>
           <label data-types="rabbitmq">Connection
             <select th:name="'route.' + ${role} + '.connection'">
-              <option value="">default</option>
+              <option value="" th:text="${defaultRabbitMqOn} ? 'default' : 'default (switched off)'">default</option>
               <option th:each="n : ${rabbitMqNames}" th:value="${n}" th:text="${n}"
                       th:selected="${fields[role + '.connection'] == n}">partner</option>
             </select>
           </label>
           <label data-types="ibmmq">Connection
             <select th:name="'route.' + ${role} + '.connection'">
-              <option value="">default</option>
+              <option value="" th:text="${defaultIbmMqOn} ? 'default' : 'default (switched off)'">default</option>
               <option th:each="n : ${ibmMqNames}" th:value="${n}" th:text="${n}"
                       th:selected="${fields[role + '.connection'] == n}">central</option>
             </select>
