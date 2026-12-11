@@ -19,6 +19,13 @@ made the change.
   login, the audit log names the client, and refused tokens are audited without the token. HTTP
   Basic with local users can be switched off with `omb.api.basic-auth: false` (Helm value
   `api.basicAuth`).
+- The web UI can show its own logos in dark mode (#27): `omb.branding.logo-dark` and
+  `omb.branding.footer.logo-dark` (Helm values `logoDark` and `footer.logoDark`) are optional and
+  work like `colors-dark`, so without them the light logos are shown in dark mode too. In mode
+  `auto` the browser picks the logo that matches the system setting.
+- The environment badge can have its own color in dark mode (#29):
+  `omb.branding.environment.color-dark` (Helm value `environment.colorDark`) is optional, and
+  without it the badge keeps `environment.color`.
 - The web UI can carry a customer's branding (#26), configured under `omb.branding` (Helm value
   `branding.settings`): the product name in the navigation bar, tab titles and login page, a logo and
   favicon, the primary, navigation and background colors, a font with its own WOFF2 files, a footer

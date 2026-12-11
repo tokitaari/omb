@@ -13,7 +13,7 @@
 </head>
 <body>
 <header th:fragment="nav" class="nav">
-  <a class="brand" th:href="@{/}"><img th:if="${branding.logoUrl}" class="logo" th:src="@{${branding.logoUrl}}" th:alt="${branding.title}"><th:block th:if="${branding.logoUrl == null or branding.showTitleWithLogo}" th:text="${branding.title}">Open Message Bridge</th:block></a>
+  <a class="brand" th:href="@{/}"><th:block th:if="${branding.logoUrl}"><th:block th:replace="~{layout :: logo(${branding.logoSrc}, ${branding.logoDarkSource}, 'logo', ${branding.title}, null)}"></th:block></th:block><th:block th:if="${branding.logoUrl == null or branding.showTitleWithLogo}" th:text="${branding.title}">Open Message Bridge</th:block></a>
   <span class="env" th:if="${branding.environmentLabel}" th:text="${branding.environmentLabel}">PROD</span>
   <nav>
     <a th:href="@{/}">Overview</a>
@@ -35,11 +35,13 @@
 <footer th:fragment="footer" class="footer"
         th:if="${branding.footerText != null or branding.footerLogoUrl != null or !branding.footerLinks.isEmpty() or branding.version != null or branding.poweredBy}">
   <span th:if="${branding.footerText}" th:text="${branding.footerText}">ACME Corp</span>
-  <a th:if="${branding.footerLogoUrl != null and branding.footerLogoLink != null}" class="footer-logo" th:href="${branding.footerLogoLink}" rel="noopener"><img th:src="@{${branding.footerLogoUrl}}" th:alt="${branding.footerLogoAlt}" th:title="${branding.footerLogoAlt}"></a>
-  <span th:if="${branding.footerLogoUrl != null and branding.footerLogoLink == null}" class="footer-logo"><img th:src="@{${branding.footerLogoUrl}}" th:alt="${branding.footerLogoAlt}" th:title="${branding.footerLogoAlt}"></span>
+  <a th:if="${branding.footerLogoUrl != null and branding.footerLogoLink != null}" class="footer-logo" th:href="${branding.footerLogoLink}" rel="noopener"><th:block th:replace="~{layout :: logo(${branding.footerLogoSrc}, ${branding.footerLogoDarkSource}, null, ${branding.footerLogoAlt}, ${branding.footerLogoAlt})}"></th:block></a>
+  <span th:if="${branding.footerLogoUrl != null and branding.footerLogoLink == null}" class="footer-logo"><th:block th:replace="~{layout :: logo(${branding.footerLogoSrc}, ${branding.footerLogoDarkSource}, null, ${branding.footerLogoAlt}, ${branding.footerLogoAlt})}"></th:block></span>
   <a th:each="link : ${branding.footerLinks}" th:href="${link.url}" rel="noopener" th:text="${link.label}">Support</a>
   <span th:if="${branding.version}" th:text="'Version ' + ${branding.version}">Version 1.0</span>
   <span th:if="${branding.poweredBy}">Powered by Open Message Bridge</span>
 </footer>
+<!--/* A logo image; with a dark variant in mode auto the browser picks it when the system is dark. */-->
+<th:block th:fragment="logo(src, darkSource, cls, alt, tip)"><picture th:if="${darkSource}"><source th:srcset="@{${darkSource}}" media="(prefers-color-scheme: dark)"><img th:class="${cls}" th:src="@{${src}}" th:alt="${alt}" th:title="${tip}"></picture><img th:unless="${darkSource}" th:class="${cls}" th:src="@{${src}}" th:alt="${alt}" th:title="${tip}"></th:block>
 </body>
 </html>

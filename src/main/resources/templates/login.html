@@ -3,7 +3,7 @@
 <head th:replace="~{layout :: head('Log in')}"></head>
 <body class="login">
 <main class="card narrow">
-  <div class="logo-band" th:if="${branding.logoUrl}"><img class="logo" th:src="@{${branding.logoUrl}}" th:alt="${branding.title}"></div>
+  <div class="logo-band" th:if="${branding.logoUrl}"><th:block th:replace="~{layout :: logo(${branding.logoSrc}, ${branding.logoDarkSource}, 'logo', ${branding.title}, null)}"></th:block></div>
   <p th:if="${branding.environmentLabel}"><span class="env" th:text="${branding.environmentLabel}">PROD</span></p>
   <h1 th:text="${branding.title}">Open Message Bridge</h1>
   <p class="welcome" th:if="${branding.welcomeText}" th:text="${branding.welcomeText}">Welcome</p>
