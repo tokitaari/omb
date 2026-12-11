@@ -5,13 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 [Semantic Versioning](https://semver.org/) - MAJOR: incompatible changes to the route
 configuration, the Helm chart values or the database tables, MINOR: new features, PATCH: fixes.
 
-No version has been released yet (the build is `0.1.0-SNAPSHOT`); everything so far is listed
-under *Unreleased* and becomes 0.1.0 with the first release. Entries name the pull request that
-made the change.
+The version in `pom.xml` is always the next release; the release workflow uses the section of a
+version as the text of its GitHub release, and the jar, the Helm chart, the image and the git tag
+carry the same version (see `docs/releasing.md`). Entries name the pull request that made the
+change.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-11
+
+The first release: everything built so far.
+
 ### Added
+- Releases (#31): the version in `pom.xml` is always the next release and equals the Helm chart's
+  `version` and `appVersion`. When a merge to `main` brings the CHANGELOG section of that version,
+  the release workflow runs all tests and publishes the image `ghcr.io/tokitaari/omb:<version>`
+  (linux/amd64 and linux/arm64) and a GitHub release with the tag `<version>`, this section as its
+  text, and the jar, the Helm chart and their SHA-256 checksums attached. `dev/release.sh` checks
+  that the versions fit together; every pull request runs it and all tests, and fails when its
+  version is already released.
+- The web UI footer and `/actuator/info` show the git commit next to the version (#31), so builds
+  between two releases, which carry the same version, can be told apart.
 - Dead letters can be downloaded from the web UI (#34) as the original bytes, under the
   original SMB file name where known; every download is written to the audit log
   (`dead-letter.download`).
@@ -240,6 +254,9 @@ made the change.
 - `CHANGELOG.md`.
 
 ### Changed
+- The version no longer ends in `-SNAPSHOT` (#31), and the Helm chart's default image is
+  `ghcr.io/tokitaari/omb` instead of `omb`, so the chart installs the released image of its
+  version without further settings.
 - The dead-letter page shows binary content, such as a PDF from an SMB share, as a hex dump of the
   first 4 KB instead of unreadable text (#34), and text only up to 64 KB, so very large messages
   no longer slow the page down.
@@ -294,3 +311,6 @@ made the change.
 - The Service Bus integration test waits for the source message to be completed instead of
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
+
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.1.0...HEAD
+[0.1.0]: https://github.com/tokitaari/omb/releases/tag/0.1.0

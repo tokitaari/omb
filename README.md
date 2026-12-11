@@ -23,7 +23,7 @@ bridge:
 mvn verify
 docker compose --profile keycloak up -d
 docker compose ps
-java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=\
+java -jar target/omb-*.jar --spring.config.additional-location=\
 file:config/example-routes.yml,file:config/dev-local.yml,file:config/dev-oidc.yml
 ```
 
@@ -71,7 +71,7 @@ Run the application against it:
 
 ```sh
 mvn package -DskipITs
-java -jar target/omb-0.1.0-SNAPSHOT.jar
+java -jar target/omb-*.jar
 curl http://localhost:8080/actuator/health
 ```
 
@@ -81,7 +81,7 @@ Routes are defined under `omb.routes` in any Spring Boot configuration source. S
 [config/example-routes.yml](config/example-routes.yml):
 
 ```sh
-java -jar target/omb-0.1.0-SNAPSHOT.jar --spring.config.additional-location=file:config/example-routes.yml
+java -jar target/omb-*.jar --spring.config.additional-location=file:config/example-routes.yml
 ```
 
 | Key | Meaning |
@@ -669,15 +669,23 @@ omb:
 
 ## Kubernetes
 
-Build the image and install the Helm chart:
+Every [release](https://github.com/tokitaari/omb/releases) has the Helm chart `omb-<version>.tgz`
+attached, and its image is `ghcr.io/tokitaari/omb:<version>`, the chart's default. Install a
+release:
+
+```sh
+kubectl create secret generic omb-credentials \
+  --from-literal=RABBITMQ_PASSWORD=... --from-literal=IBMMQ_PASSWORD=... --from-literal=OMB_DB_PASSWORD=...
+helm install omb https://github.com/tokitaari/omb/releases/download/0.1.0/omb-0.1.0.tgz \
+  --set secrets.existingSecret=omb-credentials -f my-values.yaml
+```
+
+To run your own build or a mirror instead, build and push the image and set `image.repository`:
 
 ```sh
 mvn package -DskipTests
-docker build -t <registry>/omb:0.1.0-SNAPSHOT .
-docker push <registry>/omb:0.1.0-SNAPSHOT
-
-kubectl create secret generic omb-credentials \
-  --from-literal=RABBITMQ_PASSWORD=... --from-literal=IBMMQ_PASSWORD=... --from-literal=OMB_DB_PASSWORD=...
+docker build -t <registry>/omb:"$(dev/release.sh version)" .
+docker push <registry>/omb:"$(dev/release.sh version)"
 helm install omb deploy/helm/omb \
   --set image.repository=<registry>/omb --set secrets.existingSecret=omb-credentials \
   -f my-values.yaml
@@ -721,6 +729,13 @@ helm install omb deploy/helm/omb \
 
 Chart tests: `python3 -m unittest discover -s deploy/helm/omb/tests`.
 End-to-end test in a local [kind](https://kind.sigs.k8s.io/) cluster: `e2e/kind-e2e.sh`.
+
+## Releases
+
+Releases are listed under [GitHub releases](https://github.com/tokitaari/omb/releases), with the
+changes in [CHANGELOG.md](CHANGELOG.md). The jar, the Helm chart, the image
+`ghcr.io/tokitaari/omb` and the git tag of a release carry the same version; how a release is
+made is described in [docs/releasing.md](docs/releasing.md).
 
 ## Tests
 

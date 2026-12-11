@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # End-to-end test of the Helm chart in a local kind cluster. See docs/testing/test-catalog.md (T-26 to T-30).
-# Prerequisites: docker, kind, kubectl, helm, curl, and the image omb:0.1.0-SNAPSHOT (see Dockerfile).
+# Prerequisites: docker, kind, kubectl, helm, curl, and the image omb:<version in pom.xml>, built with
+#   docker build -t omb:"$(dev/release.sh version)" .   (see Dockerfile).
 # Usage: e2e/kind-e2e.sh            (keeps the cluster afterwards for inspection)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CLUSTER=omb-e2e
-IMAGES=(omb:0.1.0-SNAPSHOT rabbitmq:4.4.1-management icr.io/ibm-messaging/mq:10.0.1.0-r2 dockurr/samba:4.23.10 postgres:18.7)
+VERSION="$(dev/release.sh version)"
+IMAGES=("omb:$VERSION" rabbitmq:4.4.1-management icr.io/ibm-messaging/mq:10.0.1.0-r2 dockurr/samba:4.23.10 postgres:18.7)
 PASSED=0
 
 step() { echo; echo "=== $*"; }

@@ -3,7 +3,7 @@
 #   dev/tls/generate-certs.sh
 #   docker compose --profile tls up -d
 #   export OMB_RABBITMQ_SECURE_PASSWORD=omb-secret OMB_IBMMQ_SECURE_PASSWORD=omb-secret
-#   java -jar target/omb-0.1.0-SNAPSHOT.jar \
+#   java -jar target/omb-*.jar \
 #     --spring.config.additional-location=file:config/dev-tls.yml,file:config/dev-local.yml
 #
 # Start the bridge from the repository root: the certificate paths are relative to it.

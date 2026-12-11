@@ -13,7 +13,7 @@
 
   <groupId>io.github.tokitaari</groupId>
   <artifactId>omb</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>0.1.0</version>
   <name>Open Message Bridge</name>
   <description>Bridges messages between SMB shares, IBM MQ, RabbitMQ and more.</description>
 
@@ -226,6 +226,23 @@
             </goals>
           </execution>
         </executions>
+      </plugin>
+      <plugin>
+        <!-- git.properties: the commit shown next to the version in the web UI footer and in /actuator/info. -->
+        <groupId>io.github.git-commit-id</groupId>
+        <artifactId>git-commit-id-maven-plugin</artifactId>
+        <configuration>
+          <!-- Builds from a source archive without .git still work; they show no commit. -->
+          <failOnNoGitDirectory>false</failOnNoGitDirectory>
+          <verbose>false</verbose>
+          <!-- Only what identifies the code; not the name, e-mail address or host of whoever built it. -->
+          <includeOnlyProperties>
+            <includeOnlyProperty>^git\.branch$</includeOnlyProperty>
+            <includeOnlyProperty>^git\.commit\.id$</includeOnlyProperty>
+            <includeOnlyProperty>^git\.commit\.id\.abbrev$</includeOnlyProperty>
+            <includeOnlyProperty>^git\.commit\.time$</includeOnlyProperty>
+          </includeOnlyProperties>
+        </configuration>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
