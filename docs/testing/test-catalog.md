@@ -718,6 +718,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | tls-editor branch | `DraftEditorTest`, `TlsErrorsTest`, `ConnectionTesterTlsIT`, `ConfigEditorIT` | 12 + 7 + 10 + 9 run, 0 failures (`TlsErrorsTest` did not compile before `TlsErrors` existed; its server-without-TLS and client-certificate tests failed until the test server answered like RabbitMQ and stopped writing after the handshake; the IBM MQ client-certificate test failed until AMQ9503 was explained) |
 | 2026-12-11 | tls-editor branch, first full run | `mvn verify` | 159 unit tests passed; the integration run hung in `TlsConnectionsIT.ibmMqVerifiesHostNameAndPeerName`: `REFRESH SECURITY TYPE(SSL)` on QM3 did not return for over 10 minutes while the local compose stack ran as well (no channel was running). The same two TLS classes passed together afterwards, so this looks like a rare hang of the queue manager, not of the change |
 | 2026-12-11 | tls-editor branch, second full run (compose stack stopped) | `mvn verify` | 270 run (159 unit + 111 integration), 0 failures, 0 errors, 0 skipped |
+| 2026-12-11 | shared-dead-letters branch | `mvn verify` | 279 run (164 unit + 115 integration), 0 failures, 0 errors, 0 skipped (T-97 to T-100 and the changed T-82 failed before the implementation; see T-101 for the Service Bus class) |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -762,3 +763,16 @@ signed in as `ada`. Screenshots in the project files under `omb/tls-editor/`.
 | Edit RabbitMQ `secure` | TLS *on*, CA, client certificate and key filled, *Verify the host name* ticked, no cipher suite field | Passed (02) |
 | Edit IBM MQ `secure`, then choose TLS *off* | Cipher suite `TLS_AES_256_GCM_SHA384` and peer name `CN=ibmmq-tls` shown; with *off* only the TLS selector stays visible | Passed (03, 04) |
 | *Test connections* with a draft of broken connections (another CA, host `127.0.0.2`, no client certificate, TLS on port 5672, IBM MQ peer name `CN=other-qm`, IBM MQ with another CA) | The working route is OK; each broken endpoint shows its readable sentence (untrusted, host name, client certificate, no TLS on the port, reason 2398, untrusted) | Passed (05) |
+
+## Manual live checks (shared dead-letter queues)
+
+Run with `docker compose --profile servicebus up -d --wait`, `dev/loopback-setup.sh` and the bridge with `config/loopback-test.yml`, signed in as `ada`. Screenshots in the project files under `omb/shared-dead-letters/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| `dev/loopback-setup.sh`, then `--verify` | Setup exit code 0 (creates `rabbit_dlq_DPCU2`), PASS for all three pairs | Passed |
+| A message without headers published to `rabbit_dlq_DPCU2` by hand; exchange `rabbit_to_DPCU2` deleted and a file dropped into `smb_to_DPCU2`; share `smb_from_DPCU2` made read-only and a message published to `rabbit_from_DPCU2` | Both routes park one dead letter each in `rabbit_dlq_DPCU2` (3 messages in the queue) | Passed (01) |
+| Dead-letter page of `DPCU2-smb-to-rabbit` | Only its own dead letter (`no exchange 'rabbit_to_DPCU2'`), "Shared with route `DPCU2-rabbit-to-smb`", "1 message in this queue belongs to none of these routes" | Passed (02) |
+| Dead-letter page of `DPCU2-rabbit-to-smb` | Only its own dead letter (`STATUS_ACCESS_DENIED`), sharing note with the other route | Passed (03) |
+| Dead-letter page of `DPCU1-ibm-to-smb` (own queue) | No sharing note | Passed (04) |
+| Share repaired, *Resend* on `DPCU2-rabbit-to-smb` | The message arrives in `smb_from_DPCU2`; the page shows no dead letters; `DPCU2-smb-to-rabbit` still shows its own; the queue holds 2 messages (that one and the one put by hand) | Passed (05, 06) |
