@@ -125,6 +125,23 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("realm_access.roles", env["OMB_UI_OIDC_ROLES_CLAIM"]["value"])
         self.assertEqual("openid,profile", env["SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_SSO_SCOPE"]["value"])
 
+    def test_api_bearer_tokens_and_basic_auth_switch(self):
+        """T-132"""
+        env = {e["name"]: e.get("value") for e in container(render())["env"]}
+        self.assertEqual("true", env["OMB_API_BASIC_AUTH"])
+        self.assertNotIn("SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI", env)
+
+        docs = render("api.basicAuth=false", "api.jwt.issuerUri=https://login.example/tenant/v2.0",
+                      "api.jwt.audiences={api://omb,omb-api}")
+        env = {e["name"]: e.get("value") for e in container(docs)["env"]}
+        self.assertEqual("false", env["OMB_API_BASIC_AUTH"])
+        self.assertEqual("https://login.example/tenant/v2.0", env["SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI"])
+        self.assertEqual("api://omb", env["SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES_0_"])
+        self.assertEqual("omb-api", env["SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES_1_"])
+
+        result = render("api.jwt.issuerUri=https://login.example/tenant/v2.0", expect_failure=True)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("api.jwt.audiences is required with api.jwt.issuerUri", result.stderr)
     def test_web_ui_oidc_reads_several_claims_and_groups_per_role(self):
         """T-127"""
         base = ["ui.oidc.enabled=true", "ui.oidc.issuerUri=https://idp.example/realms/x", "ui.oidc.clientId=omb"]

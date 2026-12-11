@@ -15,6 +15,13 @@ made the change.
 - Dead letters can be downloaded from the web UI (#34) as the original bytes, under the
   original SMB file name where known; every download is written to the audit log
   (`dead-letter.download`).
+- Scripts can call the API with bearer tokens from the identity provider (#33), for example
+  from the client credentials flow of a Keycloak service account or an Entra ID app registration:
+  `spring.security.oauth2.resourceserver.jwt.issuer-uri` with the required `audiences` (Helm values
+  `api.jwt.issuerUri` and `api.jwt.audiences`). Roles come from the token like those of a web UI
+  login, the audit log names the client, and refused tokens are audited without the token. HTTP
+  Basic with local users can be switched off with `omb.api.basic-auth: false` (Helm value
+  `api.basicAuth`).
 - The default RabbitMQ and IBM MQ connections can be switched off (#28) with
   `omb.rabbitmq.enabled: false` and `omb.ibmmq.enabled: false` (Helm values `rabbitmq.enabled`
   and `ibmmq.enabled`, both `true` by default), so a bridge with only SMB shares, Service Bus or
