@@ -894,6 +894,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
 | 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
 | 2026-12-11 | dark-mode logos branch | `mvn verify` | 312 run (186 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-120 did not compile before the implementation; live check with `config/branding-example.yml`: the browser loads `logo.svg`/`group.svg` in light and `logo-dark.svg`/`group-dark.svg` in dark system mode |
+| 2026-12-11 | security hardening branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 428 run (294 unit + 134 integration), 0 failures, 0 errors, 0 skipped; chart: 24 run, 0 failures. T-124, T-125, T-126 (red cases), T-139 and the warning case of T-135 failed or did not compile before their implementation |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -984,4 +985,26 @@ signed in as `ada`. Screenshots in the project files under `omb/branding/`.
 | Start with navigation `#999999` on `#777777` | Starts; one warning "Branding: omb.branding.colors.nav-text #999999 on omb.branding.colors.nav-background #777777 has a contrast of 1.6:1 ..." | Passed |
 | Footer logo `group.svg` with alt text and link (added later the same day) | Logo right after "ACME Corp · IT Operations", loaded, alt and tooltip "Member of the Example Group", link `https://group.example/`, readable in light and dark mode, no console errors | Passed (09) |
 | Found during the check | In dark mode the built-in palette replaced the brand's navigation color; a white logo was invisible on the white login card; with a red brand color *Edit* and *Remove* looked alike; the contrast warning was repeated under `colors-dark` | Fixed (T-110, T-114 extended; login logo on the navigation color; outlined destructive buttons) |
+
+## Manual live checks (security hardening)
+
+Run with `docker compose up -d --wait` and the bridge in database mode
+(`config/dev-local.yml` plus `omb.config.source: database`, `omb.ui.hide-dead-letter-content: true`),
+seeded with route `live-orders` (RabbitMQ `live.in` to the missing queue `live.missing`, transform
+`${body.trim()}`, dead letters in `live.dlq`) and a named RabbitMQ connection `partner` with
+`verify-hostname: false`. Chromium (Playwright) at 1280x800. Screenshots in the project files under
+`omb/security-hardening/`.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| `curl localhost:8081/actuator/health` without login, as `ada`, and `localhost:8080/actuator/health` as `ada` | `{"groups":[...],"status":"UP"}` only; components with details; 404 on the web port | Passed |
+| `curl -I localhost:8080/login` | CSP, `Referrer-Policy: same-origin`, `Permissions-Policy`, `X-Frame-Options: DENY`, cookie `HttpOnly; SameSite=Lax` | Passed |
+| 6 HTTP Basic calls as `ada` with a wrong password, then the right one | 401 five times, then 429 with `Retry-After: 900` | Passed |
+| 5 wrong form logins as `otto`, then the right password | "Too many failed logins. Try again in 15 minutes." | Passed (01) |
+| Overview as `ada` | Warning "TLS without host name check (`verify-hostname: false`): `rabbitmq:partner`" | Passed (02) |
+| A message with an IBAN to `live.in`; dead-letter page | Parked as message error; "Content hidden (61 bytes), headers"; no IBAN in the page source | Passed (03) |
+| Editor: transform `${env:OMB_DB_PASSWORD}`, Validate | Error "omb.routes[0].transform: ${env:OMB_DB_PASSWORD} is not allowed. ..." | Passed (04) |
+| Test connections, then the audit log | `config.test` failed "3 checks, 1 failed: rabbitmq:live.missing", `dead-letter.view` "1 dead letter shown, content hidden", `login.locked` for `otto` and `ada` from 127.0.0.1 | Passed (05) |
+| Application log | One `omb.audit` line per audit entry | Passed |
+| Browser console on all pages, including htmx validation and connection test | No errors, no Content-Security-Policy violations | Passed |
 
