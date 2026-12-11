@@ -4,6 +4,8 @@ All notable changes to Open Message Bridge.
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/) - MAJOR: incompatible changes to the route
 configuration, the Helm chart values or the database tables, MINOR: new features, PATCH: fixes.
+Before 1.0.0, which marks the first production use, incompatible changes raise MINOR and are
+marked **Breaking**.
 
 The version in `pom.xml` is always the next release; the release workflow uses the section of a
 version as the text of its GitHub release, and the jar, the Helm chart, the image and the git tag

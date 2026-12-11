@@ -42,7 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * Web UI: login, role checks, route overview, stopping and starting routes, handling dead letters
  * and the audit log. See docs/testing/test-catalog.md (T-39 to T-45, T-117).
  */
-@SpringBootTest(properties = {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "omb.routes[0].id=ui-rabbit",
         "omb.routes[0].source.type=rabbitmq",
         "omb.routes[0].source.queue=omb.ui.in",
@@ -58,6 +58,9 @@ import org.springframework.test.web.servlet.MockMvc;
 class WebUiIT {
 
     private static BrokerClient brokers;
+
+    @org.springframework.boot.test.web.server.LocalManagementPort
+    int managementPort;
 
     @Autowired
     MockMvc mvc;
@@ -136,9 +139,11 @@ class WebUiIT {
         mvc.perform(get("/favicon.svg")).andExpect(status().isOk());
         mvc.perform(get("/branding/theme.css")).andExpect(status().isOk());
         assertThat(git.getShortCommitId()).matches("[0-9a-f]{7,}");
-        mvc.perform(get("/actuator/info")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.build.version").value(build.getVersion()))
-                .andExpect(jsonPath("$.git.commit.id").value(git.getShortCommitId()));
+        // /actuator/info is on the management port (T-149).
+        String info = org.springframework.web.client.RestClient.create("http://localhost:" + managementPort)
+                .get().uri("/actuator/info").retrieve().body(String.class);
+        assertThat(com.jayway.jsonpath.JsonPath.<String>read(info, "$.build.version")).isEqualTo(build.getVersion());
+        assertThat(com.jayway.jsonpath.JsonPath.<String>read(info, "$.git.commit.id")).isEqualTo(git.getShortCommitId());
     }
 
     @Test

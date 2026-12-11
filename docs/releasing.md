@@ -22,8 +22,9 @@ Versions follow [Semantic Versioning](https://semver.org/):
 - **MINOR** for new features.
 - **PATCH** for fixes.
 
-This also applies before 1.0.0: an incompatible change to 0.x.y gives 1.0.0. Version 1.0.0 is
-otherwise reserved for the first production use at the customer.
+Before 1.0.0 an incompatible change raises MINOR instead (0.1.0 becomes 0.2.0), and the
+CHANGELOG marks it **Breaking**. Version 1.0.0 is reserved for the first production use at the
+customer; from then on incompatible changes raise MAJOR.
 
 ## How a release happens
 
