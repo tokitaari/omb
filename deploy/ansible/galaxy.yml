@@ -6,8 +6,8 @@ readme: README.md
 authors:
   - tokitaari
 description: Deploy Open Message Bridge on RHEL 9 with Podman Quadlet.
-# The repository has no license yet; switch to `license: [<SPDX id>]` once the project picks one.
-license_file: LICENSE
+license:
+  - Apache-2.0
 tags: [application, infrastructure, linux]
 dependencies:
   containers.podman: ">=1.13.0"

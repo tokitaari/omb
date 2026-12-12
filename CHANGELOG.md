@@ -25,6 +25,11 @@ change.
 - The image contains a health probe without shell or curl (#42):
   `java -cp /app/BOOT-INF/classes io.github.tokitaari.omb.tools.HealthProbe` checks the liveness
   endpoint, for container health checks outside Kubernetes.
+- Open Message Bridge is licensed under the Apache License 2.0 (#42): `LICENSE` and `NOTICE` are in
+  the repository and in the image under `/licenses/`, the image carries the label
+  `org.opencontainers.image.licenses=Apache-2.0`, and the pom, the Helm chart and the Ansible
+  collection name the license. The license files of the base image and the Java runtime stay in
+  the image.
 
 ### Changed
 - The image is hardened (#37): its Java runtime is cut down with jlink from Eclipse Temurin 21 to

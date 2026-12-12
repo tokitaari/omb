@@ -916,3 +916,12 @@ See [docs/testing/test-catalog.md](docs/testing/test-catalog.md) for what each t
 
 Integration tests (`*IT`) start the same container images with Testcontainers, so
 Docker must be running. They do not need `docker compose`.
+
+## License
+
+Open Message Bridge is licensed under the [Apache License 2.0](LICENSE); see also [NOTICE](NOTICE).
+The image `ghcr.io/tokitaari/omb` carries both files in `/licenses/` and the label
+`org.opencontainers.image.licenses=Apache-2.0`. It also contains third-party software under its own
+licenses: the Java runtime (Eclipse Temurin, notices in `/opt/java/legal`), the distroless Debian
+base (license files in `/usr/share/doc`) and the libraries in `/app/BOOT-INF/lib` (listed in the
+SBOM of each release).

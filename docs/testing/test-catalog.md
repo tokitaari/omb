@@ -643,6 +643,11 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: with `deploy/ansible/galaxy.yml` version and `omb_version` of the role `omb_rhel` equal to the pom version, `check` passes; a different galaxy version fails naming `deploy/ansible/galaxy.yml`, a different `omb_version` fails naming `roles/omb_rhel/defaults/main.yml`, and `pr-check` fails too; projects without a collection are not checked (T-139 to T-142).
 - First run before the implementation: failed (`check` passed with differing versions).
 
+### T-188 The project and every distributed form are Apache 2.0
+- Class: `dev.LicenseFilesTest`.
+- Expected: `LICENSE` holds the full Apache License 2.0 text (terms, end of terms, appendix), `NOTICE` names Open Message Bridge with its copyright; the `Dockerfile` copies both to `/licenses/` and sets the label `org.opencontainers.image.licenses="Apache-2.0"`, `.dockerignore` lets both files into the build context, the release workflow sets the same label; `galaxy.yml` says `license: [Apache-2.0]` and the collection carries an identical copy of `LICENSE`; `Chart.yaml` has `artifacthub.io/license: Apache-2.0`; the pom names `Apache-2.0`.
+- First run before the implementation: failed (no `LICENSE`). The live image build then failed because `.dockerignore` kept `LICENSE` out of the build context; the test checks that too now.
+
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
 - Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
@@ -1038,6 +1043,7 @@ Screenshots in the project files under `omb/rhel-quadlet/`.
 | `/etc/containers/systemd/omb.container` as written by the role | No passwords, restrictions as in T-179 | As expected (03) |
 | First runs of the end-to-end test | | Found and fixed: the health check as plain string needs `/bin/sh`, which the image does not have, so the bridge never became healthy and systemd killed it after the start timeout; now exec form |
 | Ubuntu 26.04 (systemd 259) as target host | | Does not boot in the build environment ("Failed to set RLIMIT_CORE"), hence Ubuntu 25.10 (systemd 257, Podman 5.4 as in RHEL 9.6) |
+| Image `omb:0.3.0` built with the license files | `/licenses/LICENSE` and `NOTICE`, label `org.opencontainers.image.licenses=Apache-2.0`, base and runtime license files kept | As expected: both files in `/licenses/`, the label set, 30 module folders in `/opt/java/legal`, `copyright` files of the Debian packages in `/usr/share/doc` (2026-12-12) |
 | Real RHEL 9 host with SELinux enforcing, `dnf`, firewalld | Role passes, no AVC denials | Not done: no RHEL host in the build environment; to be checked on a customer test host |
 
 ## Results

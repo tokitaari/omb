@@ -31,6 +31,10 @@ COPY --from=build /build/extracted/dependencies/ ./
 COPY --from=build /build/extracted/spring-boot-loader/ ./
 COPY --from=build /build/extracted/snapshot-dependencies/ ./
 COPY --from=build /build/extracted/application/ ./
+# The project's license; the base image keeps its own license files in /usr/share/doc and the Java
+# runtime its notices in /opt/java/legal.
+COPY LICENSE NOTICE /licenses/
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 # The distroless user "nonroot". Files belong to root and are world-readable, so any user ID works,
 # including the random one OpenShift assigns.
 USER 65532:65532
