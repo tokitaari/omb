@@ -1,0 +1,51 @@
+# Argo CD: Open Message Bridge from its signed Helm chart (OCI). Commit this file to the Git
+# repository Argo CD watches; raise targetRevision to update. The passwords are not part of it: the
+# Secret "omb-credentials" in the namespace omb comes from your secret store (for example External
+# Secrets Operator or Sealed Secrets) with the keys RABBITMQ_PASSWORD, IBMMQ_PASSWORD,
+# OMB_DB_PASSWORD and those listed in secrets.extraEnv. See docs/kubernetes-deployment.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: omb
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: ghcr.io/tokitaari/charts
+    chart: omb
+    targetRevision: 0.3.0
+    helm:
+      valuesObject:
+        secrets:
+          existingSecret: omb-credentials
+          extraEnv: [OMB_SMB_NAS_PASSWORD]
+        rabbitmq:
+          host: rabbitmq.messaging.svc
+        ibmmq:
+          connName: mq01.example.com(1414)
+          queueManager: QM1
+        database:
+          url: jdbc:postgresql://postgres.example.com:5432/omb
+        networkPolicy:
+          enabled: true
+        config: |
+          omb:
+            smb:
+              nas:
+                host: nas.example.com
+                share: Exchange
+                username: omb
+                password: ${OMB_SMB_NAS_PASSWORD}
+            routes:
+              - id: orders
+                source: {type: rabbitmq, queue: orders.in}
+                target: {type: ibmmq, queue: ORDERS.OUT}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: omb
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

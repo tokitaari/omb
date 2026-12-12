@@ -93,6 +93,13 @@ class ReleaseScriptTest {
 
         collection("0.2.0", "0.1.0");
         assertThat(run("check").output()).contains("roles/omb_rhel/defaults/main.yml", "omb_version 0.1.0");
+
+        // Every role of the collection is checked.
+        collection("0.2.0", "0.2.0");
+        Path second = dir.resolve("deploy/ansible/roles/omb_kubernetes/defaults/main.yml");
+        Files.createDirectories(second.getParent());
+        Files.writeString(second, "---\nomb_version: \"0.1.0\"\n");
+        assertThat(run("check").output()).contains("roles/omb_kubernetes/defaults/main.yml", "omb_version 0.1.0");
         assertThat(run("pr-check").code()).isOne();
     }
 

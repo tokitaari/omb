@@ -640,13 +640,32 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-187 The Ansible collection carries the project's version
 - Class: `dev.ReleaseScriptTest#theAnsibleCollectionCarriesTheSameVersion`, on a small project as T-139.
-- Expected: with `deploy/ansible/galaxy.yml` version and `omb_version` of the role `omb_rhel` equal to the pom version, `check` passes; a different galaxy version fails naming `deploy/ansible/galaxy.yml`, a different `omb_version` fails naming `roles/omb_rhel/defaults/main.yml`, and `pr-check` fails too; projects without a collection are not checked (T-139 to T-142).
+- Expected: with `deploy/ansible/galaxy.yml` version and `omb_version` of the role `omb_rhel` equal to the pom version, `check` passes; a different galaxy version fails naming `deploy/ansible/galaxy.yml`, a different `omb_version` fails naming `roles/omb_rhel/defaults/main.yml`, and `pr-check` fails too; a second role (`omb_kubernetes`) with a different `omb_version` fails naming its file; projects without a collection are not checked (T-139 to T-142).
 - First run before the implementation: failed (`check` passed with differing versions).
 
 ### T-188 The project and every distributed form are Apache 2.0
 - Class: `dev.LicenseFilesTest`.
 - Expected: `LICENSE` holds the full Apache License 2.0 text (terms, end of terms, appendix), `NOTICE` names Open Message Bridge with its copyright; the `Dockerfile` copies both to `/licenses/` and sets the label `org.opencontainers.image.licenses="Apache-2.0"`, `.dockerignore` lets both files into the build context, the release workflow sets the same label; `galaxy.yml` says `license: [Apache-2.0]` and the collection carries an identical copy of `LICENSE`; `Chart.yaml` has `artifacthub.io/license: Apache-2.0`; the pom names `Apache-2.0`.
 - First run before the implementation: failed (no `LICENSE`). The live image build then failed because `.dockerignore` kept `LICENSE` out of the build context; the test checks that too now.
+
+### T-189 Ansible role omb_kubernetes: Helm values and tasks
+- Script: `deploy/ansible/tests/test_omb_kubernetes.py` (9 tests), renders `templates/helm-values.yml.j2` with the role's defaults and reads `tasks/main.yml`; runs with the other role tests.
+- Expected: `omb_version` equals the pom version and becomes `image.tag`, the chart is `oci://ghcr.io/tokitaari/charts/omb`; `omb_config` becomes `config`; with passwords for RabbitMQ, IBM MQ, the database, the migration user, OIDC and an SMB share, the values name only `existingSecret: omb-credentials` and `extraEnv: [OMB_SMB_NAS_PASSWORD]` (the keys the chart reads itself are not repeated) and hold no password; the credentials checksum is the pod annotation `omb.tokitaari.io/credentials-checksum`; `external` sets `database.url`/`username` and `postgresql.enabled: false`, `cloudnativepg` sets `postgresql.enabled: true` without `database`; every derived key exists in the chart's `values.yaml`; every task that handles the credentials has `no_log`; the Helm task installs `{{ omb_chart }}` in version `{{ omb_version }}` with `wait` and `atomic`.
+- First run before the implementation: all 9 failed (no role).
+
+### T-190 to T-195 Kubernetes with the Ansible role, end to end
+- Script: `e2e/kind-e2e-ansible.sh`, kind cluster `omb-e2e`, a local registry (`registry:3`) on `localhost:5001` instead of ghcr.io, RabbitMQ and PostgreSQL from `e2e/infra.yaml` in the namespace `omb-infra`, the bridge in `omb-ansible` with a RabbitMQ route `k8s.in` -> `k8s.out` (upper case) and IBM MQ switched off.
+- T-190: `helm package` and `dev/publish-chart.sh` push the chart and print `localhost:5001/charts/omb@sha256:...`; the role installs it from there: release `omb-<version>` `deployed`, pod ready, the Secret `omb-credentials` holds exactly `OMB_DB_PASSWORD` and `RABBITMQ_PASSWORD`, and `helm get values -a` shows no password.
+- T-191: a second run reports `changed=0` and makes no new revision.
+- T-192: a message `hello from ansible` arrives in `k8s.out` as `HELLO FROM ANSIBLE`.
+- T-193: adding `OMB_TEST_TOKEN` to `omb_secrets` replaces the pod; the new pod gets `OMB_TEST_TOKEN` from the Secret.
+- T-194: a run with an image tag that does not exist fails after `omb_kubernetes_wait_timeout` (90 s); Helm's last revision is `deployed`, "Rollback to <previous>", the deployment runs `omb:<version>` again and is ready.
+- T-195: `omb_kubernetes_state=absent` removes the release and the Secret and keeps the namespace.
+- Not covered: pushing to ghcr.io and the cosign signature of the chart (they need the release workflow's identity); see the manual checks.
+
+### T-196 The Argo CD example installs the released chart
+- Script: `deploy/helm/omb/tests/test_gitops_examples.py` (3 tests), run with the chart tests.
+- Expected: `deploy/gitops/argocd/application.yaml` is an Argo CD `Application` for chart `omb` from `ghcr.io/tokitaari/charts` (the repository the release workflow pushes to) with `targetRevision` equal to the chart version; `repository.yaml` is a repository Secret of type `helm` for the same URL with `enableOCI: "true"`; the example's `valuesObject` uses `existingSecret: omb-credentials`, holds no password values and renders with the chart into ConfigMap, Deployment, NetworkPolicy and Service (no chart Secret).
 
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
@@ -1045,6 +1064,17 @@ Screenshots in the project files under `omb/rhel-quadlet/`.
 | Ubuntu 26.04 (systemd 259) as target host | | Does not boot in the build environment ("Failed to set RLIMIT_CORE"), hence Ubuntu 25.10 (systemd 257, Podman 5.4 as in RHEL 9.6) |
 | Image `omb:0.3.0` built with the license files | `/licenses/LICENSE` and `NOTICE`, label `org.opencontainers.image.licenses=Apache-2.0`, base and runtime license files kept | As expected: both files in `/licenses/`, the label set, 30 module folders in `/opt/java/legal`, `copyright` files of the Debian packages in `/usr/share/doc` (2026-12-12) |
 | Real RHEL 9 host with SELinux enforcing, `dnf`, firewalld | Role passes, no AVC denials | Not done: no RHEL host in the build environment; to be checked on a customer test host |
+
+## Manual live checks (Kubernetes with Ansible and GitOps)
+
+kind cluster in the cloud build environment, helm 4.3.3, ansible-core 2.22.1 with kubernetes.core
+6.6.0. Screenshots in the project files under `omb/kubernetes-ansible/`.
+
+| Check | Expected | Result 2026-12-12 |
+|---|---|---|
+| `e2e/kind-e2e-ansible.sh` | T-190 to T-195 pass | All 6 passed, twice (01) |
+| Push to `ghcr.io/tokitaari/charts` and `cosign sign` in the release workflow | Chart pushed and signed | Not run: needs the release workflow's token and OIDC identity; first checked at the next release (then make the package public) |
+| Argo CD syncing `deploy/gitops/argocd/application.yaml` | Application healthy | Not run: Argo CD's images (quay.io) are not reachable from the build environment; the example's values are render-tested (T-196) |
 
 ## Results
 

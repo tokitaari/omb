@@ -724,16 +724,21 @@ omb:
 
 ## Kubernetes
 
-Every [release](https://github.com/tokitaari/omb/releases) has the Helm chart `omb-<version>.tgz`
-attached, and its image is `ghcr.io/tokitaari/omb:<version>`, the chart's default. Install a
-release:
+Every [release](https://github.com/tokitaari/omb/releases) publishes the Helm chart as a signed OCI
+artifact `oci://ghcr.io/tokitaari/charts/omb` (and attaches it as `omb-<version>.tgz`); its image is
+`ghcr.io/tokitaari/omb:<version>`, the chart's default. Install a release:
 
 ```sh
 kubectl create secret generic omb-credentials \
   --from-literal=RABBITMQ_PASSWORD=... --from-literal=IBMMQ_PASSWORD=... --from-literal=OMB_DB_PASSWORD=...
-helm install omb https://github.com/tokitaari/omb/releases/download/0.1.0/omb-0.1.0.tgz \
+helm install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.0 \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml
 ```
+
+For production, roll it out with GitOps (Argo CD example in `deploy/gitops/argocd`) or with the
+Ansible role `tokitaari.omb.omb_kubernetes`; how to choose, how to keep passwords out of Git and how
+to verify the chart's signature is described in
+[docs/kubernetes-deployment.md](docs/kubernetes-deployment.md).
 
 To run your own build or a mirror instead, build and push the image and set `image.repository`:
 
@@ -874,6 +879,7 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/rhel.yml --ask-vault-
 ```
 
 Tests: `python3 -m unittest discover -s deploy/ansible/tests` and `e2e/rhel-quadlet-e2e.sh`.
+The same collection deploys to Kubernetes with the role `omb_kubernetes` (see the Kubernetes section).
 
 ## Releases
 
@@ -900,6 +906,9 @@ made is described in [docs/releasing.md](docs/releasing.md).
     --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com
   ```
+
+  The Helm chart `oci://ghcr.io/tokitaari/charts/omb` is signed the same way: the same command with
+  `ghcr.io/tokitaari/charts/omb:<version>` checks it.
 
 - Dependabot (`.github/dependabot.yml`) opens weekly pull requests for Maven dependencies, GitHub
   Actions and the container base image. Security updates also need "Dependabot alerts" and
