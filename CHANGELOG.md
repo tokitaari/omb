@@ -48,7 +48,7 @@ database. Read the **Breaking** entries before updating.
 - Every pull request and release scans the jar and the container image with Trivy (#36) and
   fails on HIGH and CRITICAL vulnerabilities that have a fix. All actions of the workflows are
   pinned to a commit.
-- Each build makes a CycloneDX software bill of materials (#36): it is inside the jar, attached to
+- Each build makes a CycloneDX software bill of materials (#36, #41): it is inside the jar, attached to
   each GitHub release as `omb-<version>.cdx.json` (covered by `SHA256SUMS`) and attached to the
   image as an attestation. Released images are signed with Sigstore cosign (keyless, by the release
   workflow), and Dependabot proposes weekly updates for Maven dependencies, GitHub Actions and the

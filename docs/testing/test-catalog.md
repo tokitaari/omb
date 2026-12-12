@@ -763,6 +763,11 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: no `OMB_DB_MIGRATION_*` env by default; with `database.migrationUsername` the user name as value and the password from key `OMB_DB_MIGRATION_PASSWORD` of the Secret, which the chart fills from `secrets.databaseMigrationPassword`.
 - Failed before the chart change.
 
+
+### T-172 The build makes a CycloneDX SBOM
+- Class: `build.SbomTest`.
+- Expected: after a clean build, `META-INF/sbom/application.cdx.json` is on the classpath (and in the jar), with `bomFormat` `CycloneDX`, component `omb` and `proton-j` `0.35.0`.
+- Failed before the fix: Spring Boot's parent only manages the CycloneDX plugin, so no SBOM was built and the 0.2.0 release workflow stopped at copying it. Locally a leftover file from an earlier build had hidden this.
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-*.jar`:
@@ -1057,6 +1062,7 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | security hardening branch after merging main (PR 31, release 0.1.0); its tests renumbered T-144 to T-164 | `mvn verify` and the chart tests | 454 run (307 unit + 147 integration); 1 failure: `WebUiIT` (its version check from PR 31) read `/actuator/info` on the web port, now on the management port. After the fix `WebUiIT`, `ReleaseScriptTest` and the chart tests passed again with version 0.2.0 |
 | 2026-12-11 | build and deployment hardening branch (on main after PR 32) | `mvn verify` and the chart tests | 458 run (307 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed. T-165 to T-169 failed before their changes; T-168 also caught a takeover bug (baseline at version 1 skipped the missing tables of a partial database) |
 | 2026-12-11 | build and deployment hardening branch after merging main (PR 35), with the 0.2.0 release cut | `mvn verify`, the chart tests and `dev/release.sh check`, `pr-check`, `plan` | 458 run (307 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed; `plan` prints `release` |
+| 2026-12-12 | SBOM fix branch (after the failed 0.2.0 release) | `mvn verify` and the chart tests; the dist commands of `release.yml` after a clean `mvn package` | 459 run (308 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed; the dist step produced `omb-0.2.0.jar`, `omb-0.2.0.cdx.json`, `omb-0.2.0.tgz` and `SHA256SUMS`. T-172 failed on a clean build before the fix |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
