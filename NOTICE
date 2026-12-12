@@ -1,0 +1,9 @@
+Open Message Bridge
+Copyright 2026 tokitaari
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The container image ghcr.io/tokitaari/omb also contains third-party software under their own
+licenses: the Java runtime (Eclipse Temurin, GPLv2 with Classpath Exception; notices in
+/opt/java/legal), the distroless Debian base (license and copyright files in /usr/share/doc) and
+the libraries in /app/BOOT-INF/lib (listed with their licenses in the SBOM of each release).

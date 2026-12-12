@@ -27,7 +27,7 @@ jobs:
         with:
           fetch-depth: 0   # with tags: pr-check fails when the version is already released
           persist-credentials: false
-      - name: pom.xml, Chart.yaml and CHANGELOG.md fit together and the version is not released yet
+      - name: pom.xml, Chart.yaml, the Ansible collection and CHANGELOG.md fit together and the version is not released yet
         run: dev/release.sh pr-check
 
   test:
@@ -54,6 +54,10 @@ jobs:
         run: |
           pip install pyyaml
           python3 -m unittest discover -s deploy/helm/omb/tests
+      - name: Ansible role tests and ansible-lint (production profile)
+        run: |
+          pip install ansible==15.1.0 ansible-lint==26.11.1
+          python3 -m unittest discover -s deploy/ansible/tests
       - name: Keep the jar for the scan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

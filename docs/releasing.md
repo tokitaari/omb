@@ -6,6 +6,7 @@ One version number names everything that is released together:
 |---|---|
 | `pom.xml` `<version>` and the jar `omb-0.2.0.jar` | `0.2.0` |
 | `deploy/helm/omb/Chart.yaml` `version` and `appVersion` | `0.2.0` |
+| `deploy/ansible/galaxy.yml` `version` and `omb_version` in `deploy/ansible/roles/omb_rhel/defaults/main.yml` | `0.2.0` |
 | Image | `ghcr.io/tokitaari/omb:0.2.0` |
 | Git tag and GitHub release | `0.2.0` (no `v` in front) |
 | `CHANGELOG.md` section | `## [0.2.0] - 2026-12-14` |
@@ -29,7 +30,8 @@ customer; from then on incompatible changes raise MAJOR.
 ## How a release happens
 
 1. **The pom always holds the next release.** The first pull request after a release raises the
-   version in `pom.xml` and in `Chart.yaml` (`version` and `appVersion`) by the rule above and
+   version in `pom.xml`, in `Chart.yaml` (`version` and `appVersion`) and in the Ansible collection
+   (`galaxy.yml` and `omb_version` of the role `omb_rhel`) by the rule above and
    says in its description which rule applies. Later pull requests raise it further only if they
    need a higher level (for example a feature after a fix: 0.1.1 becomes 0.2.0). There is no
    `-SNAPSHOT`.
@@ -67,7 +69,8 @@ dev/release.sh notes 0.1.0
 ```
 
 - `version` prints the version in `pom.xml`.
-- `check` fails when `pom.xml` is not `MAJOR.MINOR.PATCH`, when `Chart.yaml` differs from it, when
+- `check` fails when `pom.xml` is not `MAJOR.MINOR.PATCH`, when `Chart.yaml` or the Ansible
+  collection (`galaxy.yml`, `omb_version`) differs from it, when
   the version skips a number after the last release (after 0.1.0 only 0.1.1, 0.2.0 or 1.0.0),
   when the CHANGELOG has a newer release, when entries are left under `[Unreleased]` of a cut
   version, or when a link at the end is missing.

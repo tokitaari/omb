@@ -1,0 +1,11 @@
+# {{ ansible_managed | default('Managed by Ansible (tokitaari.omb.omb_rhel)') }}
+[Unit]
+Description=Dump the Open Message Bridge database
+Requires=omb-postgres.service
+After=omb-postgres.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/bin/sh -c 'podman exec omb-postgres pg_dump -U omb -d omb --format=custom > {{ omb_postgres_backup_dir }}/omb-$(date +%%Y%%m%%d-%%H%%M%%S).dump'
+ExecStartPost=/usr/bin/find {{ omb_postgres_backup_dir }} -name 'omb-*.dump' -mtime +{{ omb_postgres_backup_days }} -delete

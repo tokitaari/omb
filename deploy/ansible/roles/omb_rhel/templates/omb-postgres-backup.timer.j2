@@ -1,0 +1,10 @@
+# {{ ansible_managed | default('Managed by Ansible (tokitaari.omb.omb_rhel)') }}
+[Unit]
+Description=Daily dump of the Open Message Bridge database
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

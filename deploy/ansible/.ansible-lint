@@ -1,0 +1,6 @@
+# ansible-lint settings for the tokitaari.omb collection.
+profile: production
+skip_list:
+  # The roles share one omb_ variable namespace on purpose, so that one inventory (omb_version,
+  # omb_image, omb_config, ...) drives both the RHEL and the Kubernetes role.
+  - var-naming[no-role-prefix]

@@ -17,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
  * {@code dev/release.sh} keeps the versions of the jar, the Helm chart, the CHANGELOG and the git
  * tag equal and tells the release workflow when to release. Each test builds a small project in a
  * temporary folder (pom.xml, Chart.yaml, CHANGELOG.md, git repository) and runs the script on it;
- * the last test runs it on this repository. See docs/testing/test-catalog.md (T-139 to T-142).
+ * the last test runs it on this repository. See docs/testing/test-catalog.md (T-139 to T-142, T-187).
  */
 class ReleaseScriptTest {
 
@@ -74,6 +74,25 @@ class ReleaseScriptTest {
         assertThat(run("check").output()).contains("## [Unreleased]");
 
         // Every refusal also fails the pull request check.
+        assertThat(run("pr-check").code()).isOne();
+    }
+
+    // T-187 The Ansible collection carries the same version, if the project has one
+    @Test
+    void theAnsibleCollectionCarriesTheSameVersion() throws Exception {
+        project("0.2.0", "0.2.0", "0.2.0", changelog("- Something new.", "0.1.0"));
+        tag("0.1.0");
+        collection("0.2.0", "0.2.0");
+        assertThat(run("check").code()).isZero();
+
+        collection("0.1.0", "0.2.0");
+        assertThat(run("check")).satisfies(r -> {
+            assertThat(r.code()).isOne();
+            assertThat(r.output()).contains("deploy/ansible/galaxy.yml", "version 0.1.0", "0.2.0");
+        });
+
+        collection("0.2.0", "0.1.0");
+        assertThat(run("check").output()).contains("roles/omb_rhel/defaults/main.yml", "omb_version 0.1.0");
         assertThat(run("pr-check").code()).isOne();
     }
 
@@ -161,6 +180,14 @@ class ReleaseScriptTest {
             git("init", "-q");
             git("-c", "user.name=t", "-c", "user.email=t@example.org", "commit", "-q", "--allow-empty", "-m", "start");
         }
+    }
+
+    private void collection(String galaxyVersion, String roleVersion) throws IOException {
+        Path galaxy = dir.resolve("deploy/ansible/galaxy.yml");
+        Path defaults = dir.resolve("deploy/ansible/roles/omb_rhel/defaults/main.yml");
+        Files.createDirectories(defaults.getParent());
+        Files.writeString(galaxy, "namespace: tokitaari\nname: omb\nversion: %s\n".formatted(galaxyVersion));
+        Files.writeString(defaults, "---\nomb_image: ghcr.io/tokitaari/omb\nomb_version: \"%s\"\n".formatted(roleVersion));
     }
 
     private void tag(String version) throws Exception {
