@@ -1,0 +1,15 @@
+# Argo CD: the Helm chart repository of Open Message Bridge on ghcr.io (OCI). Apply once in the
+# namespace of Argo CD. The package is public, so no credentials are needed; for a private mirror add
+# "username" and "password" (or keep this Secret in your secret store).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: omb-charts
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  name: omb-charts
+  type: helm
+  url: ghcr.io/tokitaari/charts
+  enableOCI: "true"

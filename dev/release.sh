@@ -24,7 +24,6 @@ POM="$ROOT/pom.xml"
 CHART="$ROOT/deploy/helm/omb/Chart.yaml"
 CHANGELOG="$ROOT/CHANGELOG.md"
 GALAXY="$ROOT/deploy/ansible/galaxy.yml"
-ROLE_DEFAULTS="$ROOT/deploy/ansible/roles/omb_rhel/defaults/main.yml"
 SEMVER='^[0-9]+\.[0-9]+\.[0-9]+$'
 ERRORS=0
 
@@ -111,9 +110,13 @@ check() {
         galaxy_version="$(yaml_value "$GALAXY" version)"
         [ "$galaxy_version" = "$version" ] \
             || error "deploy/ansible/galaxy.yml: version $galaxy_version differs from pom.xml version $version."
-        role_version="$(yaml_value "$ROLE_DEFAULTS" omb_version)"
-        [ "$role_version" = "$version" ] \
-            || error "deploy/ansible/roles/omb_rhel/defaults/main.yml: omb_version $role_version differs from pom.xml version $version."
+        local defaults
+        for defaults in "$ROOT"/deploy/ansible/roles/*/defaults/main.yml; do
+            [ -f "$defaults" ] || continue
+            role_version="$(yaml_value "$defaults" omb_version)"
+            [ "$role_version" = "$version" ] \
+                || error "${defaults#"$ROOT"/}: omb_version $role_version differs from pom.xml version $version."
+        done
     fi
 
     if ! grep -q '^## \[Unreleased\][[:space:]]*$' "$CHANGELOG"; then
@@ -167,7 +170,7 @@ case "$COMMAND" in
         check || exit 1
         version="$(pom_version)"
         if tag_exists "$version"; then
-            error "version $version is already released; raise it in pom.xml, deploy/helm/omb/Chart.yaml (version and appVersion) and deploy/ansible/galaxy.yml with omb_version in deploy/ansible/roles/omb_rhel/defaults/main.yml, see docs/releasing.md."
+            error "version $version is already released; raise it in pom.xml, deploy/helm/omb/Chart.yaml (version and appVersion) and deploy/ansible/galaxy.yml with omb_version in deploy/ansible/roles/*/defaults/main.yml, see docs/releasing.md."
             exit 1
         fi
         ;;

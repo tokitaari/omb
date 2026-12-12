@@ -30,6 +30,15 @@ change.
   `org.opencontainers.image.licenses=Apache-2.0`, and the pom, the Helm chart and the Ansible
   collection name the license. The license files of the base image and the Java runtime stay in
   the image.
+- Releases publish the Helm chart as an OCI artifact `oci://ghcr.io/tokitaari/charts/omb`, signed
+  with Sigstore cosign like the image (#44). The chart stays attached to the GitHub release.
+- The Ansible role `omb_kubernetes` installs or upgrades the bridge on Kubernetes or OpenShift from
+  that chart (#44): it keeps passwords in a Secret, restarts the bridge when one changes, waits until
+  the bridge is ready and rolls back a release that does not get ready. It reads the same variables
+  as the RHEL role.
+- `docs/kubernetes-deployment.md` describes GitOps with Argo CD (examples in `deploy/gitops/argocd`),
+  the Ansible role and plain Helm, how to keep passwords out of Git and how to verify the chart's
+  signature (#44).
 
 ### Changed
 - The image is hardened (#37): its Java runtime is cut down with jlink from Eclipse Temurin 21 to
@@ -40,7 +49,7 @@ change.
   of 155, and the image is about half the size. The image runs as user `nonroot` (65532), the Helm
   chart's default user, group and fsGroup ids follow, and the image works with any other user id.
 - `dev/release.sh check` also requires the Ansible collection's version and the role's
-  `omb_version` to equal the version in `pom.xml` (#42).
+  `omb_version` to equal the version in `pom.xml` (#42), for every role of the collection (#44).
 
 ## [0.2.0] - 2026-12-11
 
