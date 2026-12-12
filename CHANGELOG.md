@@ -14,6 +14,17 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The README explains how to try a released image locally with PostgreSQL only (#45).
+
+### Fixed
+- The bridge refuses to start when `spring.config.location` or `spring.config.additional-location`
+  names a folder where a file is expected, and its log names the folder (#45). Spring Boot skipped
+  such a folder without an error, and `docker run -v` creates an empty folder when the mounted file
+  does not exist on the host: the bridge then started without the settings of that file, for
+  example without any user who can log in. Locations marked `optional:` or ending in `/` are not
+  checked.
+
 ## [0.2.0] - 2026-12-12
 
 Security hardening of the bridge, its build and its deployment, an optional built-in PostgreSQL
