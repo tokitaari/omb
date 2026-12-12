@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# End-to-end test of the Ansible role tokitaari.omb.omb_rhel (Podman Quadlet). See
+# docs/testing/test-catalog.md (T-180 to T-186).
+#
+# Runs a systemd container with Podman 5 (e2e/rhel/Dockerfile, Ubuntu-based because RHEL packages
+# need a subscription) as the target host, loads the images into its Podman, applies the role with
+# a PostgreSQL container and a RabbitMQ route, and checks the result. SELinux, dnf and firewalld are
+# RHEL-specific and not covered here: check them on a RHEL 9 host.
+# Prerequisites: docker, ansible-playbook with the collections containers.podman and ansible.posix
+# (pip install ansible), the image omb:<version in pom.xml>, rabbitmq:4.4.1-management and the
+# PostgreSQL image of the role's defaults, registry:3.
+# Usage: e2e/rhel-quadlet-e2e.sh          (keeps the container omb-rhel afterwards for inspection)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION="$(dev/release.sh version)"
+HOST=omb-rhel
+PG_IMAGE=$(sed -n 's/^omb_postgres_image: //p' deploy/ansible/roles/omb_rhel/defaults/main.yml)
+PASSED=0
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+step() { echo; echo "=== $*"; }
+pass() { echo "PASS: $*"; PASSED=$((PASSED + 1)); }
+fail() { echo "FAIL: $*"; exit 1; }
+on() { docker exec -i "$HOST" "$@"; }
+eventually() {
+  local timeout=$1; shift
+  local end=$((SECONDS + timeout))
+  until "$@" >/dev/null 2>&1; do
+    [ $SECONDS -ge $end ] && return 1
+    sleep 2
+  done
+}
+rabbit() { on curl -sf -u omb:omb-secret -H 'content-type: application/json' "$@"; }
+queue_messages() { rabbit "http://127.0.0.1:15672/api/queues/%2F/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["messages"])'; }
+playbook() {
+  ANSIBLE_COLLECTIONS_PATH="$WORK/collections" ANSIBLE_HOST_KEY_CHECKING=False ANSIBLE_NOCOLOR=1 \
+    ansible-playbook -i "$WORK/inventory.yml" deploy/ansible/playbooks/rhel.yml "$@"
+}
+
+step "Target host: systemd container with Podman"
+docker rm -f "$HOST" >/dev/null 2>&1 || true
+docker image inspect omb-e2e/systemd-podman >/dev/null 2>&1 || fail "build e2e/rhel/Dockerfile first (see its header)"
+docker run -d --name "$HOST" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+  --tmpfs /run --tmpfs /run/lock omb-e2e/systemd-podman >/dev/null
+eventually 60 on systemctl is-system-running --wait || on systemctl is-system-running || true
+for image in "omb:$VERSION" rabbitmq:4.4.1-management "${PG_IMAGE%@*}" registry:3; do
+  docker save "$image" | docker exec -i "$HOST" podman load -q >/dev/null
+done
+# The role refers to the published image name and the pinned PostgreSQL digest; tag the local copies.
+on podman tag "docker.io/library/omb:$VERSION" "ghcr.io/tokitaari/omb:$VERSION"
+pg_id=$(on podman image inspect --format '{{.Id}}' "${PG_IMAGE%@*}")
+# A test broker on the bridge's network, as a Quadlet of its own (not part of the role).
+on mkdir -p /etc/containers/systemd
+on sh -c 'cat > /etc/containers/systemd/rabbitmq.container' <<'EOF'
+[Container]
+Image=docker.io/library/rabbitmq:4.4.1-management
+ContainerName=rabbitmq
+Network=omb.network
+PublishPort=127.0.0.1:15672:15672
+Environment=RABBITMQ_DEFAULT_USER=omb
+Environment=RABBITMQ_DEFAULT_PASS=omb-secret
+Tmpfs=/var/lib/rabbitmq:rw,mode=1777
+EOF
+
+mkdir -p "$WORK/collections/ansible_collections/tokitaari"
+ln -s "$PWD/deploy/ansible" "$WORK/collections/ansible_collections/tokitaari/omb"
+cat > "$WORK/inventory.yml" <<EOF
+omb:
+  hosts:
+    $HOST:
+      ansible_connection: community.docker.docker
+      ansible_python_interpreter: /usr/bin/python3
+      omb_database: container
+      omb_database_password: db-secret-e2e
+      # The local copy of the pinned PostgreSQL image (the test host cannot pull).
+      omb_postgres_image: $pg_id
+      omb_auto_update: true
+      omb_environment:
+        RABBITMQ_HOST: rabbitmq
+        OMB_IBMMQ_ENABLED: "false"
+      omb_secrets:
+        RABBITMQ_PASSWORD: omb-secret
+      omb_config: |
+        omb:
+          routes:
+            - id: rhel-route
+              source: {type: rabbitmq, queue: rhel.in}
+              target: {type: rabbitmq, queue: rhel.out}
+              transform: "\$simple{body.toUpperCase()}"
+EOF
+
+step "T-180 The role installs and starts the bridge with its database"
+playbook > "$WORK/run1.log" || { tail -40 "$WORK/run1.log"; fail "first playbook run failed"; }
+on systemctl start rabbitmq.service
+eventually 120 rabbit http://127.0.0.1:15672/api/overview -o /dev/null || fail "test broker did not start"
+on systemctl is-active omb-postgres.service omb.service >/dev/null || fail "services not active"
+[ "$(on podman inspect --format '{{.State.Health.Status}}' omb)" = healthy ] || fail "bridge not healthy"
+on curl -sf http://127.0.0.1:8081/actuator/health/readiness >/dev/null || fail "readiness not UP"
+pass "T-180 omb-postgres.service and omb.service active, bridge healthy and ready"
+
+step "T-181 A second run changes nothing"
+playbook > "$WORK/run2.log" || { tail -40 "$WORK/run2.log"; fail "second playbook run failed"; }
+grep -Eq "$HOST +: ok=[0-9]+ +changed=0 " "$WORK/run2.log" || { grep -A3 "PLAY RECAP" "$WORK/run2.log"; fail "second run changed something"; }
+pass "T-181 second run: changed=0"
+
+step "T-182 Messages flow through the bridge"
+for q in rhel.in rhel.out; do rabbit -X PUT "http://127.0.0.1:15672/api/queues/%2F/$q" -d '{"durable":true}' >/dev/null || true; done
+rabbit -X POST "http://127.0.0.1:15672/api/exchanges/%2F/amq.default/publish" \
+  -d '{"properties":{"delivery_mode":2,"message_id":"rhel-1","content_type":"text/plain"},"routing_key":"rhel.in","payload":"hello from quadlet","payload_encoding":"string"}' >/dev/null
+eventually 60 bash -c "[ \"\$(docker exec $HOST curl -sf -u omb:omb-secret http://127.0.0.1:15672/api/queues/%2F/rhel.out | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"messages\"])')\" -ge 1 ]" \
+  || fail "message did not reach rhel.out"
+payload=$(rabbit -X POST "http://127.0.0.1:15672/api/queues/%2F/rhel.out/get" -d '{"count":1,"ackmode":"ack_requeue_true","encoding":"auto"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["payload"])')
+[ "$payload" = "HELLO FROM QUADLET" ] || fail "unexpected payload $payload"
+[ "$(on podman exec omb-postgres psql -U omb -d omb -tAc "select count(*) from camel_messageprocessed where messageid = 'rhel-1'")" = 1 ] \
+  || fail "message id not stored in the database container"
+pass "T-182 rhel.in -> rhel.out upper-cased, id stored in omb-postgres"
+
+step "T-183 The bridge container is locked down and holds no passwords"
+inspect() { on podman inspect --format "$1" omb; }
+[ "$(on podman top omb huser | awk 'NR==2 {print $1}')" = 65532 ] || fail "bridge does not run as 65532"
+[ "$(inspect '{{.HostConfig.ReadonlyRootfs}}')" = true ] || fail "root filesystem not read-only"
+[ "$(inspect '{{.EffectiveCaps}}')" = "[]" ] || fail "capabilities left: $(inspect '{{.EffectiveCaps}}')"
+inspect '{{json .HostConfig.SecurityOpt}}' | grep -q no-new-privileges || fail "no-new-privileges missing"
+inspect '{{json .HostConfig.PortBindings}}' | grep -q '"HostIp":"127.0.0.1","HostPort":"8081"' || fail "management port not local only"
+for secret in db-secret-e2e omb-secret; do
+  on sh -c "grep -rq '$secret' /etc/containers/systemd/omb* /etc/systemd/system/omb* /etc/omb" && fail "password $secret in a unit or config file"
+  inspect '{{json .Config.Env}}' | grep -q "$secret" && fail "password $secret visible in podman inspect"
+done
+on podman exec omb java -version >/dev/null 2>&1 || fail "java missing"
+on podman exec omb sh -c true >/dev/null 2>&1 && fail "image has a shell"
+pass "T-183 user 65532, read-only, no capabilities, no new privileges, management port on 127.0.0.1, no passwords in units, files or inspect, no shell"
+
+step "T-184 Restart keeps the data; the daily dump writes a backup"
+on systemctl restart omb.service
+on systemctl is-active omb.service >/dev/null || fail "bridge not active after restart"
+rabbit -X POST "http://127.0.0.1:15672/api/exchanges/%2F/amq.default/publish" \
+  -d '{"properties":{"delivery_mode":2,"message_id":"rhel-1","content_type":"text/plain"},"routing_key":"rhel.in","payload":"duplicate","payload_encoding":"string"}' >/dev/null
+sleep 10
+[ "$(queue_messages rhel.out)" = 1 ] || fail "duplicate rhel-1 was delivered after the restart"
+on systemctl start omb-postgres-backup.service
+on sh -c 'ls /var/lib/omb/backup/omb-*.dump' >/dev/null || fail "no dump written"
+on systemctl is-enabled omb-postgres-backup.timer podman-auto-update.timer >/dev/null || fail "timers not enabled"
+[ "$(on podman inspect --format '{{index .Config.Labels "io.containers.autoupdate"}}' omb)" = registry ] \
+  || fail "omb container not under auto-update"
+pass "T-184 duplicate dropped after restart, dump in /var/lib/omb/backup, backup and auto-update timers enabled, bridge labelled for auto-update"
+
+step "T-185 A failing health check restarts the bridge"
+before=$(on systemctl show omb.service -p NRestarts --value)
+# Freeze the JVM with SIGSTOP (podman pause would also suspend the health checks): the probe's
+# HTTP request gets no answer and times out.
+on kill -STOP "$(on podman inspect --format '{{.State.Pid}}' omb)"
+eventually 240 bash -c "[ \$(docker exec $HOST systemctl show omb.service -p NRestarts --value) -gt $before ]" || fail "not restarted"
+eventually 240 bash -c "[ \"\$(docker exec $HOST podman inspect --format '{{.State.Health.Status}}' omb)\" = healthy ]" || fail "not healthy again"
+pass "T-185 frozen bridge was killed by its health check and restarted by systemd (restarts $before -> $(on systemctl show omb.service -p NRestarts --value))"
+
+step "T-186 podman auto-update rolls back an image that does not become healthy"
+# A local registry stands in for ghcr.io: the bridge runs from it, then a broken image is pushed
+# under the same tag. Broken = the JVM only prints its version and exits, so it never gets healthy.
+on sh -c 'printf "[[registry]]\nlocation = \"localhost:5000\"\ninsecure = true\n" > /etc/containers/registries.conf.d/50-e2e.conf'
+on sh -c 'printf "[Container]\nImage=docker.io/library/registry:3\nContainerName=registry\nPublishPort=127.0.0.1:5000:5000\n" > /etc/containers/systemd/registry.container'
+on systemctl daemon-reload
+on systemctl start registry.service
+eventually 30 on curl -sf http://127.0.0.1:5000/v2/ || fail "registry did not start"
+on podman tag "docker.io/library/omb:$VERSION" localhost:5000/omb:rhel-e2e
+on podman push -q localhost:5000/omb:rhel-e2e
+playbook -e omb_image=localhost:5000/omb -e omb_version=rhel-e2e > "$WORK/run3.log" \
+  || { tail -40 "$WORK/run3.log"; fail "playbook run with the local registry failed"; }
+eventually 240 bash -c "[ \"\$(docker exec $HOST podman inspect --format '{{.State.Health.Status}}' omb)\" = healthy ]" \
+  || fail "bridge from the local registry not healthy"
+good=$(on podman inspect --format '{{.Image}}' omb)
+printf 'FROM omb:%s\nENTRYPOINT ["java", "-version"]\n' "$VERSION" | docker build -q -t omb-e2e/broken - >/dev/null
+docker save omb-e2e/broken | on podman load -q >/dev/null
+on podman tag docker.io/omb-e2e/broken:latest localhost:5000/omb:rhel-e2e
+on podman push -q localhost:5000/omb:rhel-e2e
+on podman auto-update --format '{{.Unit}} {{.Updated}}' > "$WORK/auto-update.log" 2>&1 || true
+grep -q "omb.service rolled back" "$WORK/auto-update.log" || { cat "$WORK/auto-update.log"; fail "no rollback reported"; }
+[ "$(on podman inspect --format '{{.Image}}' omb)" = "$good" ] || fail "bridge does not run the previous image"
+on systemctl is-active omb.service >/dev/null || fail "bridge not active after the rollback"
+pass "T-186 broken image pushed, podman auto-update reported 'rolled back', bridge active on the previous image"
+
+echo
+echo "All $PASSED end-to-end checks passed."

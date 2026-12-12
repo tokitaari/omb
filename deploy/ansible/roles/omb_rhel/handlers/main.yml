@@ -1,0 +1,6 @@
+---
+- name: Restart omb
+  ansible.builtin.systemd_service:
+    name: omb.service
+    state: restarted
+    daemon_reload: true

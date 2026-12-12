@@ -859,6 +859,22 @@ Chart tests: `python3 -m unittest discover -s deploy/helm/omb/tests`.
 End-to-end tests in a local [kind](https://kind.sigs.k8s.io/) cluster: `e2e/kind-e2e.sh`, and for the
 built-in PostgreSQL `e2e/kind-e2e-postgresql.sh` (installs the CloudNativePG operator).
 
+## Red Hat Enterprise Linux 9 (Podman Quadlet)
+
+On RHEL 9 the bridge runs as the same image, managed by systemd through Podman Quadlet. The Ansible
+collection `tokitaari.omb` in [deploy/ansible](deploy/ansible/README.md) installs it: role
+`omb_rhel` writes the configuration to `/etc/omb`, stores passwords as Podman secrets, starts
+`omb.service` (and, if wanted, PostgreSQL as `omb-postgres.service` with a daily dump), opens
+firewalld and switches on `podman auto-update` with rollback to the previous image when a new one
+does not become healthy. Needs RHEL 9.5 or later (Podman 5).
+
+```sh
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.3.0'
+ansible-playbook -i inventory.yml deploy/ansible/playbooks/rhel.yml --ask-vault-pass
+```
+
+Tests: `python3 -m unittest discover -s deploy/ansible/tests` and `e2e/rhel-quadlet-e2e.sh`.
+
 ## Releases
 
 Releases are listed under [GitHub releases](https://github.com/tokitaari/omb/releases), with the

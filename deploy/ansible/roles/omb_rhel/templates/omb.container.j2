@@ -1,0 +1,62 @@
+# {{ ansible_managed | default('Managed by Ansible (tokitaari.omb.omb_rhel)') }}
+[Unit]
+Description=Open Message Bridge
+Wants=network-online.target
+{% if omb_database == 'container' %}
+Requires=omb-postgres.service
+After=network-online.target omb-postgres.service
+{% else %}
+After=network-online.target
+{% endif %}
+
+[Container]
+Image={{ omb_image }}:{{ omb_version }}
+ContainerName=omb
+Network=omb.network
+PublishPort={{ omb_http_port }}:8080
+PublishPort={{ omb_management_address }}:{{ omb_management_port }}:8081
+Volume={{ omb_config_dir }}:/config:ro,Z
+Environment=SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/config/application.yml
+{% if omb_database == 'container' %}
+Environment=OMB_DB_URL=jdbc:postgresql://omb-postgres:5432/omb
+Environment=OMB_DB_USER=omb
+{% else %}
+Environment=OMB_DB_URL={{ omb_database_url }}
+Environment=OMB_DB_USER={{ omb_database_user }}
+{% endif %}
+{% for name, value in omb_environment | dictsort %}
+Environment={{ name }}={{ value }}
+{% endfor %}
+Secret=omb-db-password,type=env,target=OMB_DB_PASSWORD
+{% for name in omb_secrets | sort %}
+Secret=omb-{{ name | lower | replace('_', '-') }},type=env,target={{ name }}
+{% endfor %}
+# The image runs as a non-root user without shell; the root filesystem stays read-only.
+ReadOnly=true
+Tmpfs=/tmp
+DropCapability=ALL
+NoNewPrivileges=true
+LogDriver=journald
+# The image has no shell or curl: the probe is a small Java class in the bridge's jar, started in
+# exec form (a plain string would need /bin/sh).
+HealthCmd=["java","-cp","/app/BOOT-INF/classes","io.github.tokitaari.omb.tools.HealthProbe"]
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=120s
+HealthOnFailure=kill
+# systemd reports the service as started only once the bridge is healthy, so podman auto-update
+# rolls back to the previous image when a new one does not become healthy.
+Notify=healthy
+{% if omb_auto_update %}
+AutoUpdate=registry
+{% endif %}
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+# Time for in-flight messages to finish.
+TimeoutStopSec=70
+
+[Install]
+WantedBy=multi-user.target

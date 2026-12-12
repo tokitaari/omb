@@ -1,0 +1,48 @@
+---
+# Image and version of the bridge. The version follows the collection's version.
+omb_image: ghcr.io/tokitaari/omb
+omb_version: "0.3.0"
+
+# Bridge configuration (omb.smb, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections,
+# omb.routes, ...), written to /etc/omb/application.yml. No passwords here: reference them as
+# ${NAME} and put the values into omb_secrets.
+omb_config: |
+  omb:
+    routes: []
+
+# Non-secret environment variables of the bridge, e.g. RABBITMQ_HOST, IBMMQ_CONN_NAME, OMB_CONFIG_SOURCE.
+omb_environment: {}
+
+# Passwords and connection strings, stored as Podman secrets and passed as environment variables of
+# the same name (e.g. RABBITMQ_PASSWORD, IBMMQ_PASSWORD, OMB_SMB_NAS_PASSWORD). Keep the values in
+# Ansible Vault. OMB_DB_PASSWORD is added from omb_database_password.
+omb_secrets: {}
+
+# Database: "external" (an existing PostgreSQL) or "container" (PostgreSQL as a second Quadlet
+# container on this host, with a volume and a daily dump).
+omb_database: external
+omb_database_url: jdbc:postgresql://localhost:5432/omb
+omb_database_user: omb
+omb_database_password: ""
+omb_postgres_image: docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+omb_postgres_backup_dir: /var/lib/omb/backup
+omb_postgres_backup_days: 7
+
+# Files copied to /etc/omb/tls (certificates and keys of RABBITMQ/IBM MQ connections), e.g.
+#   - {src: files/ca.crt, dest: ca.crt}
+# Refer to them as /config/tls/<dest> in omb_config or omb_environment.
+omb_tls_files: []
+
+# Ports: the web UI and API are published on all addresses, the management port (health, metrics)
+# only on omb_management_address. Set it to 0.0.0.0 for a Prometheus on another host.
+omb_http_port: 8080
+omb_management_port: 8081
+omb_management_address: 127.0.0.1
+# Open omb_http_port (and the management port when not local) in firewalld, if firewalld runs.
+omb_firewall: true
+
+# Update the image automatically (podman-auto-update.timer, daily) when the tag is moved in the
+# registry; a new container that does not become healthy is rolled back.
+omb_auto_update: true
+
+omb_config_dir: /etc/omb

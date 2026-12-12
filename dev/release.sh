@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Keeps the versions of the jar (pom.xml), the Helm chart (Chart.yaml), CHANGELOG.md and the git tag
+# Keeps the versions of the jar (pom.xml), the Helm chart (Chart.yaml), the Ansible collection, CHANGELOG.md and the git tag
 # equal, and tells the release workflow when to release. See docs/releasing.md.
 #
 # Usage: dev/release.sh [-C <project folder>] <command>
 #   version          print the version in pom.xml
-#   check            check that pom.xml, Chart.yaml and CHANGELOG.md fit together
+#   check            check that pom.xml, Chart.yaml, the Ansible collection and CHANGELOG.md fit together
 #   pr-check         check, and also fail if the version is already released (git tag exists)
 #   plan             print "release" if CHANGELOG.md has a section for the version and its git tag
 #                    does not exist yet, otherwise "none"
@@ -23,6 +23,8 @@ COMMAND="${1:-}"
 POM="$ROOT/pom.xml"
 CHART="$ROOT/deploy/helm/omb/Chart.yaml"
 CHANGELOG="$ROOT/CHANGELOG.md"
+GALAXY="$ROOT/deploy/ansible/galaxy.yml"
+ROLE_DEFAULTS="$ROOT/deploy/ansible/roles/omb_rhel/defaults/main.yml"
 SEMVER='^[0-9]+\.[0-9]+\.[0-9]+$'
 ERRORS=0
 
@@ -40,6 +42,11 @@ pom_version() {
 # A top-level key of Chart.yaml without quotes.
 chart_value() {
     sed -n "s/^$1:[[:space:]]*//p" "$CHART" | head -n 1 | tr -d "\"' \r"
+}
+
+# A top-level key of a YAML file without quotes.
+yaml_value() {
+    sed -n "s/^$2:[[:space:]]*//p" "$1" | head -n 1 | tr -d "\"' \r"
 }
 
 # Released versions of the CHANGELOG, newest first ("## [1.2.3] - 2026-12-11").
@@ -98,6 +105,16 @@ check() {
         || error "deploy/helm/omb/Chart.yaml: version $chart_version differs from pom.xml version $version."
     [ "$app_version" = "$version" ] \
         || error "deploy/helm/omb/Chart.yaml: appVersion $app_version differs from pom.xml version $version."
+    # The Ansible collection deploys the image of its own version by default.
+    if [ -f "$GALAXY" ]; then
+        local galaxy_version role_version
+        galaxy_version="$(yaml_value "$GALAXY" version)"
+        [ "$galaxy_version" = "$version" ] \
+            || error "deploy/ansible/galaxy.yml: version $galaxy_version differs from pom.xml version $version."
+        role_version="$(yaml_value "$ROLE_DEFAULTS" omb_version)"
+        [ "$role_version" = "$version" ] \
+            || error "deploy/ansible/roles/omb_rhel/defaults/main.yml: omb_version $role_version differs from pom.xml version $version."
+    fi
 
     if ! grep -q '^## \[Unreleased\][[:space:]]*$' "$CHANGELOG"; then
         error "CHANGELOG.md: the section \"## [Unreleased]\" is missing."
@@ -150,7 +167,7 @@ case "$COMMAND" in
         check || exit 1
         version="$(pom_version)"
         if tag_exists "$version"; then
-            error "version $version is already released; raise it in pom.xml and deploy/helm/omb/Chart.yaml (version and appVersion), see docs/releasing.md."
+            error "version $version is already released; raise it in pom.xml, deploy/helm/omb/Chart.yaml (version and appVersion) and deploy/ansible/galaxy.yml with omb_version in deploy/ansible/roles/omb_rhel/defaults/main.yml, see docs/releasing.md."
             exit 1
         fi
         ;;

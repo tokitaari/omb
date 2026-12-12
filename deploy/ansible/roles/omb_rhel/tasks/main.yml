@@ -1,0 +1,139 @@
+---
+- name: Check the variables
+  ansible.builtin.assert:
+    that:
+      - omb_database in ['external', 'container']
+      - omb_database_password | length > 0
+    fail_msg: omb_database must be external or container, and omb_database_password must be set (keep it in Ansible Vault).
+    quiet: true
+
+- name: Install Podman 5 with Quadlet (RHEL 9.5 or later)
+  ansible.builtin.dnf:
+    name: [podman, container-selinux]
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Create the configuration directory
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ omb_config_dir }}"
+    - "{{ omb_config_dir }}/tls"
+
+- name: Write the bridge configuration
+  ansible.builtin.copy:
+    content: "{{ omb_config }}"
+    dest: "{{ omb_config_dir }}/application.yml"
+    owner: root
+    group: root
+    # Read by the container's non-root user; holds no passwords (those are Podman secrets).
+    mode: "0644"
+  notify: Restart omb
+
+- name: Copy TLS certificates and keys
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ omb_config_dir }}/tls/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ omb_tls_files }}"
+  loop_control:
+    label: "{{ item.dest }}"
+  notify: Restart omb
+
+- name: Store passwords as Podman secrets
+  containers.podman.podman_secret:
+    name: "omb-{{ item.key | lower | replace('_', '-') }}"
+    data: "{{ item.value }}"
+    force: true
+    skip_existing: false
+  loop: "{{ omb_secrets | dict2items + [{'key': 'DB_PASSWORD', 'value': omb_database_password}] }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: true
+  notify: Restart omb
+
+- name: Write the Quadlet units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/containers/systemd/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ ['omb.network', 'omb.container'] + (['omb-postgres.volume', 'omb-postgres.container'] if omb_database == 'container' else []) }}"
+  notify: Restart omb
+
+- name: Write the database backup units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [omb-postgres-backup.service, omb-postgres-backup.timer]
+  when: omb_database == 'container'
+
+- name: Create the backup directory
+  ansible.builtin.file:
+    path: "{{ omb_postgres_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  when: omb_database == 'container'
+
+- name: Remove the database units when the database is external
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/containers/systemd/omb-postgres.container
+    - /etc/containers/systemd/omb-postgres.volume
+    - /etc/systemd/system/omb-postgres-backup.service
+    - /etc/systemd/system/omb-postgres-backup.timer
+  when: omb_database == 'external'
+
+- name: Generate the services from the Quadlet units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Start the database
+  ansible.builtin.systemd_service:
+    name: omb-postgres.service
+    state: started
+  when: omb_database == 'container'
+
+- name: Start the bridge
+  ansible.builtin.systemd_service:
+    name: omb.service
+    state: started
+
+- name: Enable the daily database dump
+  ansible.builtin.systemd_service:
+    name: omb-postgres-backup.timer
+    enabled: true
+    state: started
+  when: omb_database == 'container'
+
+- name: Enable automatic image updates
+  ansible.builtin.systemd_service:
+    name: podman-auto-update.timer
+    enabled: "{{ omb_auto_update }}"
+    state: "{{ 'started' if omb_auto_update else 'stopped' }}"
+
+- name: Check whether firewalld runs
+  ansible.builtin.service_facts:
+
+- name: Open the bridge's ports in firewalld
+  ansible.posix.firewalld:
+    port: "{{ item }}/tcp"
+    permanent: true
+    immediate: true
+    state: enabled
+  loop: "{{ [omb_http_port] + ([omb_management_port] if omb_management_address != '127.0.0.1' else []) }}"
+  when: omb_firewall and ansible_facts.services.get('firewalld.service', {}).get('state') == 'running'

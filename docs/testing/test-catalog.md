@@ -617,6 +617,32 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: by default the pod runs as `65532:65532` with fsGroup `65532`, `runAsNonRoot` and seccomp `RuntimeDefault`; with the API `security.openshift.io/v1` present (`--api-versions`) or `openshift=true` the pod security context holds only `runAsNonRoot` and seccomp, so OpenShift assigns user, group and fsGroup; `openshift=false` keeps the ids even on OpenShift; the container keeps no privilege escalation, a read-only root filesystem and all capabilities dropped; an own `podSecurityContext.runAsUser` is kept.
 - First run before the implementation: 3 of 5 failed (the ids were 10001 and never left out).
 
+### T-178 The health probe for container health checks
+- Class: `tools.HealthProbeTest` (5 tests), against a local `com.sun.net.httpserver.HttpServer`.
+- Expected: HTTP 200 gives exit code 0; 503 gives 1 with the status on stderr; an unreachable port gives 1; an endpoint that answers after 10 s gives 1 within 3 s (timeout 1 s); without argument the probe checks `http://127.0.0.1:8081/actuator/health/liveness`, with an argument that URI.
+- Did not compile before the implementation.
+
+### T-179 Ansible role omb_rhel: Quadlet units and lint
+- Script: `deploy/ansible/tests/test_omb_rhel.py` (9 tests), renders the role's templates with Jinja2 and the role's defaults; `python3 -m unittest discover -s deploy/ansible/tests`.
+- Expected: the collection version (`galaxy.yml`) and `omb_version` equal the version in `pom.xml`; `omb.container` runs the pinned image with `ReadOnly=true`, `DropCapability=ALL`, `NoNewPrivileges=true`, the configuration mounted `:ro,Z`, the management port published on `127.0.0.1` only; passwords appear only as `Secret=omb-<name>,type=env,target=<NAME>` lines, never as values; the health check is the probe of T-178 in exec form (`HealthCmd=["java",...]`, the image has no `/bin/sh`) with `HealthOnFailure=kill`, `Notify=healthy` and `AutoUpdate=registry`; with `omb_database: container` the bridge requires `omb-postgres.service` and points to `omb-postgres:5432`, the database is not published, runs read-only and has a `pg_isready` health check; the backup timer runs daily with `Persistent=true` and the service deletes dumps older than `omb_postgres_backup_days`; `omb_auto_update: false` leaves out `AutoUpdate`; `ansible-lint` with the production profile passes (skipped when not installed).
+- First run before the implementation: all failed (no role). The exec form was added after the live test (T-180) showed the plain string failing.
+
+### T-180 to T-186 RHEL 9 with Podman Quadlet, end to end
+- Script: `e2e/rhel-quadlet-e2e.sh`. Target host: a systemd container with Podman 5.4 (`e2e/rhel/Dockerfile`, Ubuntu 25.10, because RHEL packages need a subscription), the images loaded into its Podman, a RabbitMQ test broker as a Quadlet unit of its own; the role is applied with `omb_database: container`, a RabbitMQ route `rhel.in` -> `rhel.out` with an upper-case transform and `RABBITMQ_PASSWORD` as Podman secret.
+- T-180: the playbook passes; `omb-postgres.service` and `omb.service` are active, the bridge is `healthy` and its readiness is `UP`.
+- T-181: a second run reports `changed=0`.
+- T-182: a message `hello from quadlet` with id `rhel-1` arrives in `rhel.out` as `HELLO FROM QUADLET`; the id is stored in `camel_messageprocessed` of `omb-postgres`.
+- T-183: the bridge runs as user 65532, read-only, without capabilities and with no-new-privileges; port 8081 is bound to `127.0.0.1`; neither password is in the role's unit files, `/etc/omb` or `podman inspect`; the image has no shell.
+- T-184: after `systemctl restart omb` the same id `rhel-1` is dropped as a duplicate; `omb-postgres-backup.service` writes `/var/lib/omb/backup/omb-<time>.dump`; the backup timer and `podman-auto-update.timer` are enabled; the container carries `io.containers.autoupdate=registry`.
+- T-185: the JVM is frozen with SIGSTOP; the health check times out, Podman kills the container and systemd restarts it (`NRestarts` rises), and it becomes healthy again.
+- T-186: with a local registry as image source the bridge runs and is healthy; a broken image (the JVM prints its version and exits) is pushed under the same tag; `podman auto-update` reports `rolled back`, and the bridge runs the previous image and is active.
+- Not covered (RHEL-specific): SELinux in enforcing mode, `dnf` and firewalld; see the manual checks.
+
+### T-187 The Ansible collection carries the project's version
+- Class: `dev.ReleaseScriptTest#theAnsibleCollectionCarriesTheSameVersion`, on a small project as T-139.
+- Expected: with `deploy/ansible/galaxy.yml` version and `omb_version` of the role `omb_rhel` equal to the pom version, `check` passes; a different galaxy version fails naming `deploy/ansible/galaxy.yml`, a different `omb_version` fails naming `roles/omb_rhel/defaults/main.yml`, and `pr-check` fails too; projects without a collection are not checked (T-139 to T-142).
+- First run before the implementation: failed (`check` passed with differing versions).
+
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
 - Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
@@ -999,6 +1025,20 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | Section 8 of `docs/start-dev.md` pasted block by block into an interactive zsh 5.9 after `docker compose --profile servicebus down`: `up -d --wait`, setup exit code 0, bridge with six routes, `--verify` PASS for all three pairs; `source dev/loopback-setup.sh` in zsh refuses with a message and leaves the shell running; `zsh dev/loopback-setup.sh --dry-run` runs with bash | OK |
 | First cold run from zsh: the script stopped with `curl: (56) Recv failure` because the RabbitMQ management API answered some seconds after the container was healthy; the script now waits for it (up to 60 s) | fixed |
 | The fixed script with bash 3.2.57: setup exit code 0, `--verify` PASS for all three pairs; with the bridge stopped and `VERIFY_TIMEOUT=5` FAIL for each pair, exit code 1; with the bash 5 of Linux still PASS | OK |
+
+## Manual live checks (RHEL 9 with Podman Quadlet)
+
+Image `omb:0.3.0` with the health probe, `e2e/rhel-quadlet-e2e.sh` in the cloud build environment.
+Screenshots in the project files under `omb/rhel-quadlet/`.
+
+| Check | Expected | Result 2026-12-12 |
+|---|---|---|
+| `e2e/rhel-quadlet-e2e.sh` | T-180 to T-186 pass | All 7 passed (01) |
+| Target host after the run: services, timers, backup, `podman auto-update` with a broken image | Both services active and healthy, two timers, one dump, `rolled back` | As expected (02) |
+| `/etc/containers/systemd/omb.container` as written by the role | No passwords, restrictions as in T-179 | As expected (03) |
+| First runs of the end-to-end test | | Found and fixed: the health check as plain string needs `/bin/sh`, which the image does not have, so the bridge never became healthy and systemd killed it after the start timeout; now exec form |
+| Ubuntu 26.04 (systemd 259) as target host | | Does not boot in the build environment ("Failed to set RLIMIT_CORE"), hence Ubuntu 25.10 (systemd 257, Podman 5.4 as in RHEL 9.6) |
+| Real RHEL 9 host with SELinux enforcing, `dnf`, firewalld | Role passes, no AVC denials | Not done: no RHEL host in the build environment; to be checked on a customer test host |
 
 ## Results
 

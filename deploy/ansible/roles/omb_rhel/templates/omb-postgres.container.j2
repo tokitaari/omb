@@ -1,0 +1,33 @@
+# {{ ansible_managed | default('Managed by Ansible (tokitaari.omb.omb_rhel)') }}
+[Unit]
+Description=PostgreSQL for Open Message Bridge
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image={{ omb_postgres_image }}
+ContainerName=omb-postgres
+Network=omb.network
+# Reachable only by containers on the omb network, not published on the host.
+Volume=omb-postgres.volume:/var/lib/postgresql
+Environment=POSTGRES_DB=omb
+Environment=POSTGRES_USER=omb
+Secret=omb-db-password,type=env,target=POSTGRES_PASSWORD
+ReadOnly=true
+Tmpfs=/tmp
+Tmpfs=/var/run/postgresql
+NoNewPrivileges=true
+LogDriver=journald
+HealthCmd=pg_isready -U omb -d omb
+HealthInterval=10s
+HealthRetries=6
+HealthStartPeriod=60s
+HealthOnFailure=kill
+Notify=healthy
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

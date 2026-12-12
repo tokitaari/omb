@@ -17,6 +17,14 @@ change.
 ### Added
 - The Helm chart runs on OpenShift (#37): it detects OpenShift (`openshift: auto`) and leaves out the
   fixed user, group and fsGroup ids, which the `restricted-v2` security context constraint assigns.
+- The Ansible collection `tokitaari.omb` deploys the bridge on Red Hat Enterprise Linux 9 with Podman
+  Quadlet (#42): its role `omb_rhel` runs the image as a systemd service with the same restrictions
+  as on Kubernetes, keeps passwords in Podman secrets, can run PostgreSQL as a second container with
+  a daily dump, opens firewalld and updates the image with `podman auto-update`, which rolls back
+  to the previous image when a new one does not become healthy.
+- The image contains a health probe without shell or curl (#42):
+  `java -cp /app/BOOT-INF/classes io.github.tokitaari.omb.tools.HealthProbe` checks the liveness
+  endpoint, for container health checks outside Kubernetes.
 
 ### Changed
 - The image is hardened (#37): its Java runtime is cut down with jlink from Eclipse Temurin 21 to
@@ -26,6 +34,8 @@ change.
   longer needed. A scan with Trivy finds 10 low or unrated findings in the operating system instead
   of 155, and the image is about half the size. The image runs as user `nonroot` (65532), the Helm
   chart's default user, group and fsGroup ids follow, and the image works with any other user id.
+- `dev/release.sh check` also requires the Ansible collection's version and the role's
+  `omb_version` to equal the version in `pom.xml` (#42).
 
 ## [0.2.0] - 2026-12-11
 
