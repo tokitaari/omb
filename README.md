@@ -869,7 +869,7 @@ firewalld and switches on `podman auto-update` with rollback to the previous ima
 does not become healthy. Needs RHEL 9.5 or later (Podman 5).
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.2.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.2.1'
 ansible-playbook -i inventory.yml deploy/ansible/playbooks/rhel.yml --ask-vault-pass
 ```
 
@@ -890,7 +890,7 @@ released version and run these commands from the root of this repository, so tha
 `vera-pass`) exists:
 
 ```sh
-OMB_VERSION=0.2.0
+OMB_VERSION=0.2.1
 docker network create omb-test
 docker run -d --name omb-db --network omb-test -e POSTGRES_DB=omb -e POSTGRES_USER=omb -e POSTGRES_PASSWORD=omb-secret postgres:18.7
 docker run -d --name omb --network omb-test -p 8080:8080 -p 8081:8081 \
