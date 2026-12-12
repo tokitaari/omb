@@ -14,6 +14,11 @@ change.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
+A fix for a start without users when a mounted configuration file is missing, and dependency
+updates.
+
 ### Added
 - The README explains how to try a released image locally with PostgreSQL only (#45).
 
@@ -24,6 +29,12 @@ change.
   does not exist on the host: the bridge then started without the settings of that file, for
   example without any user who can log in. Locations marked `optional:` or ending in `/` are not
   checked.
+
+### Changed
+- The CI workflow downloads the jar for the vulnerability scan with `actions/download-artifact`
+  8.0.2 instead of 7.0.0 (#46, from Dependabot #38).
+- The TLS tests generate their certificates with Bouncy Castle `bcpkix-jdk18on` 1.87 instead of
+  1.85 (#46, from Dependabot #40); test scope only, not part of the jar or the image.
 
 ## [0.2.0] - 2026-12-12
 
@@ -434,6 +445,7 @@ The first release: everything built so far.
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.2.1...HEAD
+[0.2.1]: https://github.com/tokitaari/omb/compare/0.2.0...0.2.1
 [0.2.0]: https://github.com/tokitaari/omb/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/tokitaari/omb/releases/tag/0.1.0
