@@ -24,7 +24,7 @@
     roll it out through Git; applying it here needs <code>omb.config.source=database</code>.</p>
 
   <form id="workspace" th:fragment="workspace" th:action="@{/config/apply}" method="post"
-        hx-target="#workspace" hx-swap="outerHTML">
+        hx-target:inherited="#workspace" hx-swap:inherited="outerHTML">
     <input type="hidden" name="format" th:value="${format}">
     <ul class="errors" th:if="${formErrors}"><li th:each="e : ${formErrors}" th:text="${e}">error</li></ul>
     <p class="flash ok" th:if="${formMessage}" th:text="${formMessage}">changed</p>

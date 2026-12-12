@@ -24,7 +24,16 @@
     if (e.target.matches('[data-endpoint-type]')) { ombEndpointFields(document); }
     if (e.target.matches('[data-tls-mode]')) { ombTlsFields(document); }
   });
-  document.addEventListener('htmx:afterSettle', function () { ombEndpointFields(document); ombTlsFields(document); });
+  // htmx 4 sends the name and value of a clicked button only for submit buttons. The Edit and Remove
+  // buttons of the configuration page are plain buttons (Enter in a field must not trigger them), so
+  // their name and value (the route id or connection name) are added here, as htmx 2 did.
+  document.addEventListener('htmx:config:request', function (e) {
+    var button = e.target;
+    if (button.matches('button[type=button][name]') && button.form) {
+      e.detail.ctx.request.body.set(button.name, button.value);
+    }
+  });
+  document.addEventListener('htmx:after:settle', function () { ombEndpointFields(document); ombTlsFields(document); });
   document.addEventListener('DOMContentLoaded', function () { ombEndpointFields(document); ombTlsFields(document); });
 
   // Loads a YAML or JSON file into the draft; nothing is sent until Validate or Apply.
