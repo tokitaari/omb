@@ -7,7 +7,7 @@ the same hardened image as on Kubernetes (`ghcr.io/tokitaari/omb`), managed by s
 |---|---|
 | `omb_rhel` | Installs Podman, writes the configuration and Quadlet units, stores passwords as Podman secrets, starts the bridge and, if wanted, a PostgreSQL container with a daily dump |
 
-The collection's version is the bridge's version: collection 0.3.0 deploys image 0.3.0 by default.
+The collection's version is the bridge's version: collection 0.2.0 deploys image 0.2.0 by default.
 
 ## Why Podman Quadlet
 
@@ -40,7 +40,7 @@ The collection's version is the bridge's version: collection 0.3.0 deploys image
 ## Installation
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.3.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.2.0'
 ```
 
 Or build the collection from a checkout: `ansible-galaxy collection build deploy/ansible`.
@@ -53,7 +53,7 @@ Or build the collection from a checkout: `ansible-galaxy collection build deploy
 omb:
   hosts:
     bridge01.example.com:
-      omb_version: "0.3.0"
+      omb_version: "0.2.0"
       omb_database: container
       omb_database_password: "{{ vault_omb_db_password }}"
       omb_environment:

@@ -1120,6 +1120,7 @@ Screenshots in the project files under `omb/rhel-quadlet/`.
 | 2026-12-11 | build and deployment hardening branch (on main after PR 32) | `mvn verify` and the chart tests | 458 run (307 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed. T-165 to T-169 failed before their changes; T-168 also caught a takeover bug (baseline at version 1 skipped the missing tables of a partial database) |
 | 2026-12-11 | build and deployment hardening branch after merging main (PR 35), with the 0.2.0 release cut | `mvn verify`, the chart tests and `dev/release.sh check`, `pr-check`, `plan` | 458 run (307 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed; `plan` prints `release` |
 | 2026-12-12 | SBOM fix branch (after the failed 0.2.0 release) | `mvn verify` and the chart tests; the dist commands of `release.yml` after a clean `mvn package` | 459 run (308 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed; the dist step produced `omb-0.2.0.jar`, `omb-0.2.0.cdx.json`, `omb-0.2.0.tgz` and `SHA256SUMS`. T-172 failed on a clean build before the fix |
+| 2026-12-12 | release 0.2.0 branch (version back from 0.3.0, which skipped the unpublished 0.2.0) | `mvn test`, the chart and Ansible tests, `dev/release.sh check`, `pr-check`, `plan` | 315 unit tests, 0 failures; chart and Ansible tests passed; `plan` prints `release` for 0.2.0 |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 

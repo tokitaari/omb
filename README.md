@@ -869,7 +869,7 @@ firewalld and switches on `podman auto-update` with rollback to the previous ima
 does not become healthy. Needs RHEL 9.5 or later (Podman 5).
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.3.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.2.0'
 ansible-playbook -i inventory.yml deploy/ansible/playbooks/rhel.yml --ask-vault-pass
 ```
 
