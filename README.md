@@ -882,6 +882,31 @@ changes in [CHANGELOG.md](CHANGELOG.md). The jar, the Helm chart, the image
 `ghcr.io/tokitaari/omb` and the git tag of a release carry the same version; how a release is
 made is described in [docs/releasing.md](docs/releasing.md).
 
+### Try a released image locally
+
+The image needs only PostgreSQL when RabbitMQ and IBM MQ are switched off. Set `OMB_VERSION` to a
+released version and run these commands from the root of this repository, so that
+`$PWD/config/dev-local.yml` (local users `ada` / `ada-pass`, `otto` / `otto-pass`, `vera` /
+`vera-pass`) exists:
+
+```sh
+OMB_VERSION=0.2.0
+docker network create omb-test
+docker run -d --name omb-db --network omb-test -e POSTGRES_DB=omb -e POSTGRES_USER=omb -e POSTGRES_PASSWORD=omb-secret postgres:18.7
+docker run -d --name omb --network omb-test -p 8080:8080 -p 8081:8081 \
+  -e OMB_DB_URL=jdbc:postgresql://omb-db:5432/omb -e OMB_DB_PASSWORD=omb-secret \
+  -e OMB_RABBITMQ_ENABLED=false -e OMB_IBMMQ_ENABLED=false \
+  -v "$PWD/config/dev-local.yml:/config/dev-local.yml:ro" \
+  -e SPRING_CONFIG_ADDITIONALLOCATION=file:/config/dev-local.yml \
+  "ghcr.io/tokitaari/omb:$OMB_VERSION"
+curl -s localhost:8081/actuator/health
+```
+
+The web UI is at http://localhost:8080. If the mounted file does not exist on the host, Docker
+creates an empty folder in its place; the bridge then refuses to start and names the folder in its
+log (`docker logs omb`). Remove both containers with `docker rm -f omb omb-db` and the network with
+`docker network rm omb-test`.
+
 ## Supply chain
 
 - The workflow `.github/workflows/ci.yml` also scans every pull request with

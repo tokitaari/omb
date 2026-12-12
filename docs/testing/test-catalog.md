@@ -648,6 +648,11 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `LICENSE` holds the full Apache License 2.0 text (terms, end of terms, appendix), `NOTICE` names Open Message Bridge with its copyright; the `Dockerfile` copies both to `/licenses/` and sets the label `org.opencontainers.image.licenses="Apache-2.0"`, `.dockerignore` lets both files into the build context, the release workflow sets the same label; `galaxy.yml` says `license: [Apache-2.0]` and the collection carries an identical copy of `LICENSE`; `Chart.yaml` has `artifacthub.io/license: Apache-2.0`; the pom names `Apache-2.0`.
 - First run before the implementation: failed (no `LICENSE`). The live image build then failed because `.dockerignore` kept `LICENSE` out of the build context; the test checks that too now.
 
+### T-189 A folder in place of a configuration file stops the start
+- Class: `config.ConfigLocationCheckTest` (6 tests).
+- Expected: a folder named in `spring.config.additional-location` or `spring.config.location` (with or without `file:`, also through the variable `SPRING_CONFIG_ADDITIONALLOCATION`) stops the start with a message that names the folder, says "is a folder, not a file" and mentions `docker run -v`; files, locations ending in `/`, `optional:` and `classpath:` locations pass; the check is registered in `META-INF/spring.factories` and stops a real `SpringApplication` start; a missing file already stops the start in Spring Boot ("cannot be found").
+- Did not compile before the implementation. Found when a `docker run -v` of a file that did not exist on the host made Docker create an empty folder, and the bridge started without users.
+
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
 - Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
