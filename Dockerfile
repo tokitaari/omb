@@ -1,29 +1,39 @@
-# Runtime image for Open Message Bridge.
+# Runtime image for Open Message Bridge: a Java runtime cut down with jlink on a distroless base
+# (no shell, no package manager), running as a non-root user.
 # Build the jar first:  mvn package -DskipTests
 # Then:                 docker build -t omb:"$(dev/release.sh version)" .
 # Released images: ghcr.io/tokitaari/omb:<version> (docs/releasing.md).
-# The base image is pinned by digest (a multi-platform index), so a build always uses the image that
-# was scanned; Dependabot proposes newer digests. Override BASE_IMAGE to use a registry mirror with
-# the same digest, e.g.
-#   --build-arg BASE_IMAGE=mirror.gcr.io/library/eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
-ARG BASE_IMAGE=eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
+#
+# Both base images are pinned by digest (multi-platform indexes), so a build always uses the images
+# that were scanned. To use a registry mirror, pass the same digest, e.g.
+#   --build-arg JDK_IMAGE=mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:<digest below>
+ARG JDK_IMAGE=eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d
+ARG RUNTIME_IMAGE=gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b
 
-FROM ${BASE_IMAGE} AS extract
+FROM ${JDK_IMAGE} AS build
+# Modules of the Java runtime: those jdeps finds in the jar plus those loaded at runtime by name
+# (jdk.charsets for IBM MQ code pages, jdk.crypto.ec for elliptic-curve TLS, Kerberos, DNS, locales).
+# ImageJavaModulesIT (T-176) fails when a dependency needs a module that is missing here.
+ARG JAVA_MODULES=java.base,java.compiler,java.desktop,java.instrument,java.management,java.naming,java.net.http,java.prefs,java.rmi,java.scripting,java.security.jgss,java.security.sasl,java.sql,java.sql.rowset,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.ec,jdk.httpserver,jdk.jfr,jdk.localedata,jdk.management,jdk.naming.dns,jdk.net,jdk.security.auth,jdk.security.jgss,jdk.unsupported,jdk.zipfs
+RUN jlink --add-modules "${JAVA_MODULES}" --include-locales=en,de \
+      --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output /jre
 WORKDIR /build
 COPY target/omb-*.jar app.jar
 # Split into layers so dependency layers are cached between releases.
 RUN java -Djarmode=tools -jar app.jar extract --layers --launcher --destination extracted
 
-FROM ${BASE_IMAGE}
-# Security updates that the base image does not have yet (the release scan fails on fixable ones).
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
-RUN groupadd --system --gid 10001 omb && useradd --system --uid 10001 --gid omb --no-create-home omb
+FROM ${RUNTIME_IMAGE}
+ENV JAVA_HOME=/opt/java \
+    PATH=/opt/java/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+COPY --from=build /jre /opt/java
 WORKDIR /app
-COPY --from=extract /build/extracted/dependencies/ ./
-COPY --from=extract /build/extracted/spring-boot-loader/ ./
-COPY --from=extract /build/extracted/snapshot-dependencies/ ./
-COPY --from=extract /build/extracted/application/ ./
-USER 10001:10001
+COPY --from=build /build/extracted/dependencies/ ./
+COPY --from=build /build/extracted/spring-boot-loader/ ./
+COPY --from=build /build/extracted/snapshot-dependencies/ ./
+COPY --from=build /build/extracted/application/ ./
+# The distroless user "nonroot". Files belong to root and are world-readable, so any user ID works,
+# including the random one OpenShift assigns.
+USER 65532:65532
 # 8080: web UI and API; 8081: probes and metrics (management port).
 EXPOSE 8080 8081
 ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]

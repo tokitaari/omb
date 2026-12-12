@@ -746,6 +746,16 @@ helm install omb deploy/helm/omb \
   -f my-values.yaml
 ```
 
+The image is hardened: its Java runtime is cut down with `jlink` from Eclipse Temurin 21 to the
+modules the bridge needs (listed in `ARG JAVA_MODULES` of the `Dockerfile`; `ImageJavaModulesIT`
+fails the build when a new dependency needs another one), on the distroless base
+`gcr.io/distroless/base-nossl-debian13:nonroot`, which holds only the C library, time zones and
+CA certificates: no shell, no package manager. It runs as user `nonroot` (65532), works with any
+other user id, and both base images are pinned by digest. To debug a running pod without a shell,
+attach a temporary container: `kubectl debug -it <pod> --image=busybox --target=omb`. To build
+behind a registry mirror, pass the same digests, e.g.
+`--build-arg JDK_IMAGE=mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:<digest from the Dockerfile>`.
+
 - Bridge routes and named connections (SMB, Service Bus, RabbitMQ, IBM MQ) go into `config` in the values (see
   `e2e/values-e2e.yaml`). Passwords and connection strings stay in the Secret: list extra keys under
   `secrets.extraEnv` and reference them as `${KEY}` in `config`.
@@ -758,6 +768,9 @@ helm install omb deploy/helm/omb \
   `podLabels: {azure.workload.identity/use: "true"}`.
 - Exactly one replica with the `Recreate` strategy: each route has a single consumer to keep order,
   so the chart refuses `replicaCount` other than 1.
+- OpenShift: the chart detects OpenShift (`openshift: auto`) and then leaves out the fixed user,
+  group and fsGroup ids, so the pod runs under the `restricted-v2` security context constraint with
+  the ids OpenShift assigns. Set `openshift: true` or `false` to override the detection.
 - Ports: the Service has port `http` (8080, web UI and API; the only one for the ingress) and port
   `management` (8081, probes and metrics; keep it inside the cluster).
 - Probes on port `management`: liveness `/actuator/health/liveness` (does not depend on brokers), readiness

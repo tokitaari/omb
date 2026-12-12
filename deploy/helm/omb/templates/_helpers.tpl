@@ -54,3 +54,21 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "omb.postgresqlBackupServerName" -}}
 {{- .Values.postgresql.backup.serverName | default (include "omb.postgresqlName" .) -}}
 {{- end -}}
+
+{{/* Whether the chart is installed on OpenShift: openshift true or false, or auto-detected. */}}
+{{- define "omb.openshift" -}}
+{{- if eq (toString .Values.openshift) "auto" -}}
+{{- or (.Capabilities.APIVersions.Has "security.openshift.io/v1") (.Capabilities.APIVersions.Has "security.openshift.io/v1/SecurityContextConstraints") -}}
+{{- else -}}
+{{- eq (toString .Values.openshift) "true" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* Pod security context; on OpenShift without fixed ids, which restricted-v2 assigns itself. */}}
+{{- define "omb.podSecurityContext" -}}
+{{- $context := deepCopy .Values.podSecurityContext -}}
+{{- if eq (include "omb.openshift" .) "true" -}}
+{{- $context = omit $context "runAsUser" "runAsGroup" "fsGroup" -}}
+{{- end -}}
+{{- toYaml $context -}}
+{{- end -}}

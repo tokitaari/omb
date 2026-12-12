@@ -14,6 +14,19 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The Helm chart runs on OpenShift (#37): it detects OpenShift (`openshift: auto`) and leaves out the
+  fixed user, group and fsGroup ids, which the `restricted-v2` security context constraint assigns.
+
+### Changed
+- The image is hardened (#37): its Java runtime is cut down with jlink from Eclipse Temurin 21 to
+  the modules the bridge needs, on the distroless base `gcr.io/distroless/base-nossl-debian13`
+  without shell or package manager, and both base images are pinned by digest. It replaces the
+  Ubuntu-based Temurin JRE image of 0.2.0, so the security updates installed with apt-get are no
+  longer needed. A scan with Trivy finds 10 low or unrated findings in the operating system instead
+  of 155, and the image is about half the size. The image runs as user `nonroot` (65532), the Helm
+  chart's default user, group and fsGroup ids follow, and the image works with any other user id.
+
 ## [0.2.0] - 2026-12-11
 
 Security hardening of the bridge, its build and its deployment, and an optional built-in PostgreSQL
