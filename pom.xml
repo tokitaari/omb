@@ -239,6 +239,12 @@
   <build>
     <plugins>
       <plugin>
+        <!-- Software bill of materials at META-INF/sbom/application.cdx.json (version and execution
+             from the Spring Boot parent, which only manages the plugin); the release attaches it. -->
+        <groupId>org.cyclonedx</groupId>
+        <artifactId>cyclonedx-maven-plugin</artifactId>
+      </plugin>
+      <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
         <executions>
