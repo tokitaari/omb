@@ -749,6 +749,31 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: with `omb.ui.hide-dead-letter-content=true` the page has no *Download* link, `GET /routes/hidden-content/dead-letters/<id>/content` answers 403 without the content, and the audit log has `dead-letter.download` `failed` with detail `content hidden (omb.ui.hide-dead-letter-content)`.
 - Failed before the fix (the page offered *Download*, from PR 34).
 
+### T-165 Helm chart: no service account token
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_pod_does_not_mount_a_service_account_token_by_default`.
+- Expected: `automountServiceAccountToken: false` in the pod by default, `true` when set.
+- Failed before the chart change.
+
+### T-166 Helm chart: optional NetworkPolicy
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_network_policy_is_optional_and_limits_traffic`.
+- Expected: no NetworkPolicy by default; with `networkPolicy.enabled=true` ingress to port `http` only from `ingressFrom`, to port `management` only from `metricsFrom`, egress to DNS (53 UDP/TCP) and the `egressPorts`.
+- Failed before the chart change.
+
+### T-167 Helm chart: warning for passwords in values
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_notes_warn_when_the_chart_creates_the_secret_from_values`.
+- Expected: the install notes warn when the chart creates Secret `omb` from values, and not with `secrets.existingSecret`.
+- Failed before the chart change.
+
+### T-168 Database migrations with Flyway
+- Class: `idempotency.DatabaseMigrationIT` (PostgreSQL in Testcontainers).
+- Expected: a new database gets all tables; a database made by the earlier `schema.sql` (with rows) is marked as version 0 (`0 BASELINE`, `1 SQL`) and keeps its rows; a database with only some of the tables gets the missing ones; with a migration user owning the tables, the bridge's user can insert into `OMB_AUDIT_LOG` but `UPDATE` and `DELETE` fail with `permission denied`.
+- Failed before Flyway was added.
+
+### T-169 Helm chart: optional migration user
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_optional_migration_user_owns_the_tables`.
+- Expected: no `OMB_DB_MIGRATION_*` env by default; with `database.migrationUsername` the user name as value and the password from key `OMB_DB_MIGRATION_PASSWORD` of the Secret, which the chart fills from `secrets.databaseMigrationPassword`.
+- Failed before the chart change.
+
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-*.jar`:
@@ -1041,6 +1066,8 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | 2026-12-11 | security hardening branch after merging main (PR 28, 30); its tests renumbered T-139 to T-158 | `mvn verify` and the chart tests | 439 run (299 unit + 140 integration), 0 failures, 0 errors, 0 skipped; chart: 26 run, 0 failures. T-158 failed before broker passwords got an empty default |
 | 2026-12-11 | security hardening branch after merging main (PR 33, 34) | `mvn verify` and the chart tests | 450 run (303 unit + 147 integration), 0 failures, 0 errors, 0 skipped; chart passed. T-159 failed before the download was refused |
 | 2026-12-11 | security hardening branch after merging main (PR 31, release 0.1.0); its tests renumbered T-144 to T-164 | `mvn verify` and the chart tests | 454 run (307 unit + 147 integration); 1 failure: `WebUiIT` (its version check from PR 31) read `/actuator/info` on the web port, now on the management port. After the fix `WebUiIT`, `ReleaseScriptTest` and the chart tests passed again with version 0.2.0 |
+| 2026-12-11 | build and deployment hardening branch (on main after PR 32) | `mvn verify` and the chart tests | 458 run (307 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed. T-165 to T-169 failed before their changes; T-168 also caught a takeover bug (baseline at version 1 skipped the missing tables of a partial database) |
+| 2026-12-11 | build and deployment hardening branch after merging main (PR 35), with the 0.2.0 release cut | `mvn verify`, the chart tests and `dev/release.sh check`, `pr-check`, `plan` | 458 run (307 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed; `plan` prints `release` |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -1228,6 +1255,17 @@ arm64 build needs QEMU, which this environment cannot install) and the image sta
 | `/actuator/info` | `build.version` 0.1.0 and `git.commit.id` with the short commit | Passed (02) |
 | Workflows | `actionlint` with `shellcheck` reports nothing; `dev/release.sh check` and `notes` also run with bash 3.2 and busybox | Passed |
 
+## Manual live checks (supply chain)
+
+Trivy 0.77.0 (`mirror.gcr.io/aquasec/trivy`, the digest pinned in the workflows) with
+`--scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`, as the workflows run it.
+
+| Check | Expected | Result 2026-12-11 |
+|---|---|---|
+| `rootfs` scan of `target/omb-0.2.0.jar` | No finding (proton-j is 0.35.0) | Passed; on `main` before this branch: CVE-2026-66274 (proton-j 0.34.1) |
+| `image` scan of the image built from the Dockerfile (base pinned by digest) | No finding | Failed at first: CVE-2026-136270 (glibc 2.43-2ubuntu2.7, fixed in 2ubuntu2.8) in the base image, also in the newest `21-jre`; passed after the Dockerfile installs the security updates |
+| `actionlint` on both workflows | No finding | Passed |
+
 ## Manual live checks (hardened image)
 
 Image `omb:0.2.0` built from the new `Dockerfile` (base images through `mirror.gcr.io` with the same
@@ -1243,5 +1281,6 @@ digests, because Docker Hub answered 429). Screenshots in the project files unde
 | Docker, compose profiles `tls` and `servicebus`, container with `--user 1000680000:0` (a random id as on OpenShift), `--read-only`, `--cap-drop ALL`, no new privileges, `dev/loopback-setup.sh --verify` | IBM MQ, RabbitMQ and Service Bus loopbacks pass | DPCU1, DPCU2, DPCU3 passed; readiness `UP`; web UI as `ada` shows all six routes started, no console errors (02) |
 | Same container with `config/dev-tls.yml` | IBM MQ with TLS 1.3 (`TLS_AES_256_GCM_SHA384`) and RabbitMQ with mutual TLS work | A message to `tls.in` arrived in `DEV.QUEUE.2` of QM3, a message put to QM3 `DEV.QUEUE.1` arrived in `tls.out` |
 | Docker Hardened Images (`dhi/eclipse-temurin`) for comparison | Scan with Trivy | Not done: the registry `dhi.io` is not reachable from the build environment |
+| After merging release 0.2.0 (PR 36: Flyway, proton-j 0.35.0), image `omb:0.3.0` | Trivy gate of the workflows (`--severity HIGH,CRITICAL --ignore-unfixed`) finds nothing; loopback passes | 0 findings; Flyway applied `v1`; DPCU1, DPCU2, DPCU3 passed (2026-12-12) |
 | Seen during the check (also with the old image) | | The IBM MQ client cannot create its log file `mqjms.log` in the read-only `/app` and says so once at start; messages are not affected |
 

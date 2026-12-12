@@ -6,7 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
-/** Persistent duplicate detection: table schema in schema.sql, periodic cleanup of old ids. */
+/** Persistent duplicate detection: tables in db/migration (Flyway), periodic cleanup of old ids. */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 @EnableConfigurationProperties(IdempotencyProperties.class)

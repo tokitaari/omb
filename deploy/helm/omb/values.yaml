@@ -10,6 +10,9 @@ imagePullSecrets: []
 # Existing service account for the pod, e.g. one annotated with azure.workload.identity/client-id for
 # Azure Service Bus connections that sign in with Microsoft Entra ID (namespace instead of connection string).
 serviceAccountName: ""
+# The bridge never calls the Kubernetes API, so the pod gets no service account token. Azure workload
+# identity adds its own projected token and works without it.
+automountServiceAccountToken: false
 # Additional pod labels, e.g. azure.workload.identity/use: "true" for Azure workload identity.
 podLabels: {}
 
@@ -64,6 +67,10 @@ tls:
 database:
   url: jdbc:postgresql://postgres:5432/omb
   username: omb
+  # Optional owner of the tables that runs the migrations at start-up (password: Secret key
+  # OMB_DB_MIGRATION_PASSWORD). The user above then gets only the rights it needs and cannot change
+  # or delete audit log entries. Empty: the user above owns the tables.
+  migrationUsername: ""
 
 # Built-in PostgreSQL database instead of the external one above, run by the CloudNativePG operator
 # (https://cloudnative-pg.io). Install the operator once per Kubernetes cluster first. The chart creates
@@ -120,6 +127,8 @@ secrets:
   rabbitmqPassword: ""
   ibmmqPassword: ""
   databasePassword: ""
+  # Only with database.migrationUsername.
+  databaseMigrationPassword: ""
   # Client secret of the web UI at the identity provider (only with ui.oidc.enabled).
   oidcClientSecret: ""
   # Additional Secret keys exposed as environment variables of the same name, e.g. OMB_SMB_NAS_PASSWORD
@@ -284,3 +293,15 @@ podAnnotations: {}
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+# Optional NetworkPolicy (needs a CNI that enforces it). Ingress: port http only from ingressFrom,
+# port management only from metricsFrom (the kubelet probes are always allowed). Egress: DNS and the
+# listed TCP ports, e.g. 5432 PostgreSQL, 5672/5671 RabbitMQ, 1414 IBM MQ, 445 SMB, 443 identity
+# provider and Service Bus (5671 for AMQP).
+networkPolicy:
+  enabled: false
+  ingressFrom: []
+  #  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
+  metricsFrom: []
+  #  - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+  egressPorts: [5432, 5672, 5671, 1414, 445, 443]

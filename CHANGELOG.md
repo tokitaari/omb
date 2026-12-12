@@ -17,6 +17,22 @@ change.
 ### Added
 - The Helm chart runs on OpenShift (#37): it detects OpenShift (`openshift: auto`) and leaves out the
   fixed user, group and fsGroup ids, which the `restricted-v2` security context constraint assigns.
+
+### Changed
+- The image is hardened (#37): its Java runtime is cut down with jlink from Eclipse Temurin 21 to
+  the modules the bridge needs, on the distroless base `gcr.io/distroless/base-nossl-debian13`
+  without shell or package manager, and both base images are pinned by digest. It replaces the
+  Ubuntu-based Temurin JRE image of 0.2.0, so the security updates installed with apt-get are no
+  longer needed. A scan with Trivy finds 10 low or unrated findings in the operating system instead
+  of 155, and the image is about half the size. The image runs as user `nonroot` (65532), the Helm
+  chart's default user, group and fsGroup ids follow, and the image works with any other user id.
+
+## [0.2.0] - 2026-12-11
+
+Security hardening of the bridge, its build and its deployment, and an optional built-in PostgreSQL
+database. Read the **Breaking** entries before updating.
+
+### Added
 - The Helm chart can run its own PostgreSQL database (#35) with `postgresql.enabled: true`, managed by
   the CloudNativePG operator: one instance or a primary with standbys, synchronous replication and
   automatic failover, TLS with a verified server certificate and a generated password. Continuous
@@ -42,14 +58,22 @@ change.
   verification, and building such a connection logs a warning (#32).
 - The session timeout of the web UI can be set with `OMB_SESSION_TIMEOUT` (Helm value
   `ui.sessionTimeout`, default 30 minutes) (#32).
+- Every pull request and release scans the jar and the container image with Trivy (#36) and
+  fails on HIGH and CRITICAL vulnerabilities that have a fix. All actions of the workflows are
+  pinned to a commit.
+- Each build makes a CycloneDX software bill of materials (#36): it is inside the jar, attached to
+  each GitHub release as `omb-<version>.cdx.json` (covered by `SHA256SUMS`) and attached to the
+  image as an attestation. Released images are signed with Sigstore cosign (keyless, by the release
+  workflow), and Dependabot proposes weekly updates for Maven dependencies, GitHub Actions and the
+  base image.
+- The Helm chart can add a NetworkPolicy (#36) with `networkPolicy.enabled=true`, which lets in
+  only the given peers to the web UI and management ports and lets out only DNS and the broker,
+  database, SMB and HTTPS ports.
+- The tables can belong to a separate migration user (#36) (`database.migrationUsername`, password
+  under `OMB_DB_MIGRATION_PASSWORD`), so the bridge's own user can add audit log entries but not
+  change or delete them.
 
 ### Changed
-- The image is hardened (#37): its Java runtime is cut down with jlink from Eclipse Temurin 21 to
-  the modules the bridge needs, on the distroless base `gcr.io/distroless/base-nossl-debian13`
-  without shell or package manager, and both base images are pinned by digest. A scan with Trivy
-  finds 10 low or unrated findings in the operating system instead of 155, and the image is about half the
-  size. The image runs as user `nonroot` (65532), the Helm chart's default user, group and fsGroup
-  ids follow, and the image works with any other user id.
 - **Breaking:** route expressions (`filter`, `transform`, `file-name`) may only use message data:
   the body, headers, dates, ids and a few string methods (#32). Expressions that read environment
   variables, system or Spring properties, call beans or use reflection are refused, because whoever
@@ -71,11 +95,21 @@ change.
 - Unexpected errors of the configuration API answer with a reference to the log line instead of the
   exception text (#32).
 
+- The bridge creates and updates its database tables with Flyway (#36) instead of running
+  `schema.sql` at each start. An existing database keeps its data and only gets the tables it lacks.
+- The pod no longer mounts a service account token (#36) (Helm value
+  `automountServiceAccountToken`, default `false`), and the install notes warn when the chart
+  creates the Secret from passwords in the values.
+- The container base image is pinned by digest, and the image installs the Ubuntu security updates
+  that the base image lacks (#36), such as the glibc fix for CVE-2026-136270.
+
 ### Fixed
 - An SMB target file name taken from message data could leave the target directory with `..` or a
   leading `/` and overwrite files elsewhere on the share (#32). Such names, empty or `.` path
   parts, the bridge's temporary prefix and Windows device names are now message errors and go to
   the dead-letter endpoint.
+- The Azure Service Bus client now uses proton-j 0.35.0 (#36), which fixes CVE-2026-66274 (denial
+  of service through deeply nested AMQP types).
 
 ## [0.1.0] - 2026-12-11
 
@@ -377,5 +411,6 @@ The first release: everything built so far.
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/tokitaari/omb/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/tokitaari/omb/releases/tag/0.1.0
