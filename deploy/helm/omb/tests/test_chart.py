@@ -23,6 +23,27 @@ def render(*sets, expect_failure=False):
     return {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(result.stdout) if d}
 
 
+def notes(*sets):
+    """NOTES.txt as rendered for an install; helm template leaves it out, so a copy renders it as a ConfigMap."""
+    import shutil
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        chart = os.path.join(tmp, "omb")
+        shutil.copytree(CHART, chart, ignore=shutil.ignore_patterns("tests"))
+        shutil.copy(os.path.join(chart, "templates", "NOTES.txt"), os.path.join(chart, "notes.tpl"))
+        with open(os.path.join(chart, "templates", "zz-notes.yaml"), "w") as f:
+            f.write('apiVersion: v1\nkind: ConfigMap\nmetadata: {name: notes}\ndata:\n  notes: |\n'
+                    '{{ tpl (.Files.Get "notes.tpl") . | indent 4 }}\n')
+        args = ["helm", "template", "omb", chart]
+        for s in sets:
+            args += ["--set", s]
+        result = subprocess.run(args, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise AssertionError(result.stderr)
+        docs = [d for d in yaml.safe_load_all(result.stdout) if d]
+        return next(d for d in docs if d["metadata"]["name"] == "notes")["data"]["notes"]
+
+
 def deployment(docs):
     return docs[("Deployment", "omb")]
 
@@ -329,6 +350,53 @@ class ChartTest(unittest.TestCase):
             "ui.sessionTimeout=8h", "ui.hideDeadLetterContent=true", "ui.login.maxFailures=3"))["env"]}
         self.assertEqual(("8h", "true", "3"), (env["OMB_SESSION_TIMEOUT"], env["OMB_UI_HIDEDEADLETTERCONTENT"],
                                                env["OMB_UI_LOGIN_MAXFAILURES"]))
+
+    def test_pod_does_not_mount_a_service_account_token_by_default(self):
+        """T-165: the bridge never calls the Kubernetes API."""
+        pod = deployment(render())["spec"]["template"]["spec"]
+        self.assertFalse(pod["automountServiceAccountToken"])
+        pod = deployment(render("automountServiceAccountToken=true"))["spec"]["template"]["spec"]
+        self.assertTrue(pod["automountServiceAccountToken"])
+
+    def test_network_policy_is_optional_and_limits_traffic(self):
+        """T-166: ingress only to the two ports from the given peers; egress only to DNS and the given ports."""
+        self.assertNotIn(("NetworkPolicy", "omb"), render())
+        policy = render("networkPolicy.enabled=true",
+                        "networkPolicy.ingressFrom[0].namespaceSelector.matchLabels.name=ingress-nginx",
+                        "networkPolicy.metricsFrom[0].namespaceSelector.matchLabels.name=monitoring",
+                        "networkPolicy.egressPorts={5432,5671,1414,445,443}")[("NetworkPolicy", "omb")]
+        spec = policy["spec"]
+        self.assertEqual(["Ingress", "Egress"], spec["policyTypes"])
+        self.assertEqual({"app.kubernetes.io/name": "omb", "app.kubernetes.io/instance": "omb"},
+                         spec["podSelector"]["matchLabels"])
+        http, management = spec["ingress"]
+        self.assertEqual([{"port": "http", "protocol": "TCP"}], http["ports"])
+        self.assertEqual([{"namespaceSelector": {"matchLabels": {"name": "ingress-nginx"}}}], http["from"])
+        self.assertEqual([{"port": "management", "protocol": "TCP"}], management["ports"])
+        self.assertEqual([{"namespaceSelector": {"matchLabels": {"name": "monitoring"}}}], management["from"])
+        dns, others = spec["egress"]
+        self.assertEqual([{"port": 53, "protocol": "UDP"}, {"port": 53, "protocol": "TCP"}], dns["ports"])
+        self.assertEqual([5432, 5671, 1414, 445, 443], [p["port"] for p in others["ports"]])
+
+    def test_notes_warn_when_the_chart_creates_the_secret_from_values(self):
+        """T-167: passwords in values files end up in Git and in the Helm release history."""
+        self.assertIn("WARNING: the chart created Secret omb from passwords in the values",
+                      notes("secrets.rabbitmqPassword=x"))
+        self.assertNotIn("WARNING", notes("secrets.existingSecret=omb-credentials"))
+
+    def test_optional_migration_user_owns_the_tables(self):
+        """T-169: with database.migrationUsername the tables belong to that user, its password from the Secret."""
+        env = {e["name"]: e for e in container(render())["env"]}
+        self.assertNotIn("OMB_DB_MIGRATION_USER", env)
+        self.assertNotIn("OMB_DB_MIGRATION_PASSWORD", env)
+        env = {e["name"]: e for e in container(render("database.migrationUsername=omb_owner",
+                                                      "secrets.existingSecret=omb-credentials"))["env"]}
+        self.assertEqual("omb_owner", env["OMB_DB_MIGRATION_USER"]["value"])
+        self.assertEqual({"name": "omb-credentials", "key": "OMB_DB_MIGRATION_PASSWORD"},
+                         env["OMB_DB_MIGRATION_PASSWORD"]["valueFrom"]["secretKeyRef"])
+        secret = render("database.migrationUsername=omb_owner", "secrets.databaseMigrationPassword=p")[("Secret", "omb")]
+        self.assertEqual("p", secret["stringData"]["OMB_DB_MIGRATION_PASSWORD"])
+
 
 if __name__ == "__main__":
     unittest.main()

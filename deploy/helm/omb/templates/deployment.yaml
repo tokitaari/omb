@@ -39,6 +39,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
       {{- with .Values.serviceAccountName }}
       serviceAccountName: {{ . }}
       {{- end }}
@@ -145,6 +146,15 @@ spec:
               value: {{ .Values.database.url | quote }}
             - name: OMB_DB_USER
               value: {{ .Values.database.username | quote }}
+            {{- with .Values.database.migrationUsername }}
+            - name: OMB_DB_MIGRATION_USER
+              value: {{ . | quote }}
+            - name: OMB_DB_MIGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "omb.secretName" $ }}
+                  key: OMB_DB_MIGRATION_PASSWORD
+            {{- end }}
             {{- end }}
             {{- $passwords := ternary (list) (list "OMB_DB_PASSWORD") (eq (toString .Values.postgresql.enabled) "true") }}
             {{- if eq (include "omb.rabbitmqEnabled" .) "true" }}{{ $passwords = append $passwords "RABBITMQ_PASSWORD" }}{{ end }}

@@ -44,8 +44,13 @@ customer; from then on incompatible changes raise MAJOR.
    publishes:
    - the image `ghcr.io/tokitaari/omb:<version>` for linux/amd64 and linux/arm64,
    - the GitHub release `<version>`, which creates the tag on the merge commit, with the
-     CHANGELOG section as its text and `omb-<version>.jar`, the Helm chart `omb-<version>.tgz` and
-     `SHA256SUMS` attached.
+     CHANGELOG section as its text and `omb-<version>.jar`, the Helm chart `omb-<version>.tgz`,
+     the software bill of materials `omb-<version>.cdx.json` (CycloneDX) and `SHA256SUMS` attached.
+
+   Before it publishes anything, the workflow scans the jar and the image with Trivy and stops on
+   HIGH or CRITICAL vulnerabilities that have a fix. The image carries an SBOM and provenance
+   attestation and is signed with Sigstore cosign without a key; `cosign verify` with the identity
+   of `release.yml` checks it (see the README, "Supply chain").
 
    Merges whose version has no CHANGELOG section yet, or is already tagged, release nothing.
 
