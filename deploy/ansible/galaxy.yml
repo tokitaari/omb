@@ -1,7 +1,7 @@
 # Ansible collection for deploying Open Message Bridge. Build: ansible-galaxy collection build deploy/ansible
 namespace: tokitaari
 name: omb
-version: 0.3.0
+version: 0.2.0
 readme: README.md
 authors:
   - tokitaari

@@ -14,38 +14,11 @@ change.
 
 ## [Unreleased]
 
-### Added
-- The Helm chart runs on OpenShift (#37): it detects OpenShift (`openshift: auto`) and leaves out the
-  fixed user, group and fsGroup ids, which the `restricted-v2` security context constraint assigns.
-- The Ansible collection `tokitaari.omb` deploys the bridge on Red Hat Enterprise Linux 9 with Podman
-  Quadlet (#42): its role `omb_rhel` runs the image as a systemd service with the same restrictions
-  as on Kubernetes, keeps passwords in Podman secrets, can run PostgreSQL as a second container with
-  a daily dump, opens firewalld and updates the image with `podman auto-update`, which rolls back
-  to the previous image when a new one does not become healthy.
-- The image contains a health probe without shell or curl (#42):
-  `java -cp /app/BOOT-INF/classes io.github.tokitaari.omb.tools.HealthProbe` checks the liveness
-  endpoint, for container health checks outside Kubernetes.
-- Open Message Bridge is licensed under the Apache License 2.0 (#42): `LICENSE` and `NOTICE` are in
-  the repository and in the image under `/licenses/`, the image carries the label
-  `org.opencontainers.image.licenses=Apache-2.0`, and the pom, the Helm chart and the Ansible
-  collection name the license. The license files of the base image and the Java runtime stay in
-  the image.
+## [0.2.0] - 2026-12-12
 
-### Changed
-- The image is hardened (#37): its Java runtime is cut down with jlink from Eclipse Temurin 21 to
-  the modules the bridge needs, on the distroless base `gcr.io/distroless/base-nossl-debian13`
-  without shell or package manager, and both base images are pinned by digest. It replaces the
-  Ubuntu-based Temurin JRE image of 0.2.0, so the security updates installed with apt-get are no
-  longer needed. A scan with Trivy finds 10 low or unrated findings in the operating system instead
-  of 155, and the image is about half the size. The image runs as user `nonroot` (65532), the Helm
-  chart's default user, group and fsGroup ids follow, and the image works with any other user id.
-- `dev/release.sh check` also requires the Ansible collection's version and the role's
-  `omb_version` to equal the version in `pom.xml` (#42).
-
-## [0.2.0] - 2026-12-11
-
-Security hardening of the bridge, its build and its deployment, and an optional built-in PostgreSQL
-database. Read the **Breaking** entries before updating.
+Security hardening of the bridge, its build and its deployment, an optional built-in PostgreSQL
+database, a hardened distroless image, OpenShift support, deployment on RHEL 9 with Podman and the
+Apache License 2.0. Read the **Breaking** entries before updating.
 
 ### Added
 - The Helm chart can run its own PostgreSQL database (#35) with `postgresql.enabled: true`, managed by
@@ -87,6 +60,21 @@ database. Read the **Breaking** entries before updating.
 - The tables can belong to a separate migration user (#36) (`database.migrationUsername`, password
   under `OMB_DB_MIGRATION_PASSWORD`), so the bridge's own user can add audit log entries but not
   change or delete them.
+- The Helm chart runs on OpenShift (#37): it detects OpenShift (`openshift: auto`) and leaves out the
+  fixed user, group and fsGroup ids, which the `restricted-v2` security context constraint assigns.
+- The Ansible collection `tokitaari.omb` deploys the bridge on Red Hat Enterprise Linux 9 with Podman
+  Quadlet (#42): its role `omb_rhel` runs the image as a systemd service with the same restrictions
+  as on Kubernetes, keeps passwords in Podman secrets, can run PostgreSQL as a second container with
+  a daily dump, opens firewalld and updates the image with `podman auto-update`, which rolls back
+  to the previous image when a new one does not become healthy.
+- The image contains a health probe without shell or curl (#42):
+  `java -cp /app/BOOT-INF/classes io.github.tokitaari.omb.tools.HealthProbe` checks the liveness
+  endpoint, for container health checks outside Kubernetes.
+- Open Message Bridge is licensed under the Apache License 2.0 (#42): `LICENSE` and `NOTICE` are in
+  the repository and in the image under `/licenses/`, the image carries the label
+  `org.opencontainers.image.licenses=Apache-2.0`, and the pom, the Helm chart and the Ansible
+  collection name the license. The license files of the base image and the Java runtime stay in
+  the image.
 
 ### Changed
 - **Breaking:** route expressions (`filter`, `transform`, `file-name`) may only use message data:
@@ -117,6 +105,15 @@ database. Read the **Breaking** entries before updating.
   creates the Secret from passwords in the values.
 - The container base image is pinned by digest, and the image installs the Ubuntu security updates
   that the base image lacks (#36), such as the glibc fix for CVE-2026-136270.
+- The image is hardened (#37): its Java runtime is cut down with jlink from Eclipse Temurin 21 to
+  the modules the bridge needs, on the distroless base `gcr.io/distroless/base-nossl-debian13`
+  without shell or package manager, and both base images are pinned by digest. It replaces the
+  Ubuntu-based Temurin JRE image that PR 36 used, so the security updates installed with apt-get
+  are no longer needed. A scan with Trivy finds 10 low or unrated findings in the operating system instead
+  of 155, and the image is about half the size. The image runs as user `nonroot` (65532), the Helm
+  chart's default user, group and fsGroup ids follow, and the image works with any other user id.
+- `dev/release.sh check` also requires the Ansible collection's version and the role's
+  `omb_version` to equal the version in `pom.xml` (#42).
 
 ### Fixed
 - An SMB target file name taken from message data could leave the target directory with `..` or a

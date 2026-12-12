@@ -1,7 +1,7 @@
 ---
 # Image and version of the bridge. The version follows the collection's version.
 omb_image: ghcr.io/tokitaari/omb
-omb_version: "0.3.0"
+omb_version: "0.2.0"
 
 # Bridge configuration (omb.smb, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections,
 # omb.routes, ...), written to /etc/omb/application.yml. No passwords here: reference them as
