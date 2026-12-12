@@ -12,7 +12,7 @@ Kubernetes or OpenShift with its Helm chart.
 Both roles read the same variables (`omb_version`, `omb_config`, `omb_secrets`, `omb_database_*`),
 so one inventory can describe a bridge on RHEL and on Kubernetes.
 
-The collection's version is the bridge's version: collection 0.3.0 deploys image 0.3.0 by default.
+The collection's version is the bridge's version: collection 0.2.1 deploys image 0.2.1 by default.
 
 ## Why Podman Quadlet
 
@@ -45,7 +45,7 @@ The collection's version is the bridge's version: collection 0.3.0 deploys image
 ## Installation
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.3.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.2.1'
 ```
 
 Or build the collection from a checkout: `ansible-galaxy collection build deploy/ansible`.
@@ -58,7 +58,7 @@ Or build the collection from a checkout: `ansible-galaxy collection build deploy
 omb:
   hosts:
     bridge01.example.com:
-      omb_version: "0.3.0"
+      omb_version: "0.2.1"
       omb_database: container
       omb_database_password: "{{ vault_omb_db_password }}"
       omb_environment:
@@ -173,11 +173,11 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-
 ## Tests
 
 - `python3 -m unittest discover -s deploy/ansible/tests`: renders the Quadlet units (T-179) and
-  the Helm values of `omb_kubernetes` (T-189) and runs `ansible-lint` with the production profile.
+  the Helm values of `omb_kubernetes` (T-190) and runs `ansible-lint` with the production profile.
 - `e2e/rhel-quadlet-e2e.sh`: applies the role to a systemd container with Podman and checks
   installation, idempotence, message flow, lockdown, backup, restart on a failing health check and
   the auto-update rollback (T-180 to T-186). SELinux, dnf and firewalld are RHEL-specific and are
   checked on a RHEL 9 host by hand.
 - `e2e/kind-e2e-ansible.sh`: publishes the chart to a local OCI registry and runs `omb_kubernetes`
   against a kind cluster: installation, idempotence, message flow, restart on a changed credential,
-  rollback of a release that does not get ready, uninstall (T-190 to T-195).
+  rollback of a release that does not get ready, uninstall (T-191 to T-196).

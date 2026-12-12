@@ -648,22 +648,27 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `LICENSE` holds the full Apache License 2.0 text (terms, end of terms, appendix), `NOTICE` names Open Message Bridge with its copyright; the `Dockerfile` copies both to `/licenses/` and sets the label `org.opencontainers.image.licenses="Apache-2.0"`, `.dockerignore` lets both files into the build context, the release workflow sets the same label; `galaxy.yml` says `license: [Apache-2.0]` and the collection carries an identical copy of `LICENSE`; `Chart.yaml` has `artifacthub.io/license: Apache-2.0`; the pom names `Apache-2.0`.
 - First run before the implementation: failed (no `LICENSE`). The live image build then failed because `.dockerignore` kept `LICENSE` out of the build context; the test checks that too now.
 
-### T-189 Ansible role omb_kubernetes: Helm values and tasks
+### T-189 A folder in place of a configuration file stops the start
+- Class: `config.ConfigLocationCheckTest` (6 tests).
+- Expected: a folder named in `spring.config.additional-location` or `spring.config.location` (with or without `file:`, also through the variable `SPRING_CONFIG_ADDITIONALLOCATION`) stops the start with a message that names the folder, says "is a folder, not a file" and mentions `docker run -v`; files, locations ending in `/`, `optional:` and `classpath:` locations pass; the check is registered in `META-INF/spring.factories` and stops a real `SpringApplication` start; a missing file already stops the start in Spring Boot ("cannot be found").
+- Did not compile before the implementation. Found when a `docker run -v` of a file that did not exist on the host made Docker create an empty folder, and the bridge started without users.
+
+### T-190 Ansible role omb_kubernetes: Helm values and tasks
 - Script: `deploy/ansible/tests/test_omb_kubernetes.py` (9 tests), renders `templates/helm-values.yml.j2` with the role's defaults and reads `tasks/main.yml`; runs with the other role tests.
 - Expected: `omb_version` equals the pom version and becomes `image.tag`, the chart is `oci://ghcr.io/tokitaari/charts/omb`; `omb_config` becomes `config`; with passwords for RabbitMQ, IBM MQ, the database, the migration user, OIDC and an SMB share, the values name only `existingSecret: omb-credentials` and `extraEnv: [OMB_SMB_NAS_PASSWORD]` (the keys the chart reads itself are not repeated) and hold no password; the credentials checksum is the pod annotation `omb.tokitaari.io/credentials-checksum`; `external` sets `database.url`/`username` and `postgresql.enabled: false`, `cloudnativepg` sets `postgresql.enabled: true` without `database`; every derived key exists in the chart's `values.yaml`; every task that handles the credentials has `no_log`; the Helm task installs `{{ omb_chart }}` in version `{{ omb_version }}` with `wait` and `atomic`.
 - First run before the implementation: all 9 failed (no role).
 
-### T-190 to T-195 Kubernetes with the Ansible role, end to end
+### T-191 to T-196 Kubernetes with the Ansible role, end to end
 - Script: `e2e/kind-e2e-ansible.sh`, kind cluster `omb-e2e`, a local registry (`registry:3`) on `localhost:5001` instead of ghcr.io, RabbitMQ and PostgreSQL from `e2e/infra.yaml` in the namespace `omb-infra`, the bridge in `omb-ansible` with a RabbitMQ route `k8s.in` -> `k8s.out` (upper case) and IBM MQ switched off.
-- T-190: `helm package` and `dev/publish-chart.sh` push the chart and print `localhost:5001/charts/omb@sha256:...`; the role installs it from there: release `omb-<version>` `deployed`, pod ready, the Secret `omb-credentials` holds exactly `OMB_DB_PASSWORD` and `RABBITMQ_PASSWORD`, and `helm get values -a` shows no password.
-- T-191: a second run reports `changed=0` and makes no new revision.
-- T-192: a message `hello from ansible` arrives in `k8s.out` as `HELLO FROM ANSIBLE`.
-- T-193: adding `OMB_TEST_TOKEN` to `omb_secrets` replaces the pod; the new pod gets `OMB_TEST_TOKEN` from the Secret.
-- T-194: a run with an image tag that does not exist fails after `omb_kubernetes_wait_timeout` (90 s); Helm's last revision is `deployed`, "Rollback to <previous>", the deployment runs `omb:<version>` again and is ready.
-- T-195: `omb_kubernetes_state=absent` removes the release and the Secret and keeps the namespace.
+- T-191: `helm package` and `dev/publish-chart.sh` push the chart and print `localhost:5001/charts/omb@sha256:...`; the role installs it from there: release `omb-<version>` `deployed`, pod ready, the Secret `omb-credentials` holds exactly `OMB_DB_PASSWORD` and `RABBITMQ_PASSWORD`, and `helm get values -a` shows no password.
+- T-192: a second run reports `changed=0` and makes no new revision.
+- T-193: a message `hello from ansible` arrives in `k8s.out` as `HELLO FROM ANSIBLE`.
+- T-194: adding `OMB_TEST_TOKEN` to `omb_secrets` replaces the pod; the new pod gets `OMB_TEST_TOKEN` from the Secret.
+- T-195: a run with an image tag that does not exist fails after `omb_kubernetes_wait_timeout` (90 s); Helm's last revision is `deployed`, "Rollback to <previous>", the deployment runs `omb:<version>` again and is ready.
+- T-196: `omb_kubernetes_state=absent` removes the release and the Secret and keeps the namespace.
 - Not covered: pushing to ghcr.io and the cosign signature of the chart (they need the release workflow's identity); see the manual checks.
 
-### T-196 The Argo CD example installs the released chart
+### T-197 The Argo CD example installs the released chart
 - Script: `deploy/helm/omb/tests/test_gitops_examples.py` (3 tests), run with the chart tests.
 - Expected: `deploy/gitops/argocd/application.yaml` is an Argo CD `Application` for chart `omb` from `ghcr.io/tokitaari/charts` (the repository the release workflow pushes to) with `targetRevision` equal to the chart version; `repository.yaml` is a repository Secret of type `helm` for the same URL with `enableOCI: "true"`; the example's `valuesObject` uses `existingSecret: omb-credentials`, holds no password values and renders with the chart into ConfigMap, Deployment, NetworkPolicy and Service (no chart Secret).
 
@@ -824,6 +829,11 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: no `OMB_DB_MIGRATION_*` env by default; with `database.migrationUsername` the user name as value and the password from key `OMB_DB_MIGRATION_PASSWORD` of the Secret, which the chart fills from `secrets.databaseMigrationPassword`.
 - Failed before the chart change.
 
+
+### T-172 The build makes a CycloneDX SBOM
+- Class: `build.SbomTest`.
+- Expected: after a clean build, `META-INF/sbom/application.cdx.json` is on the classpath (and in the jar), with `bomFormat` `CycloneDX`, component `omb` and `proton-j` `0.35.0`.
+- Failed before the fix: Spring Boot's parent only manages the CycloneDX plugin, so no SBOM was built and the 0.2.0 release workflow stopped at copying it. Locally a leftover file from an earlier build had hidden this.
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-*.jar`:
@@ -1072,9 +1082,9 @@ kind cluster in the cloud build environment, helm 4.3.3, ansible-core 2.22.1 wit
 
 | Check | Expected | Result 2026-12-12 |
 |---|---|---|
-| `e2e/kind-e2e-ansible.sh` | T-190 to T-195 pass | All 6 passed, twice (01) |
+| `e2e/kind-e2e-ansible.sh` | T-191 to T-196 pass | All 6 passed, twice (01) |
 | Push to `ghcr.io/tokitaari/charts` and `cosign sign` in the release workflow | Chart pushed and signed | Not run: needs the release workflow's token and OIDC identity; first checked at the next release (then make the package public) |
-| Argo CD syncing `deploy/gitops/argocd/application.yaml` | Application healthy | Not run: Argo CD's images (quay.io) are not reachable from the build environment; the example's values are render-tested (T-196) |
+| Argo CD syncing `deploy/gitops/argocd/application.yaml` | Application healthy | Not run: Argo CD's images (quay.io) are not reachable from the build environment; the example's values are render-tested (T-197) |
 
 ## Results
 
@@ -1144,6 +1154,10 @@ kind cluster in the cloud build environment, helm 4.3.3, ansible-core 2.22.1 wit
 | 2026-12-11 | security hardening branch after merging main (PR 31, release 0.1.0); its tests renumbered T-144 to T-164 | `mvn verify` and the chart tests | 454 run (307 unit + 147 integration); 1 failure: `WebUiIT` (its version check from PR 31) read `/actuator/info` on the web port, now on the management port. After the fix `WebUiIT`, `ReleaseScriptTest` and the chart tests passed again with version 0.2.0 |
 | 2026-12-11 | build and deployment hardening branch (on main after PR 32) | `mvn verify` and the chart tests | 458 run (307 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed. T-165 to T-169 failed before their changes; T-168 also caught a takeover bug (baseline at version 1 skipped the missing tables of a partial database) |
 | 2026-12-11 | build and deployment hardening branch after merging main (PR 35), with the 0.2.0 release cut | `mvn verify`, the chart tests and `dev/release.sh check`, `pr-check`, `plan` | 458 run (307 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed; `plan` prints `release` |
+| 2026-12-12 | SBOM fix branch (after the failed 0.2.0 release) | `mvn verify` and the chart tests; the dist commands of `release.yml` after a clean `mvn package` | 459 run (308 unit + 151 integration), 0 failures, 0 errors, 0 skipped; chart passed; the dist step produced `omb-0.2.0.jar`, `omb-0.2.0.cdx.json`, `omb-0.2.0.tgz` and `SHA256SUMS`. T-172 failed on a clean build before the fix |
+| 2026-12-12 | release 0.2.0 branch (version back from 0.3.0, which skipped the unpublished 0.2.0) | `mvn test`, the chart and Ansible tests, `dev/release.sh check`, `pr-check`, `plan` | 315 unit tests, 0 failures; chart and Ansible tests passed; `plan` prints `release` for 0.2.0 |
+| 2026-12-12 | Fail fast on a configuration folder (PR 45) | `mvn test`; image built from the branch, `docker run -v` of `config/dev-local.yml` from a folder without it and from the repository root | 321 run, 0 failures; from the wrong folder the container exits with code 1 and logs the folder message, from the root `ada` logs in, footer "Version 0.2.1". T-189 did not compile before the implementation |
+| 2026-12-12 | Release 0.2.1 branch (Dependabot updates: `actions/download-artifact` 8.0.2, `bcpkix-jdk18on` 1.87) | `mvn verify` from a clean `target/`, the chart and Ansible tests, `dev/release.sh check`, `pr-check` and `plan` | 473 run (321 unit + 152 integration), 0 failures, 0 errors, 0 skipped; chart and Ansible tests passed; `plan` prints `release` |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
