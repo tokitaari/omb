@@ -213,7 +213,7 @@
       <!-- Generates certificate authorities and certificates for the TLS tests -->
       <groupId>org.bouncycastle</groupId>
       <artifactId>bcpkix-jdk18on</artifactId>
-      <version>1.85</version>
+      <version>1.87</version>
       <scope>test</scope>
     </dependency>
     <dependency>
