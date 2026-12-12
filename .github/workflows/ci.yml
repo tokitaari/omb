@@ -15,8 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Trivy 0.77.0
-  TRIVY_IMAGE: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  # Trivy 0.77.0 from ghcr.io (same digest as the Docker Hub image): the workflows pull nothing
+  # from Docker Hub, whose connection reset once during a release.
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
   versions:
@@ -87,13 +88,23 @@ jobs:
         with:
           name: jar
           path: target
+      - name: Pull Trivy (from ghcr.io, retried on network errors)
+        run: |
+          for attempt in 1 2 3 4 5; do
+            docker pull "$TRIVY_IMAGE" && exit 0
+            echo "Pull failed (attempt $attempt), trying again in $((attempt * 15)) seconds" >&2
+            sleep $((attempt * 15))
+          done
+          exit 1
+      - name: Build image from mirror.gcr.io (same digest as the Dockerfile)
+        run: echo "JDK_IMAGE=mirror.gcr.io/library/$(sed -n 's/^ARG JDK_IMAGE=//p' Dockerfile)" >> "$GITHUB_ENV"
       - name: Scan the libraries in the jar (fails on fixable HIGH and CRITICAL)
         run: |
           mkdir -p scan && cp target/omb-*.jar scan/
           docker run --rm -v "$PWD/scan:/scan:ro" -v "$HOME/.cache/trivy:/root/.cache/trivy" "$TRIVY_IMAGE" \
             rootfs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /scan
       - name: Build the container image
-        run: docker build -t omb:ci .
+        run: docker build --build-arg JDK_IMAGE="$JDK_IMAGE" -t omb:ci .
       - name: Scan the container image (fails on fixable HIGH and CRITICAL)
         run: |
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$HOME/.cache/trivy:/root/.cache/trivy" \
