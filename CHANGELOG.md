@@ -28,7 +28,7 @@ change.
   not check the chart's cosign signature (#51). A live test with Argo CD 3.6 confirmed the steps:
   install, sync of a changed value, self-heal, rollback to 0.2.1 and back to 0.3.0.
 - The install and verify examples in `README.md` and `docs/kubernetes-deployment.md` name
-  version 0.3.1 (#PR).
+  version 0.3.1 (#52).
 
 ## [0.3.0] - 2026-12-13
 
