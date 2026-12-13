@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # End-to-end test of the Ansible role tokitaari.omb.omb_rhel (Podman Quadlet). See
-# docs/testing/test-catalog.md (T-180 to T-186).
+# docs/testing/test-catalog.md (T-180 to T-186, T-200).
 #
-# Runs a systemd container with Podman 5 (e2e/rhel/Dockerfile, Ubuntu-based because RHEL packages
-# need a subscription) as the target host, loads the images into its Podman, applies the role with
-# a PostgreSQL container and a RabbitMQ route, and checks the result. SELinux, dnf and firewalld are
-# RHEL-specific and not covered here: check them on a RHEL 9 host.
+# Runs a systemd container with Podman 5 as the target host, loads the images into its Podman,
+# applies the role with a PostgreSQL container and a RabbitMQ route, and checks the result.
+# Target hosts: HOST_IMAGE=omb-e2e/systemd-podman (default, e2e/rhel/Dockerfile, Ubuntu) or
+# HOST_IMAGE=omb-e2e/rocky9 (e2e/rhel/Dockerfile.rocky9, Rocky Linux 9: also checks the role's dnf
+# and firewalld tasks, T-200). SELinux cannot be enforcing in a container: check it on a RHEL 9 host.
 # Prerequisites: docker, ansible-playbook with the collections containers.podman and ansible.posix
 # (pip install ansible), the image omb:<version in pom.xml>, rabbitmq:4.4.1-management and the
 # PostgreSQL image of the role's defaults, registry:3.
@@ -15,6 +16,7 @@ cd "$(dirname "$0")/.."
 
 VERSION="$(dev/release.sh version)"
 HOST=omb-rhel
+HOST_IMAGE=${HOST_IMAGE:-omb-e2e/systemd-podman}
 PG_IMAGE=$(sed -n 's/^omb_postgres_image: //p' deploy/ansible/roles/omb_rhel/defaults/main.yml)
 PASSED=0
 WORK=$(mktemp -d)
@@ -41,9 +43,9 @@ playbook() {
 
 step "Target host: systemd container with Podman"
 docker rm -f "$HOST" >/dev/null 2>&1 || true
-docker image inspect omb-e2e/systemd-podman >/dev/null 2>&1 || fail "build e2e/rhel/Dockerfile first (see its header)"
+docker image inspect "$HOST_IMAGE" >/dev/null 2>&1 || fail "build $HOST_IMAGE first (see the header of e2e/rhel/Dockerfile or Dockerfile.rocky9)"
 docker run -d --name "$HOST" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-  --tmpfs /run --tmpfs /run/lock omb-e2e/systemd-podman >/dev/null
+  --tmpfs /run --tmpfs /run/lock "$HOST_IMAGE" >/dev/null
 eventually 60 on systemctl is-system-running --wait || on systemctl is-system-running || true
 for image in "omb:$VERSION" rabbitmq:4.4.1-management "${PG_IMAGE%@*}" registry:3; do
   docker save "$image" | docker exec -i "$HOST" podman load -q >/dev/null
@@ -99,6 +101,18 @@ on systemctl is-active omb-postgres.service omb.service >/dev/null || fail "serv
 [ "$(on podman inspect --format '{{.State.Health.Status}}' omb)" = healthy ] || fail "bridge not healthy"
 on curl -sf http://127.0.0.1:8081/actuator/health/readiness >/dev/null || fail "readiness not UP"
 pass "T-180 omb-postgres.service and omb.service active, bridge healthy and ready"
+
+if on test -f /etc/redhat-release; then
+  step "T-200 On RHEL 9 (rebuild): dnf and firewalld"
+  grep -A1 "Install Podman 5 with Quadlet" "$WORK/run1.log" | grep -q "^ok: \[$HOST\]" || fail "dnf task did not run"
+  on rpm -q podman container-selinux >/dev/null || fail "podman or container-selinux missing"
+  [ "$(on firewall-cmd --state 2>/dev/null)" = running ] || fail "firewalld not running"
+  for scope in "" --permanent; do
+    on firewall-cmd $scope --list-ports | grep -qw 8080/tcp || fail "8080/tcp not open in firewalld ($scope)"
+    on firewall-cmd $scope --list-ports | grep -qw 8081/tcp && fail "management port 8081 opened in firewalld ($scope)"
+  done
+  pass "T-200 $(on cat /etc/redhat-release): dnf found podman and container-selinux, firewalld opened 8080/tcp (runtime and permanent), not 8081"
+fi
 
 step "T-181 A second run changes nothing"
 playbook > "$WORK/run2.log" || { tail -40 "$WORK/run2.log"; fail "second playbook run failed"; }

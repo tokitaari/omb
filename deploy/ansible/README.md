@@ -176,8 +176,9 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-
   the Helm values of `omb_kubernetes` (T-192) and runs `ansible-lint` with the production profile.
 - `e2e/rhel-quadlet-e2e.sh`: applies the role to a systemd container with Podman and checks
   installation, idempotence, message flow, lockdown, backup, restart on a failing health check and
-  the auto-update rollback (T-180 to T-186). SELinux, dnf and firewalld are RHEL-specific and are
-  checked on a RHEL 9 host by hand.
+  the auto-update rollback (T-180 to T-186). With `HOST_IMAGE=omb-e2e/rocky9` (built from
+  `e2e/rhel/Dockerfile.rocky9`) the target host is Rocky Linux 9 and the test also checks the dnf and
+  firewalld tasks (T-200). SELinux in enforcing mode needs a RHEL 9 (or Rocky/Alma) VM.
 - `e2e/kind-e2e-ansible.sh`: publishes the chart to a local OCI registry and runs `omb_kubernetes`
   against a kind cluster: installation, idempotence, message flow, restart on a changed credential,
   rollback of a release that does not get ready, uninstall (T-193 to T-198).

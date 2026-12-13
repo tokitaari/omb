@@ -682,6 +682,12 @@ No mocks are used: every test talks to a real broker or share.
 - Script: `deploy/helm/omb/tests/test_gitops_examples.py` (3 tests), run with the chart tests.
 - Expected: `deploy/gitops/argocd/application.yaml` is an Argo CD `Application` for chart `omb` from `ghcr.io/tokitaari/charts` (the repository the release workflow pushes to) with `targetRevision` equal to the chart version; `repository.yaml` is a repository Secret of type `helm` for the same URL with `enableOCI: "true"`; the example's `valuesObject` uses `existingSecret: omb-credentials`, holds no password values and renders with the chart into ConfigMap, Deployment, NetworkPolicy and Service (no chart Secret).
 
+
+### T-200 RHEL role on Rocky Linux 9: dnf and firewalld
+- Script: `e2e/rhel-quadlet-e2e.sh` with `HOST_IMAGE=omb-e2e/rocky9` (`e2e/rhel/Dockerfile.rocky9`: Rocky Linux 9 with systemd, dnf, firewalld enabled and Podman with `container-selinux` from AppStream); runs right after T-180 when the target host has `/etc/redhat-release`, and T-180 to T-186 run on Rocky as well.
+- Expected: the role's dnf task runs (`ok`, packages present) and `podman` and `container-selinux` are installed; firewalld runs; `8080/tcp` is open at runtime and permanently, the management port `8081/tcp` is not.
+- First run: passed together with T-180 to T-186 on Rocky Linux 9.9.
+
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
 - Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
@@ -1095,6 +1101,17 @@ kind cluster in the cloud build environment, helm 4.3.3, ansible-core 2.22.1 wit
 | `e2e/kind-e2e-ansible.sh` | T-193 to T-198 pass | All 6 passed, twice (01) |
 | Push to `ghcr.io/tokitaari/charts` and `cosign sign` in the release workflow | Chart pushed and signed | Not run: needs the release workflow's token and OIDC identity; first checked at the next release (then make the package public) |
 | Argo CD syncing `deploy/gitops/argocd/application.yaml` | Application healthy | Not run: Argo CD's images (quay.io) are not reachable from the build environment; the example's values are render-tested (T-199) |
+
+## Manual live checks (RHEL role on Rocky Linux 9)
+
+Rocky Linux 9.9 (systemd 252, Podman 5.8, container-selinux 2.250, firewalld 1.3.4) as a privileged
+systemd container; packages from `dl.rockylinux.org`, image `omb:0.3.0` built from main.
+
+| Check | Expected | Result 2026-12-13 |
+|---|---|---|
+| `HOST_IMAGE=omb-e2e/rocky9 e2e/rhel-quadlet-e2e.sh` | T-180 to T-186 and T-200 pass | All 8 passed |
+| From outside the test host: `curl http://<host>:8080/login` and `:8081/actuator/health` | Web UI reachable through firewalld, management port not | 200 for 8080; 8081 not reachable (bound to 127.0.0.1) |
+| SELinux enforcing | No AVC denials with `:Z` labels | Not possible in a container (`getenforce`: Disabled); needs a Rocky/Alma/RHEL 9 VM |
 
 ## Results
 
