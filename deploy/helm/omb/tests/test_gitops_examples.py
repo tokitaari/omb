@@ -1,6 +1,7 @@
-"""The Argo CD example in deploy/gitops/argocd installs the released chart from ghcr.io.
+"""The Argo CD examples in deploy/gitops/argocd install the released chart from ghcr.io.
 
-Run: python3 -m unittest discover -s deploy/helm/omb/tests (needs helm). See docs/testing/test-catalog.md (T-199).
+Run: python3 -m unittest discover -s deploy/helm/omb/tests (needs helm). See docs/testing/test-catalog.md
+(T-199, T-201).
 """
 import os
 import subprocess
@@ -60,3 +61,29 @@ class ArgoCdExampleTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArgoCdRootApplicationTest(unittest.TestCase):
+    """T-201: root-application.yaml lets Argo CD apply the other examples from a Git repository."""
+
+    def setUp(self):
+        self.root = load(os.path.join(ARGOCD, "root-application.yaml"))
+
+    def test_root_application_watches_a_git_path(self):
+        self.assertEqual("argoproj.io/v1alpha1", self.root["apiVersion"])
+        self.assertEqual("Application", self.root["kind"])
+        self.assertEqual("argocd", self.root["metadata"]["namespace"])
+        source = self.root["spec"]["source"]
+        self.assertNotIn("chart", source)
+        self.assertTrue(source["repoURL"].endswith(".git"), source["repoURL"])
+        self.assertTrue(source["path"])
+        self.assertTrue(source["targetRevision"])
+
+    def test_root_application_applies_into_the_argocd_namespace_and_syncs_itself(self):
+        self.assertEqual("argocd", self.root["spec"]["destination"]["namespace"])
+        self.assertEqual({"prune": True, "selfHeal": True}, self.root["spec"]["syncPolicy"]["automated"])
+
+    def test_the_examples_it_applies_live_in_the_argocd_namespace(self):
+        # Application and repository Secret must name their namespace: the root applies them as files.
+        for name in ("application.yaml", "repository.yaml"):
+            self.assertEqual("argocd", load(os.path.join(ARGOCD, name))["metadata"]["namespace"], name)
