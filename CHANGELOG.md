@@ -14,6 +14,8 @@ change.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-13
+
 ### Added
 - `deploy/gitops/argocd/root-application.yaml` is an Argo CD Application that watches a folder of
   your GitOps repository and applies the other examples from it ("app of apps") (#51).
@@ -25,6 +27,8 @@ change.
   not exist, why Argo CD's rollback button needs automated sync switched off, and that Argo CD does
   not check the chart's cosign signature (#51). A live test with Argo CD 3.6 confirmed the steps:
   install, sync of a changed value, self-heal, rollback to 0.2.1 and back to 0.3.0.
+- The install and verify examples in `README.md` and `docs/kubernetes-deployment.md` name
+  version 0.3.1 (#PR).
 
 ## [0.3.0] - 2026-12-13
 
@@ -489,7 +493,8 @@ The first release: everything built so far.
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.0...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.1...HEAD
+[0.3.1]: https://github.com/tokitaari/omb/compare/0.3.0...0.3.1
 [0.3.0]: https://github.com/tokitaari/omb/compare/0.2.1...0.3.0
 [0.2.1]: https://github.com/tokitaari/omb/compare/0.2.0...0.2.1
 [0.2.0]: https://github.com/tokitaari/omb/compare/0.1.0...0.2.0
