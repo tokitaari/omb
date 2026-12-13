@@ -14,6 +14,12 @@ change.
 
 ## [Unreleased]
 
+### Fixed
+- The release workflow tries a failed push of the Helm chart to ghcr.io up to five times, waiting
+  longer each time (#53). The first release run of 0.3.1 failed because ghcr.io could not yet tag
+  the chart it had just received ("failed to perform "Tag" on destination: ... not found"), and
+  only a manual re-run published the release.
+
 ## [0.3.1] - 2026-12-13
 
 ### Added

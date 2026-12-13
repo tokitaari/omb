@@ -49,7 +49,8 @@ customer; from then on incompatible changes raise MAJOR.
    publishes:
    - the image `ghcr.io/tokitaari/omb:<version>` for linux/amd64 and linux/arm64,
    - the Helm chart as OCI artifact `oci://ghcr.io/tokitaari/charts/omb` version `<version>`
-     (pushed with `dev/publish-chart.sh`), signed with cosign like the image,
+     (pushed with `dev/publish-chart.sh`, which tries a failed push up to 5 times because ghcr.io
+     sometimes cannot tag a manifest it has just received), signed with cosign like the image,
    - the GitHub release `<version>`, which creates the tag on the merge commit, with the
      CHANGELOG section as its text and `omb-<version>.jar`, the Helm chart `omb-<version>.tgz`,
      the software bill of materials `omb-<version>.cdx.json` (CycloneDX) and `SHA256SUMS` attached.
