@@ -133,7 +133,7 @@ with GitOps.
 
 ```yaml
 # vars, e.g. group_vars/all.yml (passwords from Ansible Vault)
-omb_version: "0.3.2"
+omb_version: "0.3.3"
 omb_kubernetes_namespace: omb
 omb_database_url: jdbc:postgresql://postgres.example.com:5432/omb
 omb_database_password: "{{ vault_omb_db_password }}"
@@ -178,7 +178,12 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-
   installation, idempotence, message flow, lockdown, backup, restart on a failing health check and
   the auto-update rollback (T-180 to T-186). With `HOST_IMAGE=omb-e2e/rocky9` (built from
   `e2e/rhel/Dockerfile.rocky9`) the target host is Rocky Linux 9 and the test also checks the dnf and
-  firewalld tasks (T-200). SELinux in enforcing mode needs a RHEL 9 (or Rocky/Alma) VM.
+  firewalld tasks (T-200). For SELinux in enforcing mode, you must use a RHEL 9, Rocky Linux 9 or
+  AlmaLinux 9 VM. In the VM, `sudo TARGET=local e2e/rhel-quadlet-e2e.sh` does the same checks on
+  the VM. It also makes sure that the containers are confined and that SELinux denied nothing
+  (T-203). On a VM with OpenSCAP, it also makes sure that the role breaks no rule of the CIS Level 2
+  Server profile (T-205). The kickstart file `e2e/rhel/rocky9-cis-l2.ks` installs such a VM.
+  Refer to [docs/testing/rhel-vm.md](../../docs/testing/rhel-vm.md).
 - `e2e/kind-e2e-ansible.sh`: publishes the chart to a local OCI registry and runs `omb_kubernetes`
   against a kind cluster: installation, idempotence, message flow, restart on a changed credential,
   rollback of a release that does not get ready, uninstall (T-193 to T-198).

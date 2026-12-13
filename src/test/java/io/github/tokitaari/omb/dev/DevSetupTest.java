@@ -84,13 +84,14 @@ class DevSetupTest {
         // zsh, the default shell on macOS, does not treat # as a comment on the command line: it
         // passes "# ..." to the command as arguments, so commands in sh blocks carry no comments.
         List<String> commented = new ArrayList<>();
-        for (Path guide : List.of(Path.of("README.md"), Path.of("docs/start-dev.md"))) {
+        for (Path guide : List.of(Path.of("README.md"), Path.of("docs/start-dev.md"),
+                Path.of("docs/testing/rhel-vm.md"))) {
             List<String> lines = Files.readAllLines(guide);
             boolean inShellBlock = false;
             boolean inOtherBlock = false;
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i);
-                if (line.startsWith("```")) {
+                if (line.trim().startsWith("```")) {
                     if (inShellBlock || inOtherBlock) {
                         inShellBlock = false;
                         inOtherBlock = false;

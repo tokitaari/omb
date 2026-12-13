@@ -1,0 +1,55 @@
+# Kickstart file for the hardened Rocky Linux 9 test VM of the omb_rhel role.
+#
+# The installer applies the CIS Level 2 Server profile of the SCAP Security Guide
+# (xccdf_org.ssgproject.content_profile_cis) and keeps SELinux in enforcing mode.
+# The file contains no passwords. The installer stops on the summary screen:
+# create the administrator user there. Steps: docs/testing/rhel-vm.md.
+#
+# Boot option: inst.ks=https://raw.githubusercontent.com/tokitaari/omb/<tag>/e2e/rhel/rocky9-cis-l2.ks
+# Tests: e2e/rhel/tests/test_kickstart.py (T-204).
+
+graphical
+lang en_US.UTF-8
+keyboard --vckeymap=us
+timezone Etc/UTC --utc
+network --bootproto=dhcp --device=link --activate --onboot=on
+
+url --url=https://dl.rockylinux.org/pub/rocky/9/BaseOS/$basearch/os/
+repo --name=AppStream --baseurl=https://dl.rockylinux.org/pub/rocky/9/AppStream/$basearch/os/
+
+selinux --enforcing
+firewall --enabled --service=ssh
+services --enabled=sshd
+
+# CIS Level 2 Server needs separate file systems with these mount options.
+# /var holds the container images (/var/lib/containers): it gets the free space.
+# CIS Level 2 halts the system when the audit log is full: /var/log/audit gets 10 GB.
+# The fixed sizes need about 40 GB. Use a disk of 60 GB.
+zerombr
+clearpart --all --initlabel
+reqpart
+part /boot --fstype=xfs --size=1024 --fsoptions="nodev,nosuid,noexec"
+part pv.01 --grow --size=1
+volgroup vg_root pv.01
+logvol /              --vgname=vg_root --name=root        --fstype=xfs --size=8192
+logvol /home          --vgname=vg_root --name=home        --fstype=xfs --size=1024 --fsoptions="nodev,nosuid"
+logvol /tmp           --vgname=vg_root --name=tmp         --fstype=xfs --size=2048 --fsoptions="nodev,nosuid,noexec"
+logvol /var           --vgname=vg_root --name=var         --fstype=xfs --size=10240 --grow --fsoptions="nodev,nosuid"
+logvol /var/tmp       --vgname=vg_root --name=vartmp      --fstype=xfs --size=2048 --fsoptions="nodev,nosuid,noexec"
+logvol /var/log       --vgname=vg_root --name=varlog      --fstype=xfs --size=2048 --fsoptions="nodev,nosuid,noexec"
+logvol /var/log/audit --vgname=vg_root --name=varlogaudit --fstype=xfs --size=10240 --fsoptions="nodev,nosuid,noexec"
+logvol swap           --vgname=vg_root --name=swap        --size=2048
+
+%addon com_redhat_oscap
+    content-type = scap-security-guide
+    profile = xccdf_org.ssgproject.content_profile_cis
+%end
+
+%packages
+@^minimal-environment
+git-core
+python3.12
+python3.12-pip
+%end
+
+reboot

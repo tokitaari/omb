@@ -689,6 +689,21 @@ No mocks are used: every test talks to a real broker or share.
 - First run: passed together with T-180 to T-186 on Rocky Linux 9.9.
 
 
+### T-203 SELinux enforcing on a RHEL 9 host: containers confined, no denials
+- Script: `e2e/rhel-quadlet-e2e.sh` with `TARGET=local`. Run it as root on a RHEL 9, Rocky Linux 9 or AlmaLinux 9 VM. The steps are in `docs/testing/rhel-vm.md`. T-180 to T-186 and T-200 run first on the same machine. In this mode, the script applies the role to localhost, downloads the published images and builds the broken image of T-186 with `podman build`.
+- Expected: `getenforce` shows `Enforcing`. `omb` and `omb-postgres` have the process label `container_t` (also in `ps -eZ`). The volume `omb-postgres` and the configuration folder at `/config` (`/etc/omb`, mounted with `:Z`) have the label `container_file_t`. `ausearch -m AVC,USER_AVC,SELINUX_ERR -ts <start of the test>` finds no records.
+- First runs: In a Rocky Linux 9.9 container in this mode, all checks to T-186 passed. T-203 failed, as necessary ("SELinux is Disabled"). In an emulated Rocky Linux 9.9 VM (QEMU without KVM, `Enforcing`), the SELinux commands gave the correct labels. `ausearch` accepted the start time (date and time as two arguments). With the `dontaudit` rules off, `ausearch` found denials. The full test on an enforcing VM is not done yet (refer to the manual checks).
+
+### T-204 The kickstart file of the CIS Level 2 test VM
+- Script: `e2e/rhel/tests/test_kickstart.py` (class `RockyCisKickstartTest`, 10 tests). Run it with `python3 -m unittest discover -s e2e/rhel/tests`. It needs pykickstart.
+- Expected: `e2e/rhel/rocky9-cis-l2.ks` is a valid RHEL 9 kickstart file. SELinux is enforcing. Firewalld is on and allows SSH. The OpenSCAP add-on applies `xccdf_org.ssgproject.content_profile_cis` from `scap-security-guide`. `/home`, `/tmp`, `/var`, `/var/tmp`, `/var/log` and `/var/log/audit` are separate logical volumes with the CIS mount options. `/boot` has `nodev,nosuid,noexec`. `/var/log/audit` has 10 GB or more (CIS Level 2 halts the system when the audit log is full). `/var` has 10 GB or more and gets the free space. The file contains no root password, no user and no boot loader password. The packages come from `dl.rockylinux.org` (BaseOS and AppStream of Rocky Linux 9). `git-core`, `python3.12` and `python3.12-pip` are installed.
+- First run: failed before the kickstart file existed (8 errors), passed after. The tests for `/boot` and the audit log size failed first and passed after the change. `ksvalidator -v RHEL9` of pykickstart 3.32.15 (the version of Rocky Linux 9.9) also accepts the file.
+
+### T-205 The role breaks no CIS Level 2 rule
+- Scripts: `e2e/rhel/tests/test_cis_compare.py` (class `CisCompareTest`, 5 tests) and `e2e/rhel/tests/test_cis_tailoring.py` (class `CisTailoringTest`, 3 tests). The end-to-end check is in `e2e/rhel-quadlet-e2e.sh` with `TARGET=local` on a host with OpenSCAP and the SCAP Security Guide (`CIS_SCAN=1` makes them necessary).
+- Expected: `e2e/rhel/cis-compare.py` reads two OpenSCAP result files. It fails and names each rule that passed before and fails or gives an error after. A rule that failed before or was not applicable does not count. Unreadable files give exit code 2. `e2e/rhel/cis-tailoring.xml` extends the CIS Level 2 Server profile of `ssg-rl9-ds.xml`. It only turns rules off, each with a reason in the comment before it, and it waives `sysctl_net_ipv4_ip_forward` (the Podman bridge network needs forwarding). The end-to-end test scans with the tailored profile `xccdf_omb_profile_cis_podman` before the role and after all checks. It writes `cis-results/before.xml`, `cis-results/after.xml` and `cis-results/after.html`, and passes when no rule is broken.
+- First runs: the unit tests failed before the script and the tailoring file existed, and passed after. `oscap info` accepts the tailoring file. With it, the IPv4 forwarding rule is `notselected`. In the Rocky Linux 9.9 test container, the scan before and after the role passed (see the manual checks). Most CIS rules are not applicable in a container, so the full test needs the CIS VM.
+
 ### T-201 The Argo CD root application applies the examples from Git
 - Script: `deploy/helm/omb/tests/test_gitops_examples.py` (class `ArgoCdRootApplicationTest`, 3 tests), run with the chart tests.
 - Expected: `deploy/gitops/argocd/root-application.yaml` is an Argo CD `Application` in the namespace `argocd` with a Git source (`repoURL` ending in `.git`, `path`, `targetRevision`, no `chart`), destination namespace `argocd` and automated sync with `prune` and `selfHeal`; `application.yaml` and `repository.yaml` name the namespace `argocd`, so the root application can apply them as they are.
@@ -1143,7 +1158,24 @@ systemd container; packages from `dl.rockylinux.org`, image `omb:0.3.0` built fr
 |---|---|---|
 | `HOST_IMAGE=omb-e2e/rocky9 e2e/rhel-quadlet-e2e.sh` | T-180 to T-186 and T-200 pass | All 8 passed |
 | From outside the test host: `curl http://<host>:8080/login` and `:8081/actuator/health` | Web UI reachable through firewalld, management port not | 200 for 8080; 8081 not reachable (bound to 127.0.0.1) |
-| SELinux enforcing | No AVC denials with `:Z` labels | Not possible in a container (`getenforce`: Disabled); needs a Rocky/Alma/RHEL 9 VM |
+| SELinux enforcing | No AVC denials with `:Z` labels | Not possible in a container (`getenforce`: Disabled); needs a Rocky/Alma/RHEL 9 VM: T-203 with `TARGET=local`, see below |
+
+## Manual live checks (RHEL role in a VM, SELinux enforcing)
+
+The cloud build environment has no KVM. A Rocky Linux 9.9 GenericCloud VM in QEMU without hardware
+virtualization started correctly (SELinux `Enforcing`, Podman 5.8.5, container-selinux 2.250).
+But Java was approximately 50 times slower than usual: `java -version` in the bridge image took
+80 s. Thus, the health probe of the bridge (timeout 10 s) cannot pass in this VM. Do the full test
+in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rhel-vm.md`).
+
+| Check | Expected | Result 2026-12-13 |
+|---|---|---|
+| `TARGET=local e2e/rhel-quadlet-e2e.sh` inside the Rocky Linux 9.9 test container (image `ghcr.io/tokitaari/omb:0.3.1`) | T-180 to T-186 and T-200 pass; T-203 fails (SELinux disabled in a container) | As expected |
+| `HOST_IMAGE=omb-e2e/rocky9 e2e/rhel-quadlet-e2e.sh` (container mode, after the change) | T-180 to T-186 and T-200 pass | All 8 passed |
+| SELinux commands of T-203 in the emulated Rocky Linux 9.9 VM | Labels read, `ausearch` start time accepted, a denial found with `dontaudit` off | As expected |
+| `ksvalidator -v RHEL9 e2e/rhel/rocky9-cis-l2.ks` in Rocky Linux 9.9 (pykickstart 3.32.15) | File valid | Valid |
+| `TARGET=local CIS_SCAN=1 e2e/rhel-quadlet-e2e.sh` in the Rocky Linux 9.9 test container, with `getenforce` hidden so that T-203 is not done | T-180 to T-186, T-200 and T-205 pass | All 9 passed (image 0.3.2; 0 rules broken, 71 pass and 6 fail after; most rules are not applicable in a container) |
+| `TARGET=local CIS_SCAN=1 e2e/rhel-quadlet-e2e.sh` on the CIS Level 2 Rocky Linux 9 VM from `e2e/rhel/rocky9-cis-l2.ks` | All 10 checks pass | Open: to be run in UTM (`docs/testing/rhel-vm.md`) |
 
 ## Results
 
