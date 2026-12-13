@@ -1,0 +1,41 @@
+---
+# Chart and image version of the bridge. The version follows the collection's version. The chart is
+# published with every release as a signed OCI artifact; the chart's default image is
+# ghcr.io/tokitaari/omb:<version>.
+omb_version: "0.3.0"
+omb_chart: oci://ghcr.io/tokitaari/charts/omb
+# For a registry mirror without TLS (tests only).
+omb_chart_plain_http: false
+
+omb_kubernetes_namespace: omb
+omb_kubernetes_release: omb
+# present: install or upgrade; absent: uninstall the release and remove its credentials Secret
+# (the namespace stays; a built-in CloudNativePG database stays, as the chart keeps it).
+omb_kubernetes_state: present
+# Cluster access of the control node; empty: the default kubeconfig and its current context.
+omb_kubernetes_kubeconfig: ""
+omb_kubernetes_context: ""
+omb_kubernetes_wait_timeout: 10m
+
+# Bridge configuration (omb.smb, omb.routes, ...), the chart's value "config". No passwords here:
+# reference them as ${NAME} and put the values into omb_secrets.
+omb_config: |
+  omb:
+    routes: []
+
+# Passwords and connection strings, stored in the Secret "<release>-credentials" and passed to the
+# bridge as environment variables of the same name (RABBITMQ_PASSWORD, IBMMQ_PASSWORD,
+# OIDC_CLIENT_SECRET, OMB_SMB_NAS_PASSWORD, ...). Keep the values in Ansible Vault.
+# OMB_DB_PASSWORD is added from omb_database_password. A changed value restarts the bridge.
+omb_secrets: {}
+
+# Database: "external" (an existing PostgreSQL) or "cloudnativepg" (the chart's built-in database,
+# run by the CloudNativePG operator, which must be installed in the cluster).
+omb_database: external
+omb_database_url: jdbc:postgresql://postgres:5432/omb
+omb_database_user: omb
+omb_database_password: ""
+
+# Further values of the Helm chart (deploy/helm/omb/values.yaml), e.g. rabbitmq.host, ibmmq.connName,
+# ui.users, ui.oidc, networkPolicy, resources. They override the values the role derives.
+omb_helm_values: {}

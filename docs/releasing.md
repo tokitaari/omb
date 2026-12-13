@@ -8,6 +8,8 @@ One version number names everything that is released together:
 | `deploy/helm/omb/Chart.yaml` `version` and `appVersion` | `0.2.0` |
 | `deploy/ansible/galaxy.yml` `version` and `omb_version` in `deploy/ansible/roles/omb_rhel/defaults/main.yml` | `0.2.0` |
 | Image | `ghcr.io/tokitaari/omb:0.2.0` |
+| Helm chart as OCI artifact | `oci://ghcr.io/tokitaari/charts/omb`, version `0.2.0` |
+| `targetRevision` in the Argo CD example `deploy/gitops/argocd/application.yaml` | `0.2.0` |
 | Git tag and GitHub release | `0.2.0` (no `v` in front) |
 | `CHANGELOG.md` section | `## [0.2.0] - 2026-12-14` |
 
@@ -31,7 +33,8 @@ customer; from then on incompatible changes raise MAJOR.
 
 1. **The pom always holds the next release.** The first pull request after a release raises the
    version in `pom.xml`, in `Chart.yaml` (`version` and `appVersion`) and in the Ansible collection
-   (`galaxy.yml` and `omb_version` of the role `omb_rhel`) by the rule above and
+   (`galaxy.yml` and `omb_version` of each role) and `targetRevision` of the Argo CD example by
+   the rule above and
    says in its description which rule applies. Later pull requests raise it further only if they
    need a higher level (for example a feature after a fix: 0.1.1 becomes 0.2.0). There is no
    `-SNAPSHOT`.
@@ -45,6 +48,8 @@ customer; from then on incompatible changes raise MAJOR.
    sees a CHANGELOG section for the pom version without a git tag, runs all tests and then
    publishes:
    - the image `ghcr.io/tokitaari/omb:<version>` for linux/amd64 and linux/arm64,
+   - the Helm chart as OCI artifact `oci://ghcr.io/tokitaari/charts/omb` version `<version>`
+     (pushed with `dev/publish-chart.sh`), signed with cosign like the image,
    - the GitHub release `<version>`, which creates the tag on the merge commit, with the
      CHANGELOG section as its text and `omb-<version>.jar`, the Helm chart `omb-<version>.tgz`,
      the software bill of materials `omb-<version>.cdx.json` (CycloneDX) and `SHA256SUMS` attached.
@@ -55,6 +60,10 @@ customer; from then on incompatible changes raise MAJOR.
    of `release.yml` checks it (see the README, "Supply chain").
 
    Merges whose version has no CHANGELOG section yet, or is already tagged, release nothing.
+
+   The first release that pushes the chart creates the package `charts/omb` on ghcr.io as private.
+   Make it public once under the package's settings (Danger Zone > Change visibility), as was done
+   for the image.
 
 ## Checks
 

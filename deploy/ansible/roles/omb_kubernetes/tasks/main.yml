@@ -1,0 +1,79 @@
+---
+- name: Check the variables
+  ansible.builtin.assert:
+    that:
+      - omb_kubernetes_state in ['present', 'absent']
+      - omb_database in ['external', 'cloudnativepg']
+      - omb_kubernetes_state == 'absent' or omb_database == 'cloudnativepg' or omb_database_password | length > 0
+    fail_msg: >-
+      omb_kubernetes_state must be present or absent, omb_database external or cloudnativepg, and an external
+      database needs omb_database_password (keep it in Ansible Vault).
+    quiet: true
+
+- name: Collect the credentials
+  ansible.builtin.set_fact:
+    omb_kubernetes_credentials: >-
+      {{ omb_secrets | combine({'OMB_DB_PASSWORD': omb_database_password} if omb_database == 'external' else {}) }}
+  no_log: true
+
+- name: Create the namespace
+  kubernetes.core.k8s:
+    kubeconfig: "{{ omb_kubernetes_kubeconfig or omit }}"
+    context: "{{ omb_kubernetes_context or omit }}"
+    api_version: v1
+    kind: Namespace
+    name: "{{ omb_kubernetes_namespace }}"
+    state: present
+  when: omb_kubernetes_state == 'present'
+
+- name: Uninstall the Helm release (before its Secret goes)
+  kubernetes.core.helm:
+    kubeconfig: "{{ omb_kubernetes_kubeconfig or omit }}"
+    context: "{{ omb_kubernetes_context or omit }}"
+    name: "{{ omb_kubernetes_release }}"
+    release_namespace: "{{ omb_kubernetes_namespace }}"
+    wait: true
+    state: absent
+  when: omb_kubernetes_state == 'absent'
+
+- name: Store the credentials in a Secret
+  kubernetes.core.k8s:
+    kubeconfig: "{{ omb_kubernetes_kubeconfig or omit }}"
+    context: "{{ omb_kubernetes_context or omit }}"
+    state: "{{ omb_kubernetes_state }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: Opaque
+      metadata:
+        name: "{{ omb_kubernetes_release }}-credentials"
+        namespace: "{{ omb_kubernetes_namespace }}"
+        labels:
+          app.kubernetes.io/name: omb
+          app.kubernetes.io/instance: "{{ omb_kubernetes_release }}"
+          app.kubernetes.io/managed-by: ansible
+      # Base64 "data" rather than "stringData", so that an unchanged Secret reports no change.
+      data: "{{ dict(omb_kubernetes_credentials.keys() | zip(omb_kubernetes_credentials.values() | map('string') | map('b64encode'))) }}"
+  no_log: true
+
+- name: Install or upgrade the Helm release
+  kubernetes.core.helm:
+    kubeconfig: "{{ omb_kubernetes_kubeconfig or omit }}"
+    context: "{{ omb_kubernetes_context or omit }}"
+    name: "{{ omb_kubernetes_release }}"
+    release_namespace: "{{ omb_kubernetes_namespace }}"
+    chart_ref: "{{ omb_chart }}"
+    chart_version: "{{ omb_version }}"
+    plain_http: "{{ omb_chart_plain_http }}"
+    # Values derived from the variables above, with omb_helm_values on top. The checksum of the
+    # credentials is a pod annotation, so a changed password rolls the pod.
+    release_values: >-
+      {{ lookup('ansible.builtin.template', 'helm-values.yml.j2',
+                template_vars={'omb_kubernetes_credentials_checksum': omb_kubernetes_credentials | to_json | hash('sha256')})
+         | from_yaml | combine(omb_helm_values, recursive=True) }}
+    # Wait until the bridge is ready; roll back to the previous revision when it does not get ready.
+    wait: true
+    timeout: "{{ omb_kubernetes_wait_timeout }}"
+    atomic: true
+    state: present
+  when: omb_kubernetes_state == 'present'

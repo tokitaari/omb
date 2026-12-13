@@ -1,0 +1,10 @@
+---
+# Example: ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-vault-pass
+# Runs on the control node (or an AWX / Ansible Automation Platform execution environment) with
+# helm and the Python package "kubernetes"; variables as in deploy/ansible/README.md.
+- name: Deploy Open Message Bridge on Kubernetes
+  hosts: "{{ omb_kubernetes_hosts | default('localhost') }}"
+  connection: local
+  gather_facts: false
+  roles:
+    - role: tokitaari.omb.omb_kubernetes

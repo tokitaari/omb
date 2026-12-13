@@ -1,0 +1,20 @@
+{# Helm values derived from the role's variables; omb_helm_values is merged on top in tasks/main.yml. #}
+{% set chart_keys = ['RABBITMQ_PASSWORD', 'IBMMQ_PASSWORD', 'OMB_DB_PASSWORD', 'OMB_DB_MIGRATION_PASSWORD', 'OIDC_CLIENT_SECRET'] %}
+image:
+  tag: {{ omb_version | to_json }}
+config: {{ omb_config | to_json }}
+secrets:
+  existingSecret: {{ (omb_kubernetes_release ~ '-credentials') | to_json }}
+  extraEnv: {{ omb_secrets.keys() | reject('in', chart_keys) | sort | list | to_json }}
+podAnnotations:
+  omb.tokitaari.io/credentials-checksum: {{ omb_kubernetes_credentials_checksum | to_json }}
+{% if omb_database == 'cloudnativepg' %}
+postgresql:
+  enabled: true
+{% else %}
+postgresql:
+  enabled: false
+database:
+  url: {{ omb_database_url | to_json }}
+  username: {{ omb_database_user | to_json }}
+{% endif %}

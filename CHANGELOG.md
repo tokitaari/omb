@@ -14,6 +14,17 @@ change.
 
 ## [Unreleased]
 
+### Added
+- Releases publish the Helm chart as an OCI artifact `oci://ghcr.io/tokitaari/charts/omb`, signed
+  with Sigstore cosign like the image (#44). The chart stays attached to the GitHub release.
+- The Ansible role `omb_kubernetes` installs or upgrades the bridge on Kubernetes or OpenShift from
+  that chart (#44): it keeps passwords in a Secret, restarts the bridge when one changes, waits until
+  the bridge is ready and rolls back a release that does not get ready. It reads the same variables
+  as the RHEL role.
+- `docs/kubernetes-deployment.md` describes GitOps with Argo CD (examples in `deploy/gitops/argocd`),
+  the Ansible role and plain Helm, how to keep passwords out of Git and how to verify the chart's
+  signature (#44).
+
 ### Changed
 - The CI and release workflows pull nothing from Docker Hub any more (#47): Trivy comes from
   `ghcr.io/aquasecurity/trivy` with the same digest and is pulled with up to five attempts before
@@ -27,6 +38,8 @@ change.
   the route or connection they belong to (htmx 4 sends the value of a clicked button only for submit
   buttons). htmx 4 has no switch for scripts in loaded content; the Content Security Policy
   (`script-src 'self'`, no inline scripts, no eval) still blocks them, as it blocks htmx expressions.
+- `dev/release.sh check` requires `omb_version` of every role of the Ansible collection, not only
+  of `omb_rhel`, to equal the version in `pom.xml` (#44).
 
 ## [0.2.1] - 2026-12-12
 
