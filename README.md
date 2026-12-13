@@ -731,7 +731,7 @@ artifact `oci://ghcr.io/tokitaari/charts/omb` (and attaches it as `omb-<version>
 ```sh
 kubectl create secret generic omb-credentials \
   --from-literal=RABBITMQ_PASSWORD=... --from-literal=IBMMQ_PASSWORD=... --from-literal=OMB_DB_PASSWORD=...
-helm install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.1 \
+helm install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.2 \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml
 ```
 
