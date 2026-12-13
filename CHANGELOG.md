@@ -32,7 +32,8 @@ change.
   test (#55).
 
 ### Changed
-- The install and verify examples in `README.md` and `docs/kubernetes-deployment.md` name
+- The install and verify examples in `README.md`, `docs/kubernetes-deployment.md` and
+  `deploy/ansible/README.md` and the Argo CD example `deploy/gitops/argocd/application.yaml` name
   version 0.3.3 (#55).
 
 ## [0.3.2] - 2026-12-13
