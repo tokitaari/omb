@@ -178,10 +178,10 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-
   installation, idempotence, message flow, lockdown, backup, restart on a failing health check and
   the auto-update rollback (T-180 to T-186). With `HOST_IMAGE=omb-e2e/rocky9` (built from
   `e2e/rhel/Dockerfile.rocky9`) the target host is Rocky Linux 9 and the test also checks the dnf and
-  firewalld tasks (T-200). SELinux in enforcing mode needs a RHEL 9 (or Rocky/Alma) VM: there,
-  `sudo TARGET=local e2e/rhel-quadlet-e2e.sh` runs the same checks on the VM itself and also checks
-  that the containers are confined and that SELinux denied nothing (T-203); see
-  [docs/testing/rhel-vm.md](../../docs/testing/rhel-vm.md).
+  firewalld tasks (T-200). For SELinux in enforcing mode, you must use a RHEL 9, Rocky Linux 9 or
+  AlmaLinux 9 VM. In the VM, `sudo TARGET=local e2e/rhel-quadlet-e2e.sh` does the same checks on
+  the VM. It also makes sure that the containers are confined and that SELinux denied nothing
+  (T-203). Refer to [docs/testing/rhel-vm.md](../../docs/testing/rhel-vm.md).
 - `e2e/kind-e2e-ansible.sh`: publishes the chart to a local OCI registry and runs `omb_kubernetes`
   against a kind cluster: installation, idempotence, message flow, restart on a changed credential,
   rollback of a release that does not get ready, uninstall (T-193 to T-198).

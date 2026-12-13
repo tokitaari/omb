@@ -690,9 +690,9 @@ No mocks are used: every test talks to a real broker or share.
 
 
 ### T-203 SELinux enforcing on a RHEL 9 host: containers confined, no denials
-- Script: `e2e/rhel-quadlet-e2e.sh` with `TARGET=local`, run as root on a RHEL 9, Rocky Linux 9 or AlmaLinux 9 VM (steps in `docs/testing/rhel-vm.md`); runs after T-180 to T-186 and T-200, which run on the same machine. In this mode the script applies the role to localhost, pulls the published images and builds the broken image of T-186 with `podman build`.
-- Expected: `getenforce` prints `Enforcing`; `omb` and `omb-postgres` run with a `container_t` process label (also in `ps -eZ`); the volume `omb-postgres` and the configuration folder mounted at `/config` (`/etc/omb`, `:Z`) are `container_file_t`; `ausearch -m AVC,USER_AVC,SELINUX_ERR -ts <start of the run>` finds nothing.
-- First runs: in a Rocky Linux 9.9 container all checks up to T-186 passed in this mode and T-203 failed as it must ("SELinux is Disabled"). The SELinux commands were checked in an emulated Rocky Linux 9.9 VM (QEMU without KVM, `Enforcing`): `container_t` and `container_file_t` are read as expected, and the `ausearch` start time works (date and time as two arguments) and finds denials once `dontaudit` rules are off. The full run on an enforcing VM is still to be done (see the manual checks).
+- Script: `e2e/rhel-quadlet-e2e.sh` with `TARGET=local`. Run it as root on a RHEL 9, Rocky Linux 9 or AlmaLinux 9 VM. The steps are in `docs/testing/rhel-vm.md`. T-180 to T-186 and T-200 run first on the same machine. In this mode, the script applies the role to localhost, downloads the published images and builds the broken image of T-186 with `podman build`.
+- Expected: `getenforce` shows `Enforcing`. `omb` and `omb-postgres` have the process label `container_t` (also in `ps -eZ`). The volume `omb-postgres` and the configuration folder at `/config` (`/etc/omb`, mounted with `:Z`) have the label `container_file_t`. `ausearch -m AVC,USER_AVC,SELINUX_ERR -ts <start of the test>` finds no records.
+- First runs: In a Rocky Linux 9.9 container in this mode, all checks to T-186 passed. T-203 failed, as necessary ("SELinux is Disabled"). In an emulated Rocky Linux 9.9 VM (QEMU without KVM, `Enforcing`), the SELinux commands gave the correct labels. `ausearch` accepted the start time (date and time as two arguments). With the `dontaudit` rules off, `ausearch` found denials. The full test on an enforcing VM is not done yet (refer to the manual checks).
 
 ### T-201 The Argo CD root application applies the examples from Git
 - Script: `deploy/helm/omb/tests/test_gitops_examples.py` (class `ArgoCdRootApplicationTest`, 3 tests), run with the chart tests.
@@ -1152,11 +1152,11 @@ systemd container; packages from `dl.rockylinux.org`, image `omb:0.3.0` built fr
 
 ## Manual live checks (RHEL role in a VM, SELinux enforcing)
 
-The cloud build environment has no KVM. A Rocky Linux 9.9 GenericCloud VM under QEMU without
-hardware virtualization booted (SELinux `Enforcing`, Podman 5.8.5, container-selinux 2.250), but
-runs Java about 50 times slower than normal: `java -version` in the bridge image took 80 s, so the
-bridge's health probe (10 s timeout) can never pass there. The full test runs in a VM with
-hardware virtualization, for example UTM on a Mac (`docs/testing/rhel-vm.md`).
+The cloud build environment has no KVM. A Rocky Linux 9.9 GenericCloud VM in QEMU without hardware
+virtualization started correctly (SELinux `Enforcing`, Podman 5.8.5, container-selinux 2.250).
+But Java was approximately 50 times slower than usual: `java -version` in the bridge image took
+80 s. Thus, the health probe of the bridge (timeout 10 s) cannot pass in this VM. Do the full test
+in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rhel-vm.md`).
 
 | Check | Expected | Result 2026-12-13 |
 |---|---|---|

@@ -91,7 +91,7 @@ class DevSetupTest {
             boolean inOtherBlock = false;
             for (int i = 0; i < lines.size(); i++) {
                 String line = lines.get(i);
-                if (line.startsWith("```")) {
+                if (line.trim().startsWith("```")) {
                     if (inShellBlock || inOtherBlock) {
                         inShellBlock = false;
                         inOtherBlock = false;
