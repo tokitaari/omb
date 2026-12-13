@@ -694,6 +694,11 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `deploy/gitops/argocd/root-application.yaml` is an Argo CD `Application` in the namespace `argocd` with a Git source (`repoURL` ending in `.git`, `path`, `targetRevision`, no `chart`), destination namespace `argocd` and automated sync with `prune` and `selfHeal`; `application.yaml` and `repository.yaml` name the namespace `argocd`, so the root application can apply them as they are.
 - First run: failed before `root-application.yaml` existed (3 errors), passed after.
 
+### T-202 The chart push is tried again when the registry refuses it
+- Class: `dev.PublishChartScriptTest` (3 tests). A fake `helm` first on the PATH fails a given number of pushes with the error ghcr.io gave in the first release run of 0.3.1 (`failed to perform "Tag" on destination: sha256:...: not found`) and counts its calls; `OMB_PUSH_RETRY_DELAY=0` keeps the tests fast.
+- Expected: two failures, then success: `dev/publish-chart.sh` exits 0, prints `ghcr.io/tokitaari/charts/omb@<digest>` on stdout, helm ran 3 times and stderr shows helm's error and "attempt 1 of 5", "attempt 2 of 5". Failing every time: exit 1 after 5 calls, nothing on stdout, "ERROR: helm push failed 5 times". Success at once: one call.
+- First run: 2 of 3 failed before the retry existed (exit 1 after the first call), all 3 passed after. The same script with a failing fake helm also retried and succeeded under bash 3.2.57 (`mirror.gcr.io/library/bash:3.2`).
+
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
 - Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
@@ -1215,6 +1220,7 @@ systemd container; packages from `dl.rockylinux.org`, image `omb:0.3.0` built fr
 | 2026-12-12 | Workflows without Docker Hub | `mvn test`, `actionlint` on both workflows, the `JDK_IMAGE` line of the workflows run locally, the anonymous ghcr.io manifest of `aquasecurity/trivy:0.77.0` | 323 run, 0 failures; actionlint clean; `JDK_IMAGE` resolves to `mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:a23dfdaf...`; ghcr.io serves Trivy 0.77.0 with the same index digest `sha256:6c905f47...` as Docker Hub. T-190 failed before the change |
 | 2026-12-13 | htmx 4 migration | `mvn verify` from a clean `target/`; browser check of every htmx action with htmx 2.0.11 and 4.0.2 (see the manual live checks of the htmx 4 migration) | 480 run (328 unit + 152 integration), 0 failures, 0 errors, 0 skipped; all 21 browser checks pass with both versions after the button fix |
 | 2026-12-13 | Argo CD live test branch (0.3.1) | `python3 -m unittest discover -s deploy/helm/omb/tests`, `python3 -m unittest discover -s deploy/ansible/tests`, `dev/release.sh check` | 57 chart tests passed (T-201 new: failed before `root-application.yaml` existed, passed after); 18 Ansible tests passed, 1 skipped; check passed |
+| 2026-12-13 | Chart push retry branch (0.3.2) | `mvn test`, the chart and Ansible tests, `dev/release.sh check` and `pr-check` | 331 run, 0 failures (T-202 new: 2 of 3 failed before the retry, passed after); 57 chart tests passed; 18 Ansible tests passed, 1 skipped; checks passed |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 

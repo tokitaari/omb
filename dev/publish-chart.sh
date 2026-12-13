@@ -4,11 +4,26 @@
 # Usage: dev/publish-chart.sh <chart .tgz> <oci://registry/path> [--plain-http]
 #   e.g. dev/publish-chart.sh dist/omb-0.3.0.tgz oci://ghcr.io/tokitaari/charts
 # Log in first: helm registry login <registry>.
+# ghcr.io sometimes refuses to tag a manifest it has just received ("failed to perform "Tag" on
+# destination: sha256:...: not found"), so a failed push is tried again: up to OMB_PUSH_ATTEMPTS
+# times (default 5), waiting OMB_PUSH_RETRY_DELAY seconds (default 10) times the attempt number.
+# Pushing the same chart again is safe: the registry stores the same content under the same digest.
 set -euo pipefail
 [ $# -ge 2 ] || { sed -n '2,6p' "$0" >&2; exit 2; }
 chart=$1 repository=${2%/}
 shift 2
-output=$(helm push "$chart" "$repository" "$@" 2>&1) || { echo "$output" >&2; exit 1; }
+attempts=${OMB_PUSH_ATTEMPTS:-5} delay=${OMB_PUSH_RETRY_DELAY:-10}
+attempt=1
+until output=$(helm push "$chart" "$repository" "$@" 2>&1); do
+    echo "$output" >&2
+    if [ "$attempt" -ge "$attempts" ]; then
+        echo "ERROR: helm push failed $attempts times" >&2
+        exit 1
+    fi
+    echo "helm push failed (attempt $attempt of $attempts), trying again in $((delay * attempt)) s" >&2
+    sleep $((delay * attempt))
+    attempt=$((attempt + 1))
+done
 echo "$output" >&2
 # helm push prints "Pushed: <registry>/<path>/<chart>:<version>" and "Digest: sha256:...".
 pushed=$(sed -n 's/^Pushed: //p' <<<"$output")

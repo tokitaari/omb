@@ -13,7 +13,7 @@
 
   <groupId>io.github.tokitaari</groupId>
   <artifactId>omb</artifactId>
-  <version>0.3.1</version>
+  <version>0.3.2</version>
   <name>Open Message Bridge</name>
   <description>Bridges messages between SMB shares, IBM MQ, RabbitMQ and more.</description>
   <licenses>
