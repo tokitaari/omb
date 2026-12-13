@@ -653,22 +653,32 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: a folder named in `spring.config.additional-location` or `spring.config.location` (with or without `file:`, also through the variable `SPRING_CONFIG_ADDITIONALLOCATION`) stops the start with a message that names the folder, says "is a folder, not a file" and mentions `docker run -v`; files, locations ending in `/`, `optional:` and `classpath:` locations pass; the check is registered in `META-INF/spring.factories` and stops a real `SpringApplication` start; a missing file already stops the start in Spring Boot ("cannot be found").
 - Did not compile before the implementation. Found when a `docker run -v` of a file that did not exist on the host made Docker create an empty folder, and the bridge started without users.
 
-### T-190 Ansible role omb_kubernetes: Helm values and tasks
+### T-190 The workflows pull no image from Docker Hub
+- Class: `build.WorkflowRegistriesTest` (2 tests).
+- Expected: `ci.yml` and `release.yml` set `TRIVY_IMAGE` to `ghcr.io/aquasecurity/trivy@sha256:...` and never name `aquasec/trivy`; a step "Pull Trivy" pulls it with a loop of five attempts and pauses before the first `docker run` of Trivy; both workflows derive `JDK_IMAGE` from the `Dockerfile`'s `ARG JDK_IMAGE` with the prefix `mirror.gcr.io/library/`, pass it to every `docker build`, and the release passes it to `build-push-action` as a build argument.
+- Failed before the change (Trivy came from Docker Hub). Found when the 0.2.1 release failed at the Trivy pull with "connection reset by peer".
+
+### T-191 The web UI is set up for htmx 4
+- Class: `ui.HtmxSetupTest` (5 tests).
+- Expected: the pom uses htmx 4; the `htmx-config` meta element of `layout.html` sets `includeIndicatorCSS: false`, `noSwap: [204,304,"4xx","5xx"]` and `defaultTimeout: 0` and no htmx 2 names (`includeIndicatorStyles`, `allowEval`, `allowScriptTags`); `omb.js` listens to `htmx:after:settle`, not `htmx:afterSettle`; no container element without a request of its own sets `hx-target`, `hx-swap`, `hx-trigger`, `hx-confirm` or `hx-include` without `:inherited`, and the configuration form sets `hx-target:inherited="#workspace"` and `hx-swap:inherited="outerHTML"`; the eight Edit and Remove buttons with a `name` are `type="button"` and `omb.js` adds their name and value to the request in `htmx:config:request`.
+- Failed before the migration (4 of 4). The fifth test was added after the live check found that Edit opened an empty "New route" form and Remove answered 400 under htmx 4; it failed before the `omb.js` fix.
+
+### T-192 Ansible role omb_kubernetes: Helm values and tasks
 - Script: `deploy/ansible/tests/test_omb_kubernetes.py` (9 tests), renders `templates/helm-values.yml.j2` with the role's defaults and reads `tasks/main.yml`; runs with the other role tests.
 - Expected: `omb_version` equals the pom version and becomes `image.tag`, the chart is `oci://ghcr.io/tokitaari/charts/omb`; `omb_config` becomes `config`; with passwords for RabbitMQ, IBM MQ, the database, the migration user, OIDC and an SMB share, the values name only `existingSecret: omb-credentials` and `extraEnv: [OMB_SMB_NAS_PASSWORD]` (the keys the chart reads itself are not repeated) and hold no password; the credentials checksum is the pod annotation `omb.tokitaari.io/credentials-checksum`; `external` sets `database.url`/`username` and `postgresql.enabled: false`, `cloudnativepg` sets `postgresql.enabled: true` without `database`; every derived key exists in the chart's `values.yaml`; every task that handles the credentials has `no_log`; the Helm task installs `{{ omb_chart }}` in version `{{ omb_version }}` with `wait` and `atomic`.
 - First run before the implementation: all 9 failed (no role).
 
-### T-191 to T-196 Kubernetes with the Ansible role, end to end
+### T-193 to T-198 Kubernetes with the Ansible role, end to end
 - Script: `e2e/kind-e2e-ansible.sh`, kind cluster `omb-e2e`, a local registry (`registry:3`) on `localhost:5001` instead of ghcr.io, RabbitMQ and PostgreSQL from `e2e/infra.yaml` in the namespace `omb-infra`, the bridge in `omb-ansible` with a RabbitMQ route `k8s.in` -> `k8s.out` (upper case) and IBM MQ switched off.
-- T-191: `helm package` and `dev/publish-chart.sh` push the chart and print `localhost:5001/charts/omb@sha256:...`; the role installs it from there: release `omb-<version>` `deployed`, pod ready, the Secret `omb-credentials` holds exactly `OMB_DB_PASSWORD` and `RABBITMQ_PASSWORD`, and `helm get values -a` shows no password.
-- T-192: a second run reports `changed=0` and makes no new revision.
-- T-193: a message `hello from ansible` arrives in `k8s.out` as `HELLO FROM ANSIBLE`.
-- T-194: adding `OMB_TEST_TOKEN` to `omb_secrets` replaces the pod; the new pod gets `OMB_TEST_TOKEN` from the Secret.
-- T-195: a run with an image tag that does not exist fails after `omb_kubernetes_wait_timeout` (90 s); Helm's last revision is `deployed`, "Rollback to <previous>", the deployment runs `omb:<version>` again and is ready.
-- T-196: `omb_kubernetes_state=absent` removes the release and the Secret and keeps the namespace.
+- T-193: `helm package` and `dev/publish-chart.sh` push the chart and print `localhost:5001/charts/omb@sha256:...`; the role installs it from there: release `omb-<version>` `deployed`, pod ready, the Secret `omb-credentials` holds exactly `OMB_DB_PASSWORD` and `RABBITMQ_PASSWORD`, and `helm get values -a` shows no password.
+- T-194: a second run reports `changed=0` and makes no new revision.
+- T-195: a message `hello from ansible` arrives in `k8s.out` as `HELLO FROM ANSIBLE`.
+- T-196: adding `OMB_TEST_TOKEN` to `omb_secrets` replaces the pod; the new pod gets `OMB_TEST_TOKEN` from the Secret.
+- T-197: a run with an image tag that does not exist fails after `omb_kubernetes_wait_timeout` (90 s); Helm's last revision is `deployed`, "Rollback to <previous>", the deployment runs `omb:<version>` again and is ready.
+- T-198: `omb_kubernetes_state=absent` removes the release and the Secret and keeps the namespace.
 - Not covered: pushing to ghcr.io and the cosign signature of the chart (they need the release workflow's identity); see the manual checks.
 
-### T-197 The Argo CD example installs the released chart
+### T-199 The Argo CD example installs the released chart
 - Script: `deploy/helm/omb/tests/test_gitops_examples.py` (3 tests), run with the chart tests.
 - Expected: `deploy/gitops/argocd/application.yaml` is an Argo CD `Application` for chart `omb` from `ghcr.io/tokitaari/charts` (the repository the release workflow pushes to) with `targetRevision` equal to the chart version; `repository.yaml` is a repository Secret of type `helm` for the same URL with `enableOCI: "true"`; the example's `valuesObject` uses `existingSecret: omb-credentials`, holds no password values and renders with the chart into ConfigMap, Deployment, NetworkPolicy and Service (no chart Secret).
 
@@ -1082,9 +1092,9 @@ kind cluster in the cloud build environment, helm 4.3.3, ansible-core 2.22.1 wit
 
 | Check | Expected | Result 2026-12-12 |
 |---|---|---|
-| `e2e/kind-e2e-ansible.sh` | T-191 to T-196 pass | All 6 passed, twice (01) |
+| `e2e/kind-e2e-ansible.sh` | T-193 to T-198 pass | All 6 passed, twice (01) |
 | Push to `ghcr.io/tokitaari/charts` and `cosign sign` in the release workflow | Chart pushed and signed | Not run: needs the release workflow's token and OIDC identity; first checked at the next release (then make the package public) |
-| Argo CD syncing `deploy/gitops/argocd/application.yaml` | Application healthy | Not run: Argo CD's images (quay.io) are not reachable from the build environment; the example's values are render-tested (T-197) |
+| Argo CD syncing `deploy/gitops/argocd/application.yaml` | Application healthy | Not run: Argo CD's images (quay.io) are not reachable from the build environment; the example's values are render-tested (T-199) |
 
 ## Results
 
@@ -1158,6 +1168,8 @@ kind cluster in the cloud build environment, helm 4.3.3, ansible-core 2.22.1 wit
 | 2026-12-12 | release 0.2.0 branch (version back from 0.3.0, which skipped the unpublished 0.2.0) | `mvn test`, the chart and Ansible tests, `dev/release.sh check`, `pr-check`, `plan` | 315 unit tests, 0 failures; chart and Ansible tests passed; `plan` prints `release` for 0.2.0 |
 | 2026-12-12 | Fail fast on a configuration folder (PR 45) | `mvn test`; image built from the branch, `docker run -v` of `config/dev-local.yml` from a folder without it and from the repository root | 321 run, 0 failures; from the wrong folder the container exits with code 1 and logs the folder message, from the root `ada` logs in, footer "Version 0.2.1". T-189 did not compile before the implementation |
 | 2026-12-12 | Release 0.2.1 branch (Dependabot updates: `actions/download-artifact` 8.0.2, `bcpkix-jdk18on` 1.87) | `mvn verify` from a clean `target/`, the chart and Ansible tests, `dev/release.sh check`, `pr-check` and `plan` | 473 run (321 unit + 152 integration), 0 failures, 0 errors, 0 skipped; chart and Ansible tests passed; `plan` prints `release` |
+| 2026-12-12 | Workflows without Docker Hub | `mvn test`, `actionlint` on both workflows, the `JDK_IMAGE` line of the workflows run locally, the anonymous ghcr.io manifest of `aquasecurity/trivy:0.77.0` | 323 run, 0 failures; actionlint clean; `JDK_IMAGE` resolves to `mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:a23dfdaf...`; ghcr.io serves Trivy 0.77.0 with the same index digest `sha256:6c905f47...` as Docker Hub. T-190 failed before the change |
+| 2026-12-13 | htmx 4 migration | `mvn verify` from a clean `target/`; browser check of every htmx action with htmx 2.0.11 and 4.0.2 (see the manual live checks of the htmx 4 migration) | 480 run (328 unit + 152 integration), 0 failures, 0 errors, 0 skipped; all 21 browser checks pass with both versions after the button fix |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -1373,4 +1385,22 @@ digests, because Docker Hub answered 429). Screenshots in the project files unde
 | Docker Hardened Images (`dhi/eclipse-temurin`) for comparison | Scan with Trivy | Not done: the registry `dhi.io` is not reachable from the build environment |
 | After merging release 0.2.0 (PR 36: Flyway, proton-j 0.35.0), image `omb:0.3.0` | Trivy gate of the workflows (`--severity HIGH,CRITICAL --ignore-unfixed`) finds nothing; loopback passes | 0 findings; Flyway applied `v1`; DPCU1, DPCU2, DPCU3 passed (2026-12-12) |
 | Seen during the check (also with the old image) | | The IBM MQ client cannot create its log file `mqjms.log` in the read-only `/app` and says so once at start; messages are not affected |
+
+## Manual live checks (htmx 4 migration)
+
+Script `ui-check.js` (Playwright, in the project files under `omb/htmx4/`), run against the bridge
+with `config/example-routes.yml` and `config/dev-local.yml` and the compose stack (PostgreSQL,
+RabbitMQ, IBM MQ), once with htmx 2.0.11 (main) and once with htmx 4.0.2.
+
+| Check | Expected | htmx 2.0.11 | htmx 4.0.2 |
+|---|---|---|---|
+| Overview refresh every 5 seconds | Request answered, the overview stays in the page with its 4 routes | Passed | Passed |
+| Add route, then Cancel | The route form opens in the workspace (fields of other endpoint types hidden by the settle handler), Cancel closes it | Passed | Passed |
+| Edit the first route, Save to draft | Form of `mq-to-rabbit`, saving it unchanged closes the form without errors | Passed | Passed after the fix (before: empty "New route" form) |
+| Edit SMB connection `local` | Form of `local` | Passed | Passed after the fix |
+| Remove route `rabbit-to-files` | Row and draft text without the route | Passed | Passed after the fix (before: 400) |
+| Format switch to JSON | Answered in the workspace (the example's plain SMB password makes it a refusal) | Passed | Passed |
+| Validate, Test connections | `#result` filled, workspace kept; test answered 200 | Passed | Passed |
+| Session ended (cookies cleared) | The next refresh gets 401 and the overview is not replaced | Passed | Passed |
+| Console | No CSP or script errors | Passed (htmx 2 logs the 401 itself) | Passed |
 

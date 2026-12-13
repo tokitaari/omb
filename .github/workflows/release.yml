@@ -16,8 +16,9 @@ permissions:
   contents: read
 
 env:
-  # Trivy 0.77.0
-  TRIVY_IMAGE: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  # Trivy 0.77.0 from ghcr.io (same digest as the Docker Hub image): the workflows pull nothing
+  # from Docker Hub, whose connection reset once during a release.
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 concurrency:
   group: release
@@ -95,6 +96,16 @@ jobs:
             echo "- Verify the image: \`cosign verify $IMAGE:$VERSION --certificate-identity-regexp '^https://github.com/tokitaari/omb/\\.github/workflows/release\\.yml@' --certificate-oidc-issuer https://token.actions.githubusercontent.com\`"
             echo "- Verify the chart: \`cosign verify ghcr.io/tokitaari/charts/omb:$VERSION --certificate-identity-regexp '^https://github.com/tokitaari/omb/\\.github/workflows/release\\.yml@' --certificate-oidc-issuer https://token.actions.githubusercontent.com\`"
           } > release-notes.md
+      - name: Pull Trivy (from ghcr.io, retried on network errors)
+        run: |
+          for attempt in 1 2 3 4 5; do
+            docker pull "$TRIVY_IMAGE" && exit 0
+            echo "Pull failed (attempt $attempt), trying again in $((attempt * 15)) seconds" >&2
+            sleep $((attempt * 15))
+          done
+          exit 1
+      - name: Build image from mirror.gcr.io (same digest as the Dockerfile)
+        run: echo "JDK_IMAGE=mirror.gcr.io/library/$(sed -n 's/^ARG JDK_IMAGE=//p' Dockerfile)" >> "$GITHUB_ENV"
       - name: Scan the libraries in the jar (fails on fixable HIGH and CRITICAL)
         run: |
           mkdir -p scan && cp "target/omb-$VERSION.jar" scan/
@@ -102,7 +113,7 @@ jobs:
             rootfs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /scan
       - name: Scan the container image (fails on fixable HIGH and CRITICAL)
         run: |
-          docker build -t omb:scan .
+          docker build --build-arg JDK_IMAGE="$JDK_IMAGE" -t omb:scan .
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
             image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 omb:scan
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -126,6 +137,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+          build-args: |
+            JDK_IMAGE=${{ env.JDK_IMAGE }}
           sbom: true
           provenance: mode=max
           labels: |

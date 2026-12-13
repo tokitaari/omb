@@ -173,11 +173,11 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-
 ## Tests
 
 - `python3 -m unittest discover -s deploy/ansible/tests`: renders the Quadlet units (T-179) and
-  the Helm values of `omb_kubernetes` (T-190) and runs `ansible-lint` with the production profile.
+  the Helm values of `omb_kubernetes` (T-192) and runs `ansible-lint` with the production profile.
 - `e2e/rhel-quadlet-e2e.sh`: applies the role to a systemd container with Podman and checks
   installation, idempotence, message flow, lockdown, backup, restart on a failing health check and
   the auto-update rollback (T-180 to T-186). SELinux, dnf and firewalld are RHEL-specific and are
   checked on a RHEL 9 host by hand.
 - `e2e/kind-e2e-ansible.sh`: publishes the chart to a local OCI registry and runs `omb_kubernetes`
   against a kind cluster: installation, idempotence, message flow, restart on a changed credential,
-  rollback of a release that does not get ready, uninstall (T-191 to T-196).
+  rollback of a release that does not get ready, uninstall (T-193 to T-198).

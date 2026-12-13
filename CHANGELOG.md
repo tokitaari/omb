@@ -26,6 +26,18 @@ change.
   signature (#44).
 
 ### Changed
+- The CI and release workflows pull nothing from Docker Hub any more (#47): Trivy comes from
+  `ghcr.io/aquasecurity/trivy` with the same digest and is pulled with up to five attempts before
+  the scans, and the image is built with the Temurin image of `mirror.gcr.io` and the digest that
+  the `Dockerfile` pins. The release of 0.2.1 failed once because the connection to Docker Hub was
+  reset while Trivy was pulled.
+- The web UI uses htmx 4.0.2 instead of 2.0.11 (#48, replaces Dependabot #39). The page keeps the
+  behaviour of htmx 2: error responses such as 401 after the session ended are not swapped into the
+  page, requests have no time limit, the configuration form marks the target and swap that its
+  buttons use as `:inherited`, and the Edit and Remove buttons of the configuration page still send
+  the route or connection they belong to (htmx 4 sends the value of a clicked button only for submit
+  buttons). htmx 4 has no switch for scripts in loaded content; the Content Security Policy
+  (`script-src 'self'`, no inline scripts, no eval) still blocks them, as it blocks htmx expressions.
 - `dev/release.sh check` requires `omb_version` of every role of the Ansible collection, not only
   of `omb_rhel`, to equal the version in `pom.xml` (#44).
 
