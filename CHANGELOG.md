@@ -14,6 +14,8 @@ change.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-13
+
 ### Added
 - Releases publish the Helm chart as an OCI artifact `oci://ghcr.io/tokitaari/charts/omb`, signed
   with Sigstore cosign like the image (#44). The chart stays attached to the GitHub release.
@@ -475,7 +477,8 @@ The first release: everything built so far.
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.2.1...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.0...HEAD
+[0.3.0]: https://github.com/tokitaari/omb/compare/0.2.1...0.3.0
 [0.2.1]: https://github.com/tokitaari/omb/compare/0.2.0...0.2.1
 [0.2.0]: https://github.com/tokitaari/omb/compare/0.1.0...0.2.0
 [0.1.0]: https://github.com/tokitaari/omb/releases/tag/0.1.0
