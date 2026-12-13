@@ -653,6 +653,11 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: a folder named in `spring.config.additional-location` or `spring.config.location` (with or without `file:`, also through the variable `SPRING_CONFIG_ADDITIONALLOCATION`) stops the start with a message that names the folder, says "is a folder, not a file" and mentions `docker run -v`; files, locations ending in `/`, `optional:` and `classpath:` locations pass; the check is registered in `META-INF/spring.factories` and stops a real `SpringApplication` start; a missing file already stops the start in Spring Boot ("cannot be found").
 - Did not compile before the implementation. Found when a `docker run -v` of a file that did not exist on the host made Docker create an empty folder, and the bridge started without users.
 
+### T-190 The workflows pull no image from Docker Hub
+- Class: `build.WorkflowRegistriesTest` (2 tests).
+- Expected: `ci.yml` and `release.yml` set `TRIVY_IMAGE` to `ghcr.io/aquasecurity/trivy@sha256:...` and never name `aquasec/trivy`; a step "Pull Trivy" pulls it with a loop of five attempts and pauses before the first `docker run` of Trivy; both workflows derive `JDK_IMAGE` from the `Dockerfile`'s `ARG JDK_IMAGE` with the prefix `mirror.gcr.io/library/`, pass it to every `docker build`, and the release passes it to `build-push-action` as a build argument.
+- Failed before the change (Trivy came from Docker Hub). Found when the 0.2.1 release failed at the Trivy pull with "connection reset by peer".
+
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
 - Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
@@ -1128,6 +1133,7 @@ Screenshots in the project files under `omb/rhel-quadlet/`.
 | 2026-12-12 | release 0.2.0 branch (version back from 0.3.0, which skipped the unpublished 0.2.0) | `mvn test`, the chart and Ansible tests, `dev/release.sh check`, `pr-check`, `plan` | 315 unit tests, 0 failures; chart and Ansible tests passed; `plan` prints `release` for 0.2.0 |
 | 2026-12-12 | Fail fast on a configuration folder (PR 45) | `mvn test`; image built from the branch, `docker run -v` of `config/dev-local.yml` from a folder without it and from the repository root | 321 run, 0 failures; from the wrong folder the container exits with code 1 and logs the folder message, from the root `ada` logs in, footer "Version 0.2.1". T-189 did not compile before the implementation |
 | 2026-12-12 | Release 0.2.1 branch (Dependabot updates: `actions/download-artifact` 8.0.2, `bcpkix-jdk18on` 1.87) | `mvn verify` from a clean `target/`, the chart and Ansible tests, `dev/release.sh check`, `pr-check` and `plan` | 473 run (321 unit + 152 integration), 0 failures, 0 errors, 0 skipped; chart and Ansible tests passed; `plan` prints `release` |
+| 2026-12-12 | Workflows without Docker Hub | `mvn test`, `actionlint` on both workflows, the `JDK_IMAGE` line of the workflows run locally, the anonymous ghcr.io manifest of `aquasecurity/trivy:0.77.0` | 323 run, 0 failures; actionlint clean; `JDK_IMAGE` resolves to `mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:a23dfdaf...`; ghcr.io serves Trivy 0.77.0 with the same index digest `sha256:6c905f47...` as Docker Hub. T-190 failed before the change |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 

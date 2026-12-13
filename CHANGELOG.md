@@ -14,6 +14,13 @@ change.
 
 ## [Unreleased]
 
+### Changed
+- The CI and release workflows pull nothing from Docker Hub any more (#47): Trivy comes from
+  `ghcr.io/aquasecurity/trivy` with the same digest and is pulled with up to five attempts before
+  the scans, and the image is built with the Temurin image of `mirror.gcr.io` and the digest that
+  the `Dockerfile` pins. The release of 0.2.1 failed once because the connection to Docker Hub was
+  reset while Trivy was pulled.
+
 ## [0.2.1] - 2026-12-12
 
 A fix for a start without users when a mounted configuration file is missing, and dependency
