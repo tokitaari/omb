@@ -1,0 +1,23 @@
+# Argo CD: the Application that watches your GitOps repository ("app of apps"). Apply it once in the
+# namespace of Argo CD; from then on Argo CD applies every file in "path" of the repository, for
+# example application.yaml and repository.yaml from this folder, and keeps them in sync with Git.
+# Replace repoURL with your repository. A private repository needs a repository Secret of its own
+# (argocd.argoproj.io/secret-type: repository) with its credentials.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gitops
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://git.example.com/platform/gitops.git
+    targetRevision: main
+    path: omb
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

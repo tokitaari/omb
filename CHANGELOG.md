@@ -14,6 +14,18 @@ change.
 
 ## [Unreleased]
 
+### Added
+- `deploy/gitops/argocd/root-application.yaml` is an Argo CD Application that watches a folder of
+  your GitOps repository and applies the other examples from it ("app of apps") (#51).
+
+### Fixed
+- `docs/kubernetes-deployment.md` now gives the steps of the first Argo CD installation, the Secret
+  that must exist before the first sync and which keys it needs, how to roll back (lower
+  `targetRevision` or revert the commit, from chart 0.3.0 on), what happens with a version that does
+  not exist, why Argo CD's rollback button needs automated sync switched off, and that Argo CD does
+  not check the chart's cosign signature (#51). A live test with Argo CD 3.6 confirmed the steps:
+  install, sync of a changed value, self-heal, rollback to 0.2.1 and back to 0.3.0.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

@@ -679,7 +679,7 @@ No mocks are used: every test talks to a real broker or share.
 - Not covered: pushing to ghcr.io and the cosign signature of the chart (they need the release workflow's identity); see the manual checks.
 
 ### T-199 The Argo CD example installs the released chart
-- Script: `deploy/helm/omb/tests/test_gitops_examples.py` (3 tests), run with the chart tests.
+- Script: `deploy/helm/omb/tests/test_gitops_examples.py` (class `ArgoCdExampleTest`, 3 tests), run with the chart tests.
 - Expected: `deploy/gitops/argocd/application.yaml` is an Argo CD `Application` for chart `omb` from `ghcr.io/tokitaari/charts` (the repository the release workflow pushes to) with `targetRevision` equal to the chart version; `repository.yaml` is a repository Secret of type `helm` for the same URL with `enableOCI: "true"`; the example's `valuesObject` uses `existingSecret: omb-credentials`, holds no password values and renders with the chart into ConfigMap, Deployment, NetworkPolicy and Service (no chart Secret).
 
 
@@ -687,6 +687,12 @@ No mocks are used: every test talks to a real broker or share.
 - Script: `e2e/rhel-quadlet-e2e.sh` with `HOST_IMAGE=omb-e2e/rocky9` (`e2e/rhel/Dockerfile.rocky9`: Rocky Linux 9 with systemd, dnf, firewalld enabled and Podman with `container-selinux` from AppStream); runs right after T-180 when the target host has `/etc/redhat-release`, and T-180 to T-186 run on Rocky as well.
 - Expected: the role's dnf task runs (`ok`, packages present) and `podman` and `container-selinux` are installed; firewalld runs; `8080/tcp` is open at runtime and permanently, the management port `8081/tcp` is not.
 - First run: passed together with T-180 to T-186 on Rocky Linux 9.9.
+
+
+### T-201 The Argo CD root application applies the examples from Git
+- Script: `deploy/helm/omb/tests/test_gitops_examples.py` (class `ArgoCdRootApplicationTest`, 3 tests), run with the chart tests.
+- Expected: `deploy/gitops/argocd/root-application.yaml` is an Argo CD `Application` in the namespace `argocd` with a Git source (`repoURL` ending in `.git`, `path`, `targetRevision`, no `chart`), destination namespace `argocd` and automated sync with `prune` and `selfHeal`; `application.yaml` and `repository.yaml` name the namespace `argocd`, so the root application can apply them as they are.
+- First run: failed before `root-application.yaml` existed (3 errors), passed after.
 
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
@@ -1100,7 +1106,28 @@ kind cluster in the cloud build environment, helm 4.3.3, ansible-core 2.22.1 wit
 |---|---|---|
 | `e2e/kind-e2e-ansible.sh` | T-193 to T-198 pass | All 6 passed, twice (01) |
 | Push to `ghcr.io/tokitaari/charts` and `cosign sign` in the release workflow | Chart pushed and signed | Not run: needs the release workflow's token and OIDC identity; first checked at the next release (then make the package public) |
-| Argo CD syncing `deploy/gitops/argocd/application.yaml` | Application healthy | Not run: Argo CD's images (quay.io) are not reachable from the build environment; the example's values are render-tested (T-199) |
+| Argo CD syncing `deploy/gitops/argocd/application.yaml` | Application healthy | Run on 2026-12-13, see "Manual live checks (Argo CD)" |
+
+## Manual live checks (Argo CD)
+
+kind cluster in the cloud build environment, Argo CD v3.6.6 (upstream `install.yaml`), Gitea 1.25 as
+the Git server, RabbitMQ and PostgreSQL in the namespace `messaging`. The root application watched
+`apps/` of a Gitea repository holding `repository.yaml` and a copy of `application.yaml` (no IBM MQ or
+SMB share, local user `ada`, a branding title). Argo CD pulled the chart `0.3.0` from
+`ghcr.io/tokitaari/charts`; the images `ghcr.io/tokitaari/omb:0.3.0` and `0.2.1` were pulled from
+ghcr.io on the host and loaded into kind (the cluster nodes have no direct internet access there).
+Screenshots in the project files under `omb/argocd-sync/`.
+
+| Check | Expected | Result 2026-12-13 |
+|---|---|---|
+| Apply the root application | `gitops` and `omb` Synced and Healthy, readiness UP, web UI login works | As expected within 60 s; footer "Version 0.3.0 (da6e988)" (01, 02) |
+| Message through route `orders` (RabbitMQ `orders.in` to `orders.out`) | Arrives | Arrived |
+| Commit a new `branding.settings.title` | Argo CD syncs, the pod is replaced, the UI shows the new title | Synced and rolled out 62 s after the push, without a manual refresh (03) |
+| Scale the Deployment to 0 by hand | `selfHeal` restores 1 replica | Restored after 3 s |
+| Commit `targetRevision: 0.2.1` (ghcr.io) | Error, cluster unchanged | `ComparisonError` "ghcr.io/tokitaari/charts/omb:0.2.1: not found"; the bridge kept running (04) |
+| Commit `targetRevision: 0.2.1` from a local OCI registry holding the released packages 0.2.1 and 0.3.0 (checksums verified) | Rollback to 0.2.1 | Rolled out in 13 s, readiness UP, footer "Version 0.2.1 (e6923be)" (05) |
+| Commit `targetRevision: 0.3.0` from ghcr.io again | Forward to 0.3.0 | Synced and Healthy, footer "Version 0.3.0 (da6e988)", a second message arrived; history shows 0.3.0, 0.2.1, 0.3.0 (06, 07) |
+| cosign signature check by Argo CD | Not a feature of Argo CD | Documented in `docs/kubernetes-deployment.md`; `cosign verify` was not run here (the Sigstore TUF host is blocked) |
 
 ## Manual live checks (RHEL role on Rocky Linux 9)
 
@@ -1187,6 +1214,7 @@ systemd container; packages from `dl.rockylinux.org`, image `omb:0.3.0` built fr
 | 2026-12-12 | Release 0.2.1 branch (Dependabot updates: `actions/download-artifact` 8.0.2, `bcpkix-jdk18on` 1.87) | `mvn verify` from a clean `target/`, the chart and Ansible tests, `dev/release.sh check`, `pr-check` and `plan` | 473 run (321 unit + 152 integration), 0 failures, 0 errors, 0 skipped; chart and Ansible tests passed; `plan` prints `release` |
 | 2026-12-12 | Workflows without Docker Hub | `mvn test`, `actionlint` on both workflows, the `JDK_IMAGE` line of the workflows run locally, the anonymous ghcr.io manifest of `aquasecurity/trivy:0.77.0` | 323 run, 0 failures; actionlint clean; `JDK_IMAGE` resolves to `mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:a23dfdaf...`; ghcr.io serves Trivy 0.77.0 with the same index digest `sha256:6c905f47...` as Docker Hub. T-190 failed before the change |
 | 2026-12-13 | htmx 4 migration | `mvn verify` from a clean `target/`; browser check of every htmx action with htmx 2.0.11 and 4.0.2 (see the manual live checks of the htmx 4 migration) | 480 run (328 unit + 152 integration), 0 failures, 0 errors, 0 skipped; all 21 browser checks pass with both versions after the button fix |
+| 2026-12-13 | Argo CD live test branch (0.3.1) | `python3 -m unittest discover -s deploy/helm/omb/tests`, `python3 -m unittest discover -s deploy/ansible/tests`, `dev/release.sh check` | 57 chart tests passed (T-201 new: failed before `root-application.yaml` existed, passed after); 18 Ansible tests passed, 1 skipped; check passed |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
