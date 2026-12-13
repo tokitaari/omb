@@ -24,6 +24,9 @@ change.
 - `docs/kubernetes-deployment.md` describes GitOps with Argo CD (examples in `deploy/gitops/argocd`),
   the Ansible role and plain Helm, how to keep passwords out of Git and how to verify the chart's
   signature (#44).
+- The end-to-end test of the RHEL role also runs on Rocky Linux 9 (#49): `e2e/rhel/Dockerfile.rocky9`
+  builds a Rocky Linux 9 test host with dnf, firewalld and Podman with `container-selinux`, and
+  with `HOST_IMAGE=omb-e2e/rocky9` the test also checks the role's dnf and firewalld tasks.
 
 ### Changed
 - The CI and release workflows pull nothing from Docker Hub any more (#47): Trivy comes from
