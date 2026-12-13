@@ -22,7 +22,7 @@ change.
   the chart it had just received ("failed to perform "Tag" on destination: ... not found"), and
   only a manual re-run published the release.
 - The install and verify examples in `README.md` and `docs/kubernetes-deployment.md` name
-  version 0.3.2 (#PR).
+  version 0.3.2 (#54).
 
 ## [0.3.1] - 2026-12-13
 
