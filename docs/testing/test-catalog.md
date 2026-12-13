@@ -658,6 +658,11 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `ci.yml` and `release.yml` set `TRIVY_IMAGE` to `ghcr.io/aquasecurity/trivy@sha256:...` and never name `aquasec/trivy`; a step "Pull Trivy" pulls it with a loop of five attempts and pauses before the first `docker run` of Trivy; both workflows derive `JDK_IMAGE` from the `Dockerfile`'s `ARG JDK_IMAGE` with the prefix `mirror.gcr.io/library/`, pass it to every `docker build`, and the release passes it to `build-push-action` as a build argument.
 - Failed before the change (Trivy came from Docker Hub). Found when the 0.2.1 release failed at the Trivy pull with "connection reset by peer".
 
+### T-191 The web UI is set up for htmx 4
+- Class: `ui.HtmxSetupTest` (5 tests).
+- Expected: the pom uses htmx 4; the `htmx-config` meta element of `layout.html` sets `includeIndicatorCSS: false`, `noSwap: [204,304,"4xx","5xx"]` and `defaultTimeout: 0` and no htmx 2 names (`includeIndicatorStyles`, `allowEval`, `allowScriptTags`); `omb.js` listens to `htmx:after:settle`, not `htmx:afterSettle`; no container element without a request of its own sets `hx-target`, `hx-swap`, `hx-trigger`, `hx-confirm` or `hx-include` without `:inherited`, and the configuration form sets `hx-target:inherited="#workspace"` and `hx-swap:inherited="outerHTML"`; the eight Edit and Remove buttons with a `name` are `type="button"` and `omb.js` adds their name and value to the request in `htmx:config:request`.
+- Failed before the migration (4 of 4). The fifth test was added after the live check found that Edit opened an empty "New route" form and Remove answered 400 under htmx 4; it failed before the `omb.js` fix.
+
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
 - Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
@@ -1134,6 +1139,7 @@ Screenshots in the project files under `omb/rhel-quadlet/`.
 | 2026-12-12 | Fail fast on a configuration folder (PR 45) | `mvn test`; image built from the branch, `docker run -v` of `config/dev-local.yml` from a folder without it and from the repository root | 321 run, 0 failures; from the wrong folder the container exits with code 1 and logs the folder message, from the root `ada` logs in, footer "Version 0.2.1". T-189 did not compile before the implementation |
 | 2026-12-12 | Release 0.2.1 branch (Dependabot updates: `actions/download-artifact` 8.0.2, `bcpkix-jdk18on` 1.87) | `mvn verify` from a clean `target/`, the chart and Ansible tests, `dev/release.sh check`, `pr-check` and `plan` | 473 run (321 unit + 152 integration), 0 failures, 0 errors, 0 skipped; chart and Ansible tests passed; `plan` prints `release` |
 | 2026-12-12 | Workflows without Docker Hub | `mvn test`, `actionlint` on both workflows, the `JDK_IMAGE` line of the workflows run locally, the anonymous ghcr.io manifest of `aquasecurity/trivy:0.77.0` | 323 run, 0 failures; actionlint clean; `JDK_IMAGE` resolves to `mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:a23dfdaf...`; ghcr.io serves Trivy 0.77.0 with the same index digest `sha256:6c905f47...` as Docker Hub. T-190 failed before the change |
+| 2026-12-13 | htmx 4 migration | `mvn verify` from a clean `target/`; browser check of every htmx action with htmx 2.0.11 and 4.0.2 (see the manual live checks of the htmx 4 migration) | 480 run (328 unit + 152 integration), 0 failures, 0 errors, 0 skipped; all 21 browser checks pass with both versions after the button fix |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -1349,4 +1355,22 @@ digests, because Docker Hub answered 429). Screenshots in the project files unde
 | Docker Hardened Images (`dhi/eclipse-temurin`) for comparison | Scan with Trivy | Not done: the registry `dhi.io` is not reachable from the build environment |
 | After merging release 0.2.0 (PR 36: Flyway, proton-j 0.35.0), image `omb:0.3.0` | Trivy gate of the workflows (`--severity HIGH,CRITICAL --ignore-unfixed`) finds nothing; loopback passes | 0 findings; Flyway applied `v1`; DPCU1, DPCU2, DPCU3 passed (2026-12-12) |
 | Seen during the check (also with the old image) | | The IBM MQ client cannot create its log file `mqjms.log` in the read-only `/app` and says so once at start; messages are not affected |
+
+## Manual live checks (htmx 4 migration)
+
+Script `ui-check.js` (Playwright, in the project files under `omb/htmx4/`), run against the bridge
+with `config/example-routes.yml` and `config/dev-local.yml` and the compose stack (PostgreSQL,
+RabbitMQ, IBM MQ), once with htmx 2.0.11 (main) and once with htmx 4.0.2.
+
+| Check | Expected | htmx 2.0.11 | htmx 4.0.2 |
+|---|---|---|---|
+| Overview refresh every 5 seconds | Request answered, the overview stays in the page with its 4 routes | Passed | Passed |
+| Add route, then Cancel | The route form opens in the workspace (fields of other endpoint types hidden by the settle handler), Cancel closes it | Passed | Passed |
+| Edit the first route, Save to draft | Form of `mq-to-rabbit`, saving it unchanged closes the form without errors | Passed | Passed after the fix (before: empty "New route" form) |
+| Edit SMB connection `local` | Form of `local` | Passed | Passed after the fix |
+| Remove route `rabbit-to-files` | Row and draft text without the route | Passed | Passed after the fix (before: 400) |
+| Format switch to JSON | Answered in the workspace (the example's plain SMB password makes it a refusal) | Passed | Passed |
+| Validate, Test connections | `#result` filled, workspace kept; test answered 200 | Passed | Passed |
+| Session ended (cookies cleared) | The next refresh gets 401 and the overview is not replaced | Passed | Passed |
+| Console | No CSP or script errors | Passed (htmx 2 logs the 401 itself) | Passed |
 
