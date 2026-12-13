@@ -55,6 +55,10 @@ jobs:
         run: |
           pip install pyyaml
           python3 -m unittest discover -s deploy/helm/omb/tests
+      - name: Tests of the CIS Level 2 test VM files
+        run: |
+          pip install pykickstart==3.78
+          python3 -m unittest discover -s e2e/rhel/tests
       - name: Ansible role tests and ansible-lint (production profile)
         run: |
           pip install ansible==15.1.0 ansible-lint==26.11.1

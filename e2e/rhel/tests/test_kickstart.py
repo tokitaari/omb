@@ -1,0 +1,100 @@
+"""Tests for the kickstart file of the hardened Rocky Linux 9 test VM (CIS Level 2 Server).
+
+Run: python3 -m unittest discover -s e2e/rhel/tests (needs pykickstart).
+See docs/testing/test-catalog.md (T-204).
+"""
+import os
+import re
+import unittest
+
+from pykickstart.parser import KickstartParser
+from pykickstart.version import RHEL9, makeVersion
+
+KICKSTART = os.path.join(os.path.dirname(__file__), "..", "rocky9-cis-l2.ks")
+
+# CIS Level 2 Server: separate file systems and their mount options.
+CIS_MOUNTS = {
+    "/home": {"nodev", "nosuid"},
+    "/tmp": {"nodev", "nosuid", "noexec"},
+    "/var": {"nodev", "nosuid"},
+    "/var/tmp": {"nodev", "nosuid", "noexec"},
+    "/var/log": {"nodev", "nosuid", "noexec"},
+    "/var/log/audit": {"nodev", "nosuid", "noexec"},
+}
+
+
+def text():
+    with open(KICKSTART) as f:
+        return f.read()
+
+
+def parse():
+    handler = makeVersion(RHEL9)
+    parser = KickstartParser(handler, missingIncludeIsFatal=True)
+    parser.readKickstartFromString(text())
+    return handler
+
+
+class RockyCisKickstartTest(unittest.TestCase):
+
+    def test_is_valid_for_rhel9(self):
+        parse()
+
+    def test_selinux_enforcing_and_firewall_on(self):
+        handler = parse()
+        self.assertEqual("--enforcing", str(handler.selinux).split()[-1])
+        self.assertTrue(handler.firewall.enabled)
+        self.assertIn("ssh", handler.firewall.services)
+
+    def test_applies_cis_level2_server_profile_during_installation(self):
+        addon = re.search(r"^%addon com_redhat_oscap\n(.*?)^%end", text(), re.S | re.M)
+        self.assertIsNotNone(addon, "no OpenSCAP add-on section")
+        settings = dict(line.strip().split(" = ", 1) for line in addon.group(1).splitlines() if line.strip())
+        self.assertEqual("scap-security-guide", settings["content-type"])
+        self.assertEqual("xccdf_org.ssgproject.content_profile_cis", settings["profile"])
+
+    def test_cis_file_systems_have_the_mount_options(self):
+        handler = parse()
+        volumes = {lv.mountpoint: lv for lv in handler.logvol.lvList}
+        for mountpoint, options in CIS_MOUNTS.items():
+            self.assertIn(mountpoint, volumes, mountpoint)
+            actual = set((volumes[mountpoint].fsopts or "").split(","))
+            self.assertTrue(options <= actual, f"{mountpoint}: {sorted(actual)}")
+
+    def test_boot_has_the_mount_options(self):
+        handler = parse()
+        boot = next(p for p in handler.partition.partitions if p.mountpoint == "/boot")
+        self.assertTrue({"nodev", "nosuid", "noexec"} <= set(boot.fsopts.split(",")), boot.fsopts)
+
+    def test_audit_log_has_space_so_auditd_does_not_halt_the_system(self):
+        # CIS Level 2 sets admin_space_left_action = halt.
+        handler = parse()
+        audit = next(lv for lv in handler.logvol.lvList if lv.mountpoint == "/var/log/audit")
+        self.assertGreaterEqual(audit.size, 10240)
+
+    def test_var_has_space_for_the_container_images(self):
+        handler = parse()
+        var = next(lv for lv in handler.logvol.lvList if lv.mountpoint == "/var")
+        self.assertGreaterEqual(var.size, 10240)
+        self.assertTrue(var.grow)
+
+    def test_contains_no_passwords(self):
+        handler = parse()
+        self.assertFalse(handler.rootpw.password, "root password in the file")
+        self.assertEqual([], handler.user.userList, "user in the file: create it during installation")
+        self.assertFalse(handler.bootloader.password, "boot loader password in the file")
+
+    def test_installs_from_the_rocky_9_repositories(self):
+        handler = parse()
+        self.assertTrue(handler.url.url.startswith("https://dl.rockylinux.org/pub/rocky/9/BaseOS/"))
+        repos = {repo.name: repo.baseurl for repo in handler.repo.repoList}
+        self.assertTrue(repos["AppStream"].startswith("https://dl.rockylinux.org/pub/rocky/9/AppStream/"))
+
+    def test_installs_the_tools_for_the_end_to_end_test(self):
+        packages = parse().packages.packageList
+        for package in ("git-core", "python3.12", "python3.12-pip"):
+            self.assertIn(package, packages)
+
+
+if __name__ == "__main__":
+    unittest.main()

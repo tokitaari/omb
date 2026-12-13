@@ -17,3 +17,4 @@ dev/tls/certs/
 e2e/rhel/proxy-ca.crt
 # ansible-lint cache
 .ansible/
+/cis-results/

@@ -14,6 +14,27 @@ change.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-13
+
+### Added
+- The end-to-end test of the RHEL role runs on a RHEL 9, Rocky Linux 9 or AlmaLinux 9 VM with
+  `TARGET=local` (#PR). It applies the role to the VM and uses the published images. It also
+  checks SELinux in enforcing mode: the containers run as `container_t`, the database volume and
+  `/etc/omb` have the label `container_file_t`, and the audit log has no SELinux denials (T-203).
+- The kickstart file `e2e/rhel/rocky9-cis-l2.ks` installs a Rocky Linux 9 test VM with the CIS
+  Level 2 Server profile, SELinux in enforcing mode, the CIS file systems and their mount options
+  (#PR). It contains no passwords. Its test validates it with pykickstart (T-204).
+- On a VM with OpenSCAP, the end-to-end test scans the CIS Level 2 Server profile before and after
+  the role (#PR). It fails when the role breaks a rule that passed before (T-205). The tailoring
+  file `e2e/rhel/cis-tailoring.xml` waives the rules that a Podman host must break, each with its
+  reason. At this time, it waives only IPv4 forwarding, which the Podman bridge network needs.
+- `docs/testing/rhel-vm.md` tells how to make the CIS Level 2 VM in UTM on a Mac and how to do the
+  test (#PR).
+
+### Changed
+- The install and verify examples in `README.md` and `docs/kubernetes-deployment.md` name
+  version 0.3.3 (#PR).
+
 ## [0.3.2] - 2026-12-13
 
 ### Fixed
@@ -503,7 +524,8 @@ The first release: everything built so far.
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.2...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.3...HEAD
+[0.3.3]: https://github.com/tokitaari/omb/compare/0.3.2...0.3.3
 [0.3.2]: https://github.com/tokitaari/omb/compare/0.3.1...0.3.2
 [0.3.1]: https://github.com/tokitaari/omb/compare/0.3.0...0.3.1
 [0.3.0]: https://github.com/tokitaari/omb/compare/0.2.1...0.3.0

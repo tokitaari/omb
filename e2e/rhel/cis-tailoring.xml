@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OpenSCAP tailoring file for hosts of the omb_rhel role: the CIS Level 2 Server profile of
+  Rocky Linux 9 with the rules that a Podman host must waive. Each waived rule has its reason in
+  the comment before it. Add a rule only with a reason that a reviewer accepts.
+  e2e/rhel-quadlet-e2e.sh scans with this profile (T-205); tests: e2e/rhel/tests/test_cis_tailoring.py.
+  The scan command by hand is in docs/testing/rhel-vm.md.
+-->
+<xccdf:Tailoring xmlns:xccdf="http://checklists.nist.gov/xccdf/1.2" id="xccdf_omb_tailoring_cis_podman">
+  <xccdf:benchmark href="/usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml"/>
+  <xccdf:version time="2026-12-13T00:00:00Z">1</xccdf:version>
+  <xccdf:Profile id="xccdf_omb_profile_cis_podman" extends="xccdf_org.ssgproject.content_profile_cis">
+    <xccdf:title>CIS Level 2 Server for Open Message Bridge on Podman</xccdf:title>
+    <xccdf:description>CIS Level 2 Server profile with the waivers that the Podman bridge network of the omb_rhel role needs.</xccdf:description>
+    <!-- The bridge connects to brokers and databases on other hosts through the Podman bridge network omb. Netavark sets net.ipv4.ip_forward to 1 when it starts this network; without forwarding the containers cannot reach other hosts. -->
+    <xccdf:select idref="xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_ip_forward" selected="false"/>
+  </xccdf:Profile>
+</xccdf:Tailoring>

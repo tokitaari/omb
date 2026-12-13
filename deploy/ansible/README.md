@@ -181,7 +181,9 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-
   firewalld tasks (T-200). For SELinux in enforcing mode, you must use a RHEL 9, Rocky Linux 9 or
   AlmaLinux 9 VM. In the VM, `sudo TARGET=local e2e/rhel-quadlet-e2e.sh` does the same checks on
   the VM. It also makes sure that the containers are confined and that SELinux denied nothing
-  (T-203). Refer to [docs/testing/rhel-vm.md](../../docs/testing/rhel-vm.md).
+  (T-203). On a VM with OpenSCAP, it also makes sure that the role breaks no rule of the CIS Level 2
+  Server profile (T-205). The kickstart file `e2e/rhel/rocky9-cis-l2.ks` installs such a VM.
+  Refer to [docs/testing/rhel-vm.md](../../docs/testing/rhel-vm.md).
 - `e2e/kind-e2e-ansible.sh`: publishes the chart to a local OCI registry and runs `omb_kubernetes`
   against a kind cluster: installation, idempotence, message flow, restart on a changed credential,
   rollback of a release that does not get ready, uninstall (T-193 to T-198).

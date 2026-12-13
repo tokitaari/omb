@@ -11,6 +11,11 @@
 # as root on a RHEL 9, Rocky Linux 9 or AlmaLinux 9 host or VM, and then also checks SELinux (T-203);
 # docs/testing/rhel-vm.md describes the VM. It pulls the published images, so the version in
 # pom.xml must be released: run it from a checkout of a release tag.
+# When OpenSCAP and the SCAP Security Guide are installed (the CIS Level 2 VM of
+# e2e/rhel/rocky9-cis-l2.ks), TARGET=local also scans the CIS Level 2 Server profile (with the waivers
+# of e2e/rhel/cis-tailoring.xml) before and after the run and fails when the role breaks a rule that
+# passed before (T-205). The results go to
+# cis-results/. CIS_SCAN=0 turns the scan off, CIS_SCAN=1 makes it necessary.
 # Prerequisites (container): docker, ansible-playbook with the collections containers.podman and
 # ansible.posix (pip install ansible), the image omb:<version in pom.xml>,
 # rabbitmq:4.4.1-management and the PostgreSQL image of the role's defaults, registry:3.
@@ -25,6 +30,8 @@ HOST=omb-rhel
 HOST_IMAGE=${HOST_IMAGE:-omb-e2e/systemd-podman}
 TARGET=${TARGET:-container}
 PG_IMAGE=$(sed -n 's/^omb_postgres_image: //p' deploy/ansible/roles/omb_rhel/defaults/main.yml)
+CIS_SCAN=${CIS_SCAN:-auto}
+CIS_PROFILE=xccdf_omb_profile_cis_podman
 PASSED=0
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -50,6 +57,18 @@ queue_messages() { rabbit "http://127.0.0.1:15672/api/queues/%2F/$1" | python3 -
 queue_has_messages() { [ "$(queue_messages "$1")" -ge 1 ]; }
 restarted_since() { [ "$(on systemctl show omb.service -p NRestarts --value)" -gt "$1" ]; }
 bridge_healthy() { [ "$(on podman inspect --format '{{.State.Health.Status}}' omb)" = healthy ]; }
+# The SCAP Security Guide data stream of this system, for example ssg-rl9-ds.xml on Rocky Linux 9.
+cis_datastream() {
+  local id version
+  id=$(. /etc/os-release && echo "$ID") version=$(. /etc/os-release && echo "${VERSION_ID%%.*}")
+  case $id in rocky) id=rl ;; esac
+  echo "/usr/share/xml/scap/ssg/content/ssg-$id$version-ds.xml"
+}
+# oscap exits with 2 when rules fail; that is a result, not an error.
+cis_scan() {
+  oscap xccdf eval --tailoring-file e2e/rhel/cis-tailoring.xml --profile "$CIS_PROFILE" --results "cis-results/$1.xml" "${@:2}" "$(cis_datastream)" >/dev/null \
+    || [ $? = 2 ] || fail "oscap scan '$1' failed"
+}
 playbook() {
   ANSIBLE_COLLECTIONS_PATH="$WORK/collections" ANSIBLE_HOST_KEY_CHECKING=False ANSIBLE_NOCOLOR=1 \
     ansible-playbook -i "$WORK/inventory.yml" deploy/ansible/playbooks/rhel.yml "$@"
@@ -60,6 +79,15 @@ if [ "$TARGET" = local ]; then
   [ "$(id -u)" = 0 ] || fail "TARGET=local needs root"
   # ausearch takes the start time as two arguments, date and time, in the locale's format.
   STARTED="$(date '+%x') $(date '+%T')"
+  if [ "$CIS_SCAN" != 0 ] && command -v oscap >/dev/null && [ -f "$(cis_datastream)" ]; then
+    step "CIS Level 2 Server scan before the role ($(basename "$(cis_datastream)"), takes some minutes)"
+    rm -rf cis-results && mkdir cis-results
+    cis_scan before
+  elif [ "$CIS_SCAN" = 1 ]; then
+    fail "CIS_SCAN=1, but oscap or $(cis_datastream) is missing (dnf install openscap-scanner scap-security-guide)"
+  else
+    CIS_SCAN=0
+  fi
   # The test checks /etc/redhat-release for T-200; Podman comes from the role's dnf task, so pull
   # the images after the first playbook run (see below).
 else
@@ -245,6 +273,13 @@ if [ "$TARGET" = local ] && command -v getenforce >/dev/null; then
   denials=$(ausearch -m AVC,USER_AVC,SELINUX_ERR -ts $STARTED -i 2>/dev/null || true)
   [ -z "$denials" ] || { echo "$denials" | tail -20; fail "SELinux denials since the test started"; }
   pass "T-203 $(cat /etc/redhat-release), SELinux Enforcing: omb and omb-postgres run as container_t, the database volume and $config_dir are container_file_t, no AVC denials during the run"
+fi
+
+if [ "$TARGET" = local ] && [ "$CIS_SCAN" != 0 ]; then
+  step "T-205 CIS Level 2 Server: the role breaks no rule that passed before"
+  cis_scan after --report cis-results/after.html
+  python3 e2e/rhel/cis-compare.py cis-results/before.xml cis-results/after.xml || fail "the role breaks CIS rules (report: cis-results/after.html)"
+  pass "T-205 CIS Level 2 Server ($CIS_PROFILE): no rule broken by the role (report: cis-results/after.html)"
 fi
 
 echo
