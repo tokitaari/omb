@@ -1,0 +1,5 @@
+## {{ ansible_managed | default('Managed by Ansible (tokitaari.omb.omb_rhel)') }}
+## CIS: audit the use of the setuid programs that Podman installs (for example fusermount3 of fuse3).
+{% for path in omb_audit_paths %}
+-a always,exit -F path={{ path }} -F perm=x -F auid>=1000 -F auid!=unset -F key=privileged
+{% endfor %}

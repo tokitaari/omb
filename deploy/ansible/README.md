@@ -102,6 +102,7 @@ All variables, with their defaults and explanations, are in
 | `omb_management_address` | `127.0.0.1` | Address of the management port (health, Prometheus metrics); `0.0.0.0` for a remote Prometheus |
 | `omb_auto_update` | `true` | Daily `podman auto-update` with rollback |
 | `omb_firewall` | `true` | Open the ports in firewalld if it runs |
+| `omb_audit_rules` | `true` | Write audit rules (CIS) for the setuid programs in `omb_audit_privileged_commands` (default `/usr/bin/fusermount3`, from Podman's `fuse3`) to `/etc/audit/rules.d/omb-privileged.rules`, if the host has that folder |
 
 ## Database
 

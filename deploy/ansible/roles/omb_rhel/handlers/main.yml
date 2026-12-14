@@ -4,3 +4,8 @@
     name: omb.service
     state: restarted
     daemon_reload: true
+
+- name: Load the audit rules
+  ansible.builtin.command: augenrules --load
+  changed_when: true
+  when: ansible_facts.services.get('auditd.service', {}).get('state') == 'running'

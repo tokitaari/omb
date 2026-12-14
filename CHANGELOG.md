@@ -35,6 +35,13 @@ change.
   without `TARGET=local`.
 - Procedure 2 of `docs/testing/rhel-vm.md` checks each CIS mount with its own `findmnt` command
   (#56). `findmnt` with more than one path printed nothing.
+- The RHEL role writes an audit rule for the setuid program `/usr/bin/fusermount3`, which Podman
+  installs with `fuse3` (#56). Without it, the CIS rule `audit_rules_privileged_commands` failed
+  after the role on the CIS Level 2 VM (T-207). The variables `omb_audit_rules` and
+  `omb_audit_privileged_commands` control it.
+- The CIS tailoring file waives `file_permissions_ungroupowned` (#56). The files of the container
+  image layers in `/var/lib/containers/storage/overlay` keep the groups of the images, which the
+  host does not have.
 - The install and verify examples name version 0.3.4 (#56).
 
 ## [0.3.3] - 2026-12-13

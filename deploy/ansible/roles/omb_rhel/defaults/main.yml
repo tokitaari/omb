@@ -46,3 +46,10 @@ omb_firewall: true
 omb_auto_update: true
 
 omb_config_dir: /etc/omb
+
+# CIS: audit rules (/etc/audit/rules.d/omb-privileged.rules) for the setuid programs that Podman
+# installs. The role writes a rule only for the programs that exist, and only when the host has
+# /etc/audit/rules.d. Set omb_audit_rules to false to write no rules.
+omb_audit_rules: true
+omb_audit_privileged_commands:
+  - /usr/bin/fusermount3

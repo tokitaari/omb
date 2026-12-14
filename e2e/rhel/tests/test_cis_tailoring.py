@@ -41,6 +41,13 @@ class CisTailoringTest(unittest.TestCase):
             self.assertIs(ET.Comment, before.tag, f"no reason comment before {select.get('idref')}")
             self.assertGreater(len(before.text.strip()), 20, select.get("idref"))
 
+    def test_waives_the_group_rule_for_the_container_image_layers(self):
+        # Files in /var/lib/containers/storage/overlay keep the groups of the image (for example
+        # 42 shadow), which the host does not have (first CIS Level 2 VM run, T-205).
+        waived = {s.get("idref") for s in self.profile().iter(NS + "select")}
+        self.assertIn(PREFIX + "file_permissions_ungroupowned", waived)
+        self.assertNotIn(PREFIX + "audit_rules_privileged_commands", waived, "the role adds the audit rule")
+
     def test_waives_ipv4_forwarding_for_the_podman_bridge_network(self):
         waived = {s.get("idref") for s in self.profile().iter(NS + "select")}
         self.assertIn(PREFIX + "sysctl_net_ipv4_ip_forward", waived)

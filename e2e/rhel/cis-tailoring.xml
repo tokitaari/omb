@@ -11,8 +11,10 @@
   <xccdf:version time="2026-12-13T00:00:00Z">1</xccdf:version>
   <xccdf:Profile id="xccdf_omb_profile_cis_podman" extends="xccdf_org.ssgproject.content_profile_cis">
     <xccdf:title>CIS Level 2 Server for Open Message Bridge on Podman</xccdf:title>
-    <xccdf:description>CIS Level 2 Server profile with the waivers that the Podman bridge network of the omb_rhel role needs.</xccdf:description>
+    <xccdf:description>CIS Level 2 Server profile with the waivers that the Podman host of the omb_rhel role needs.</xccdf:description>
     <!-- The bridge connects to brokers and databases on other hosts through the Podman bridge network omb. Netavark sets net.ipv4.ip_forward to 1 when it starts this network; without forwarding the containers cannot reach other hosts. -->
     <xccdf:select idref="xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_ip_forward" selected="false"/>
+    <!-- The container image layers under /var/lib/containers/storage/overlay keep the files of the images with their own groups (for example 42 shadow and 43 utmp of a Debian image). These groups exist in the user database of the image, not of the host. The rule cannot exclude this folder. -->
+    <xccdf:select idref="xccdf_org.ssgproject.content_rule_file_permissions_ungroupowned" selected="false"/>
   </xccdf:Profile>
 </xccdf:Tailoring>

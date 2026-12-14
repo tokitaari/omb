@@ -118,6 +118,26 @@ class QuadletUnitTest(unittest.TestCase):
         self.assertIn("Persistent=true", timer)
 
     @unittest.skipUnless(shutil.which("ansible-lint"), "ansible-lint not installed")
+    def test_audit_rules_for_the_setuid_programs_that_podman_installs(self):
+        # CIS audit_rules_privileged_commands: Podman pulls in fuse3 with the setuid program
+        # /usr/bin/fusermount3 (T-205 on the CIS Level 2 VM).
+        self.assertIn("/usr/bin/fusermount3", defaults()["omb_audit_privileged_commands"])
+        rules = render("omb-privileged.rules.j2", omb_audit_paths=["/usr/bin/fusermount3"]).splitlines()
+        self.assertIn("-a always,exit -F path=/usr/bin/fusermount3 -F perm=x -F auid>=1000 -F auid!=unset "
+                      "-F key=privileged", rules)
+
+    def test_audit_rules_only_where_auditd_is_configured(self):
+        with open(os.path.join(ROLE, "tasks", "main.yml")) as f:
+            tasks = {t["name"]: t for t in yaml.safe_load(f)}
+        task = tasks["Audit the setuid programs that Podman installs (CIS)"]
+        self.assertEqual("/etc/audit/rules.d/omb-privileged.rules", task["ansible.builtin.template"]["dest"])
+        self.assertEqual("0600", task["ansible.builtin.template"]["mode"])
+        self.assertIn("Load the audit rules", task["notify"])
+        self.assertIn("omb_audit_rules_dir.stat.exists", " ".join(task["when"]))
+        with open(os.path.join(ROLE, "handlers", "main.yml")) as f:
+            handlers = {h["name"]: h for h in yaml.safe_load(f)}
+        self.assertEqual("augenrules --load", handlers["Load the audit rules"]["ansible.builtin.command"])
+
     def test_ansible_lint_production_profile(self):
         result = subprocess.run(["ansible-lint"],
                                 cwd=ROOT, capture_output=True, text=True)

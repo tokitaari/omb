@@ -13,6 +13,33 @@
     state: present
   when: ansible_facts['os_family'] == 'RedHat'
 
+- name: Check for the audit rules directory
+  ansible.builtin.stat:
+    path: /etc/audit/rules.d
+  register: omb_audit_rules_dir
+
+- name: Find the setuid programs that Podman installs
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ omb_audit_privileged_commands }}"
+  register: omb_privileged_commands
+  when: omb_audit_rules
+
+- name: Audit the setuid programs that Podman installs (CIS)
+  ansible.builtin.template:
+    src: omb-privileged.rules.j2
+    dest: /etc/audit/rules.d/omb-privileged.rules
+    owner: root
+    group: root
+    mode: "0600"
+  vars:
+    omb_audit_paths: "{{ omb_privileged_commands.results | selectattr('stat', 'defined') | selectattr('stat.exists') | map(attribute='item') | list }}"
+  when:
+    - omb_audit_rules
+    - omb_audit_rules_dir.stat.exists
+    - omb_audit_paths | length > 0
+  notify: Load the audit rules
+
 - name: Create the configuration directory
   ansible.builtin.file:
     path: "{{ item }}"
