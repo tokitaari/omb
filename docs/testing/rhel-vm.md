@@ -9,7 +9,8 @@ do the SELinux test on a real RHEL 9, Rocky Linux 9 or AlmaLinux 9 machine.
 The best test host is a hardened server. The kickstart file `e2e/rhel/rocky9-cis-l2.ks` installs
 Rocky Linux 9 with these settings:
 
-- The CIS Level 2 Server profile of the SCAP Security Guide. The installer applies the profile.
+- The CIS Level 2 Server profile of the SCAP Security Guide. The installation applies the profile
+  at the end, with `oscap`. The log is in `/root/cis-install.log`.
 - SELinux in enforcing mode and firewalld on.
 - The separate file systems that CIS requires, with the CIS mount options (`nodev`, `nosuid`,
   `noexec`).
@@ -64,20 +65,26 @@ The test takes approximately 20 to 30 minutes. Each CIS scan takes some minutes.
 10. Start the VM.
 11. In the boot menu, select **Install Rocky Linux 9**. Do not push Enter. Push `e`.
 12. Find the line that starts with `linux`. Go to the end of this line. Type a space and this text.
-    Replace `0.3.3` with the release that you want to test:
+    Replace `0.3.4` with the release that you want to test:
 
     ```text
-    inst.ks=https://raw.githubusercontent.com/tokitaari/omb/0.3.3/e2e/rhel/rocky9-cis-l2.ks
+    inst.ks=https://raw.githubusercontent.com/tokitaari/omb/0.3.4/e2e/rhel/rocky9-cis-l2.ks console=tty0
     ```
 
-13. Push Ctrl-X to start the installer.
+    - The path contains `e2e/rhel/`. The file name contains `cis-l2`: a lowercase L, then the
+      number 2.
+    - `console=tty0` shows the installer in the UTM window. Without it, the window shows only a
+      cursor, because Linux on ARM64 sends its messages to the serial port.
+13. Compare the text on the screen with the text in step 12. Then push Ctrl-X to start the
+    installer.
+    - If the screen shows `failed to fetch kickstart` and `404`, the URL is not correct. Restart
+      the VM and do steps 11 to 13 again.
 14. Wait for the **Installation Summary** screen. The installer stops there because the kickstart
     file contains no user and no password.
-    - **Security Profile** shows the CIS profile. Do not change it.
-    - If the installer shows a warning about the security profile, stop. Report the warning.
 15. Select **User Creation**. Make the user `admin`. Select **Make this user administrator**.
     Use a password of 15 or more characters. Select **Done**.
-16. Select **Begin Installation**. The installer applies the CIS profile and restarts the VM.
+16. Select **Begin Installation**. At the end, the installation applies the CIS profile. This
+    step takes some minutes. Then the VM restarts.
 17. When the VM restarts, stop the VM. In UTM, remove the ISO from the CD drive of the VM.
 18. Start the VM.
 19. Log in on the console of the VM as `admin`.
@@ -90,47 +97,49 @@ The test takes approximately 20 to 30 minutes. Each CIS scan takes some minutes.
    getenforce
    ```
 
-2. Make sure that the CIS file systems are mounted. The command must show `/tmp`, `/var`,
-   `/var/tmp`, `/var/log` and `/var/log/audit`:
+2. Make sure that the CIS file systems are mounted. The command must show one line for each of
+   `/tmp`, `/var`, `/var/tmp`, `/var/log` and `/var/log/audit`, with the mount options:
 
    ```sh
-   findmnt -n -o TARGET,OPTIONS /tmp /var /var/tmp /var/log /var/log/audit
+   for d in /tmp /var /var/tmp /var/log /var/log/audit; do findmnt -n -o TARGET,OPTIONS "$d"; done
    ```
 
-3. Install Ansible:
+3. Install Ansible as your user. Do not use `sudo`:
 
    ```sh
-   sudo python3.12 -m pip install ansible
+   python3.12 -m pip install ansible
    ```
 
-4. Get the release. Replace `0.3.3` with the release that you want to test:
+4. Get the release. Replace `0.3.4` with the release that you want to test:
 
    ```sh
-   git clone --branch 0.3.3 https://github.com/tokitaari/omb.git
+   git clone --branch 0.3.4 https://github.com/tokitaari/omb.git
    cd omb
    ```
 
-5. Start the test as root:
+5. Start the test:
 
    ```sh
-   sudo env PATH=/usr/local/bin:$PATH TARGET=local CIS_SCAN=1 e2e/rhel-quadlet-e2e.sh 2>&1 | tee e2e-cis.log
+   sudo e2e/rhel-vm-test.sh
    ```
+
+   The script `e2e/rhel-vm-test.sh` does these steps:
+   - It uses the Ansible that you installed in step 3 (in `~/.local`).
+   - It starts `e2e/rhel-quadlet-e2e.sh` as root with `TARGET=local` and `CIS_SCAN=1`.
+   - It writes the output to the file `e2e-cis.log`.
+   - It makes your user the owner of `e2e-cis.log` and the folder `cis-results`.
 
 6. Read the result.
    - Each check that passes shows a line that starts with `PASS:`.
-   - When all checks pass, the last line is `All 10 end-to-end checks passed.`
+   - When all checks pass, the test shows `All 10 end-to-end checks passed.` The last line shows
+     the path of the log file.
    - The T-203 line shows the operating system, for example
      `PASS: T-203 Rocky Linux release 9.x ..., SELinux Enforcing: ...`.
    - The T-205 line shows that the role broke no CIS rule.
    - The CIS results are in the folder `cis-results`. Open `cis-results/after.html` in a browser
      to see the CIS score.
 
-7. To copy the CIS results to the Mac, make your user the owner of the folder. Then use `scp` on
-   the Mac:
-
-   ```sh
-   sudo chown -R "$USER" cis-results
-   ```
+7. To copy the log and the CIS results to the Mac, use `scp` on the Mac.
 
 ## Procedure 3: Find the cause of a failure
 

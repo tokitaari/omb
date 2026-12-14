@@ -102,6 +102,7 @@ All variables, with their defaults and explanations, are in
 | `omb_management_address` | `127.0.0.1` | Address of the management port (health, Prometheus metrics); `0.0.0.0` for a remote Prometheus |
 | `omb_auto_update` | `true` | Daily `podman auto-update` with rollback |
 | `omb_firewall` | `true` | Open the ports in firewalld if it runs |
+| `omb_audit_rules` | `true` | Write audit rules (CIS) for the setuid programs in `omb_audit_privileged_commands` (default `/usr/bin/fusermount3`, from Podman's `fuse3`) to `/etc/audit/rules.d/omb-privileged.rules`, if the host has that folder |
 
 ## Database
 
@@ -133,7 +134,7 @@ with GitOps.
 
 ```yaml
 # vars, e.g. group_vars/all.yml (passwords from Ansible Vault)
-omb_version: "0.3.3"
+omb_version: "0.3.4"
 omb_kubernetes_namespace: omb
 omb_database_url: jdbc:postgresql://postgres.example.com:5432/omb
 omb_database_password: "{{ vault_omb_db_password }}"
@@ -182,7 +183,9 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-
   AlmaLinux 9 VM. In the VM, `sudo TARGET=local e2e/rhel-quadlet-e2e.sh` does the same checks on
   the VM. It also makes sure that the containers are confined and that SELinux denied nothing
   (T-203). On a VM with OpenSCAP, it also makes sure that the role breaks no rule of the CIS Level 2
-  Server profile (T-205). The kickstart file `e2e/rhel/rocky9-cis-l2.ks` installs such a VM.
+  Server profile (T-205). The kickstart file `e2e/rhel/rocky9-cis-l2.ks` installs such a VM, and
+  after `python3.12 -m pip install ansible`, `sudo e2e/rhel-vm-test.sh` starts the test there with
+  one command (T-206).
   Refer to [docs/testing/rhel-vm.md](../../docs/testing/rhel-vm.md).
 - `e2e/kind-e2e-ansible.sh`: publishes the chart to a local OCI registry and runs `omb_kubernetes`
   against a kind cluster: installation, idempotence, message flow, restart on a changed credential,

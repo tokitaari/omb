@@ -1,7 +1,7 @@
 # Kickstart file for the hardened Rocky Linux 9 test VM of the omb_rhel role.
 #
-# The installer applies the CIS Level 2 Server profile of the SCAP Security Guide
-# (xccdf_org.ssgproject.content_profile_cis) and keeps SELinux in enforcing mode.
+# The installation applies the CIS Level 2 Server profile of the SCAP Security Guide
+# (xccdf_org.ssgproject.content_profile_cis, in %post) and keeps SELinux in enforcing mode.
 # The file contains no passwords. The installer stops on the summary screen:
 # create the administrator user there. Steps: docs/testing/rhel-vm.md.
 #
@@ -18,6 +18,8 @@ url --url=https://dl.rockylinux.org/pub/rocky/9/BaseOS/$basearch/os/
 repo --name=AppStream --baseurl=https://dl.rockylinux.org/pub/rocky/9/AppStream/$basearch/os/
 
 selinux --enforcing
+# On ARM64 VMs, Linux uses the serial port as console by default: show it on the screen.
+bootloader --append="console=tty0"
 firewall --enabled --service=ssh
 services --enabled=sshd
 
@@ -40,16 +42,23 @@ logvol /var/log       --vgname=vg_root --name=varlog      --fstype=xfs --size=20
 logvol /var/log/audit --vgname=vg_root --name=varlogaudit --fstype=xfs --size=10240 --fsoptions="nodev,nosuid,noexec"
 logvol swap           --vgname=vg_root --name=swap        --size=2048
 
-%addon com_redhat_oscap
-    content-type = scap-security-guide
-    profile = xccdf_org.ssgproject.content_profile_cis
-%end
-
 %packages
 @^minimal-environment
 git-core
 python3.12
 python3.12-pip
+openscap-scanner
+scap-security-guide
+%end
+
+# Apply the CIS Level 2 Server profile to the installed system. The installer image of Rocky Linux
+# has no SCAP Security Guide, so the OpenSCAP add-on (%addon com_redhat_oscap) cannot do it.
+# oscap exits with 2 when some rules still fail (for example rules that need a reboot); the scan
+# of the end-to-end test shows the result. The log is in /root/cis-install.log.
+%post --log=/root/cis-install.log
+oscap xccdf eval --remediate --profile xccdf_org.ssgproject.content_profile_cis \
+  --results /root/cis-install-results.xml /usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml
+echo "oscap exit code: $?"
 %end
 
 reboot

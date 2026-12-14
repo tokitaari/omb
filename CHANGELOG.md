@@ -14,6 +14,36 @@ change.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-14
+
+### Fixed
+- The UTM guide `docs/testing/rhel-vm.md` adds `console=tty0` to the boot options of the
+  installer (#56). Without it, the UTM window of an ARM64 VM showed only a cursor, because Linux
+  sends its messages to the serial port. The guide also tells how to check the kickstart URL and
+  what a `404` means. A test makes sure that the URL in the guide names the kickstart file in the
+  repository.
+- The kickstart file `e2e/rhel/rocky9-cis-l2.ks` adds `console=tty0` to the boot options of the
+  installed system, so that the login prompt shows in the UTM window (#56).
+- The kickstart file applies the CIS Level 2 Server profile in its `%post` script with
+  `oscap xccdf eval --remediate` (#56). The OpenSCAP add-on of the installer stopped with "SCAP
+  Security Guide not found on the system", because the installer image of Rocky Linux has no SCAP
+  Security Guide.
+- The VM test starts with one command, `sudo e2e/rhel-vm-test.sh` (#56). It uses the Ansible that
+  the user installed with `python3.12 -m pip install ansible`, runs the end-to-end test as root
+  with `TARGET=local` and `CIS_SCAN=1`, and writes `e2e-cis.log` (T-206). In the first UTM run,
+  the Ansible installation with `sudo` did not operate and the test started in container mode
+  without `TARGET=local`.
+- Procedure 2 of `docs/testing/rhel-vm.md` checks each CIS mount with its own `findmnt` command
+  (#56). `findmnt` with more than one path printed nothing.
+- The RHEL role writes an audit rule for the setuid program `/usr/bin/fusermount3`, which Podman
+  installs with `fuse3` (#56). Without it, the CIS rule `audit_rules_privileged_commands` failed
+  after the role on the CIS Level 2 VM (T-207). The variables `omb_audit_rules` and
+  `omb_audit_privileged_commands` control it.
+- The CIS tailoring file waives `file_permissions_ungroupowned` (#56). The files of the container
+  image layers in `/var/lib/containers/storage/overlay` keep the groups of the images, which the
+  host does not have.
+- The install and verify examples name version 0.3.4 (#56).
+
 ## [0.3.3] - 2026-12-13
 
 ### Added
@@ -525,7 +555,8 @@ The first release: everything built so far.
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.3...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.4...HEAD
+[0.3.4]: https://github.com/tokitaari/omb/compare/0.3.3...0.3.4
 [0.3.3]: https://github.com/tokitaari/omb/compare/0.3.2...0.3.3
 [0.3.2]: https://github.com/tokitaari/omb/compare/0.3.1...0.3.2
 [0.3.1]: https://github.com/tokitaari/omb/compare/0.3.0...0.3.1
