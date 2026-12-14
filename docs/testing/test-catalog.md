@@ -1181,7 +1181,7 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | `ksvalidator -v RHEL9 e2e/rhel/rocky9-cis-l2.ks` in Rocky Linux 9.9 (pykickstart 3.32.15) | File valid | Valid |
 | `TARGET=local CIS_SCAN=1 e2e/rhel-quadlet-e2e.sh` in the Rocky Linux 9.9 test container, with `getenforce` hidden so that T-203 is not done | T-180 to T-186, T-200 and T-205 pass | All 9 passed (image 0.3.2; 0 rules broken, 71 pass and 6 fail after; most rules are not applicable in a container) |
 | `sudo e2e/rhel-vm-test.sh` as a sudo user in the Rocky Linux 9.9 test container (checkout of 0.3.3 with the new script, Ansible from `python3.12 -m pip install ansible` as the user, `getenforce` hidden) | Script finds the user's Ansible, T-180 to T-186, T-200 and T-205 pass, log and `cis-results` owned by the user | All 9 passed (0 CIS rules broken), files owned by the user |
-| `TARGET=local CIS_SCAN=1 e2e/rhel-quadlet-e2e.sh` on the CIS Level 2 Rocky Linux 9 VM from `e2e/rhel/rocky9-cis-l2.ks` | All 10 checks pass | Open: to be run in UTM (`docs/testing/rhel-vm.md`) |
+| `TARGET=local CIS_SCAN=1 e2e/rhel-quadlet-e2e.sh` on the CIS Level 2 Rocky Linux 9 VM from `e2e/rhel/rocky9-cis-l2.ks` | All 10 checks pass | 2026-12-14, Rocky Linux 9.9 aarch64 in UTM (Nils), release 0.3.3: T-180 to T-186, T-200 and T-203 passed (SELinux Enforcing, `container_t`, no AVC denials). T-205 failed: 2 rules broken, 362 pass and 12 fail or error after. `audit_rules_privileged_commands`: Podman installs `fuse3` with the setuid program `/usr/bin/fusermount3`, which has no audit rule. `file_permissions_ungroupowned`: files in the container image layers under `/var/lib/containers/storage/overlay` have groups 42 and 43 of the images. |
 
 ## Results
 
