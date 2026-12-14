@@ -18,6 +18,8 @@ url --url=https://dl.rockylinux.org/pub/rocky/9/BaseOS/$basearch/os/
 repo --name=AppStream --baseurl=https://dl.rockylinux.org/pub/rocky/9/AppStream/$basearch/os/
 
 selinux --enforcing
+# On ARM64 VMs, Linux uses the serial port as console by default: show it on the screen.
+bootloader --append="console=tty0"
 firewall --enabled --service=ssh
 services --enabled=sshd
 

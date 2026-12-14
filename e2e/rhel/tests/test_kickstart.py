@@ -11,6 +11,7 @@ from pykickstart.parser import KickstartParser
 from pykickstart.version import RHEL9, makeVersion
 
 KICKSTART = os.path.join(os.path.dirname(__file__), "..", "rocky9-cis-l2.ks")
+GUIDE = os.path.join(os.path.dirname(__file__), "..", "..", "..", "docs", "testing", "rhel-vm.md")
 
 # CIS Level 2 Server: separate file systems and their mount options.
 CIS_MOUNTS = {
@@ -78,6 +79,10 @@ class RockyCisKickstartTest(unittest.TestCase):
         self.assertGreaterEqual(var.size, 10240)
         self.assertTrue(var.grow)
 
+    def test_installed_system_uses_the_screen_of_the_vm(self):
+        # On ARM64 VMs, Linux uses the serial port as console by default.
+        self.assertIn("console=tty0", (parse().bootloader.appendLine or "").split())
+
     def test_contains_no_passwords(self):
         handler = parse()
         self.assertFalse(handler.rootpw.password, "root password in the file")
@@ -94,6 +99,27 @@ class RockyCisKickstartTest(unittest.TestCase):
         packages = parse().packages.packageList
         for package in ("git-core", "python3.12", "python3.12-pip"):
             self.assertIn(package, packages)
+
+
+class GuideBootOptionTest(unittest.TestCase):
+    """The boot options in docs/testing/rhel-vm.md must find the kickstart file and show the installer."""
+
+    def boot_options(self):
+        with open(GUIDE) as f:
+            lines = [line.strip() for line in f if "inst.ks=" in line]
+        self.assertEqual(1, len(lines), lines)
+        return lines[0].split()
+
+    def test_the_kickstart_url_names_the_file_in_the_repository(self):
+        url = next(o for o in self.boot_options() if o.startswith("inst.ks=")).split("=", 1)[1]
+        match = re.fullmatch(r"https://raw\.githubusercontent\.com/tokitaari/omb/[0-9.]+/(.+)", url)
+        self.assertIsNotNone(match, url)
+        repo = os.path.join(os.path.dirname(__file__), "..", "..", "..")
+        self.assertTrue(os.path.samefile(KICKSTART, os.path.join(repo, match.group(1))), url)
+
+    def test_the_installer_uses_the_screen_of_the_vm(self):
+        # On ARM64 VMs, Linux uses the serial port as console by default: the UTM window stays blank.
+        self.assertIn("console=tty0", self.boot_options())
 
 
 if __name__ == "__main__":

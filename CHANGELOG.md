@@ -14,6 +14,18 @@ change.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-14
+
+### Fixed
+- The UTM guide `docs/testing/rhel-vm.md` adds `console=tty0` to the boot options of the
+  installer (#PR). Without it, the UTM window of an ARM64 VM showed only a cursor, because Linux
+  sends its messages to the serial port. The guide also tells how to check the kickstart URL and
+  what a `404` means. A test makes sure that the URL in the guide names the kickstart file in the
+  repository.
+- The kickstart file `e2e/rhel/rocky9-cis-l2.ks` adds `console=tty0` to the boot options of the
+  installed system, so that the login prompt shows in the UTM window (#PR).
+- The install and verify examples name version 0.3.4 (#PR).
+
 ## [0.3.3] - 2026-12-13
 
 ### Added
@@ -525,7 +537,8 @@ The first release: everything built so far.
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.3...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.4...HEAD
+[0.3.4]: https://github.com/tokitaari/omb/compare/0.3.3...0.3.4
 [0.3.3]: https://github.com/tokitaari/omb/compare/0.3.2...0.3.3
 [0.3.2]: https://github.com/tokitaari/omb/compare/0.3.1...0.3.2
 [0.3.1]: https://github.com/tokitaari/omb/compare/0.3.0...0.3.1

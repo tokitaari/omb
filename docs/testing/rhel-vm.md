@@ -64,13 +64,20 @@ The test takes approximately 20 to 30 minutes. Each CIS scan takes some minutes.
 10. Start the VM.
 11. In the boot menu, select **Install Rocky Linux 9**. Do not push Enter. Push `e`.
 12. Find the line that starts with `linux`. Go to the end of this line. Type a space and this text.
-    Replace `0.3.3` with the release that you want to test:
+    Replace `0.3.4` with the release that you want to test:
 
     ```text
-    inst.ks=https://raw.githubusercontent.com/tokitaari/omb/0.3.3/e2e/rhel/rocky9-cis-l2.ks
+    inst.ks=https://raw.githubusercontent.com/tokitaari/omb/0.3.4/e2e/rhel/rocky9-cis-l2.ks console=tty0
     ```
 
-13. Push Ctrl-X to start the installer.
+    - The path contains `e2e/rhel/`. The file name contains `cis-l2`: a lowercase L, then the
+      number 2.
+    - `console=tty0` shows the installer in the UTM window. Without it, the window shows only a
+      cursor, because Linux on ARM64 sends its messages to the serial port.
+13. Compare the text on the screen with the text in step 12. Then push Ctrl-X to start the
+    installer.
+    - If the screen shows `failed to fetch kickstart` and `404`, the URL is not correct. Restart
+      the VM and do steps 11 to 13 again.
 14. Wait for the **Installation Summary** screen. The installer stops there because the kickstart
     file contains no user and no password.
     - **Security Profile** shows the CIS profile. Do not change it.
@@ -103,10 +110,10 @@ The test takes approximately 20 to 30 minutes. Each CIS scan takes some minutes.
    sudo python3.12 -m pip install ansible
    ```
 
-4. Get the release. Replace `0.3.3` with the release that you want to test:
+4. Get the release. Replace `0.3.4` with the release that you want to test:
 
    ```sh
-   git clone --branch 0.3.3 https://github.com/tokitaari/omb.git
+   git clone --branch 0.3.4 https://github.com/tokitaari/omb.git
    cd omb
    ```
 
