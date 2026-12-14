@@ -8,6 +8,7 @@ import re
 import unittest
 
 from pykickstart.parser import KickstartParser
+from pykickstart.constants import KS_SCRIPT_POST
 from pykickstart.version import RHEL9, makeVersion
 
 KICKSTART = os.path.join(os.path.dirname(__file__), "..", "rocky9-cis-l2.ks")
@@ -47,12 +48,16 @@ class RockyCisKickstartTest(unittest.TestCase):
         self.assertTrue(handler.firewall.enabled)
         self.assertIn("ssh", handler.firewall.services)
 
-    def test_applies_cis_level2_server_profile_during_installation(self):
-        addon = re.search(r"^%addon com_redhat_oscap\n(.*?)^%end", text(), re.S | re.M)
-        self.assertIsNotNone(addon, "no OpenSCAP add-on section")
-        settings = dict(line.strip().split(" = ", 1) for line in addon.group(1).splitlines() if line.strip())
-        self.assertEqual("scap-security-guide", settings["content-type"])
-        self.assertEqual("xccdf_org.ssgproject.content_profile_cis", settings["profile"])
+    def test_applies_cis_level2_server_profile_after_installation(self):
+        # The installer image of Rocky Linux has no SCAP Security Guide, so the OpenSCAP add-on
+        # stops with "SCAP Security Guide not found on the system". %post applies the profile.
+        self.assertNotRegex(text(), r"(?m)^%addon com_redhat_oscap")
+        handler = parse()
+        for package in ("openscap-scanner", "scap-security-guide"):
+            self.assertIn(package, handler.packages.packageList)
+        post = "\n".join(script.script for script in handler.scripts if script.type == KS_SCRIPT_POST)
+        self.assertRegex(post, r"oscap xccdf eval --remediate --profile xccdf_org\.ssgproject\.content_profile_cis\b")
+        self.assertIn("/usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml", post)
 
     def test_cis_file_systems_have_the_mount_options(self):
         handler = parse()

@@ -9,7 +9,8 @@ do the SELinux test on a real RHEL 9, Rocky Linux 9 or AlmaLinux 9 machine.
 The best test host is a hardened server. The kickstart file `e2e/rhel/rocky9-cis-l2.ks` installs
 Rocky Linux 9 with these settings:
 
-- The CIS Level 2 Server profile of the SCAP Security Guide. The installer applies the profile.
+- The CIS Level 2 Server profile of the SCAP Security Guide. The installation applies the profile
+  at the end, with `oscap`. The log is in `/root/cis-install.log`.
 - SELinux in enforcing mode and firewalld on.
 - The separate file systems that CIS requires, with the CIS mount options (`nodev`, `nosuid`,
   `noexec`).
@@ -80,11 +81,10 @@ The test takes approximately 20 to 30 minutes. Each CIS scan takes some minutes.
       the VM and do steps 11 to 13 again.
 14. Wait for the **Installation Summary** screen. The installer stops there because the kickstart
     file contains no user and no password.
-    - **Security Profile** shows the CIS profile. Do not change it.
-    - If the installer shows a warning about the security profile, stop. Report the warning.
 15. Select **User Creation**. Make the user `admin`. Select **Make this user administrator**.
     Use a password of 15 or more characters. Select **Done**.
-16. Select **Begin Installation**. The installer applies the CIS profile and restarts the VM.
+16. Select **Begin Installation**. At the end, the installation applies the CIS profile. This
+    step takes some minutes. Then the VM restarts.
 17. When the VM restarts, stop the VM. In UTM, remove the ISO from the CD drive of the VM.
 18. Start the VM.
 19. Log in on the console of the VM as `admin`.

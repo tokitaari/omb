@@ -24,6 +24,10 @@ change.
   repository.
 - The kickstart file `e2e/rhel/rocky9-cis-l2.ks` adds `console=tty0` to the boot options of the
   installed system, so that the login prompt shows in the UTM window (#56).
+- The kickstart file applies the CIS Level 2 Server profile in its `%post` script with
+  `oscap xccdf eval --remediate` (#56). The OpenSCAP add-on of the installer stopped with "SCAP
+  Security Guide not found on the system", because the installer image of Rocky Linux has no SCAP
+  Security Guide.
 - The install and verify examples name version 0.3.4 (#56).
 
 ## [0.3.3] - 2026-12-13
