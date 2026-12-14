@@ -18,13 +18,13 @@ change.
 
 ### Fixed
 - The UTM guide `docs/testing/rhel-vm.md` adds `console=tty0` to the boot options of the
-  installer (#PR). Without it, the UTM window of an ARM64 VM showed only a cursor, because Linux
+  installer (#56). Without it, the UTM window of an ARM64 VM showed only a cursor, because Linux
   sends its messages to the serial port. The guide also tells how to check the kickstart URL and
   what a `404` means. A test makes sure that the URL in the guide names the kickstart file in the
   repository.
 - The kickstart file `e2e/rhel/rocky9-cis-l2.ks` adds `console=tty0` to the boot options of the
-  installed system, so that the login prompt shows in the UTM window (#PR).
-- The install and verify examples name version 0.3.4 (#PR).
+  installed system, so that the login prompt shows in the UTM window (#56).
+- The install and verify examples name version 0.3.4 (#56).
 
 ## [0.3.3] - 2026-12-13
 
