@@ -28,6 +28,13 @@ change.
   `oscap xccdf eval --remediate` (#56). The OpenSCAP add-on of the installer stopped with "SCAP
   Security Guide not found on the system", because the installer image of Rocky Linux has no SCAP
   Security Guide.
+- The VM test starts with one command, `sudo e2e/rhel-vm-test.sh` (#56). It uses the Ansible that
+  the user installed with `python3.12 -m pip install ansible`, runs the end-to-end test as root
+  with `TARGET=local` and `CIS_SCAN=1`, and writes `e2e-cis.log` (T-206). In the first UTM run,
+  the Ansible installation with `sudo` did not operate and the test started in container mode
+  without `TARGET=local`.
+- Procedure 2 of `docs/testing/rhel-vm.md` checks each CIS mount with its own `findmnt` command
+  (#56). `findmnt` with more than one path printed nothing.
 - The install and verify examples name version 0.3.4 (#56).
 
 ## [0.3.3] - 2026-12-13

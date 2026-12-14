@@ -21,7 +21,7 @@
 # rabbitmq:4.4.1-management and the PostgreSQL image of the role's defaults, registry:3.
 # Prerequisites (local): root, ansible-playbook with the same collections, python3, curl.
 # Usage: e2e/rhel-quadlet-e2e.sh          (keeps the container omb-rhel afterwards for inspection)
-#        sudo TARGET=local e2e/rhel-quadlet-e2e.sh
+#        sudo TARGET=local e2e/rhel-quadlet-e2e.sh   (on a VM: sudo e2e/rhel-vm-test.sh)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

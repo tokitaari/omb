@@ -97,17 +97,17 @@ The test takes approximately 20 to 30 minutes. Each CIS scan takes some minutes.
    getenforce
    ```
 
-2. Make sure that the CIS file systems are mounted. The command must show `/tmp`, `/var`,
-   `/var/tmp`, `/var/log` and `/var/log/audit`:
+2. Make sure that the CIS file systems are mounted. The command must show one line for each of
+   `/tmp`, `/var`, `/var/tmp`, `/var/log` and `/var/log/audit`, with the mount options:
 
    ```sh
-   findmnt -n -o TARGET,OPTIONS /tmp /var /var/tmp /var/log /var/log/audit
+   for d in /tmp /var /var/tmp /var/log /var/log/audit; do findmnt -n -o TARGET,OPTIONS "$d"; done
    ```
 
-3. Install Ansible:
+3. Install Ansible as your user. Do not use `sudo`:
 
    ```sh
-   sudo python3.12 -m pip install ansible
+   python3.12 -m pip install ansible
    ```
 
 4. Get the release. Replace `0.3.4` with the release that you want to test:
@@ -117,27 +117,29 @@ The test takes approximately 20 to 30 minutes. Each CIS scan takes some minutes.
    cd omb
    ```
 
-5. Start the test as root:
+5. Start the test:
 
    ```sh
-   sudo env PATH=/usr/local/bin:$PATH TARGET=local CIS_SCAN=1 e2e/rhel-quadlet-e2e.sh 2>&1 | tee e2e-cis.log
+   sudo e2e/rhel-vm-test.sh
    ```
+
+   The script `e2e/rhel-vm-test.sh` does these steps:
+   - It uses the Ansible that you installed in step 3 (in `~/.local`).
+   - It starts `e2e/rhel-quadlet-e2e.sh` as root with `TARGET=local` and `CIS_SCAN=1`.
+   - It writes the output to the file `e2e-cis.log`.
+   - It makes your user the owner of `e2e-cis.log` and the folder `cis-results`.
 
 6. Read the result.
    - Each check that passes shows a line that starts with `PASS:`.
-   - When all checks pass, the last line is `All 10 end-to-end checks passed.`
+   - When all checks pass, the test shows `All 10 end-to-end checks passed.` The last line shows
+     the path of the log file.
    - The T-203 line shows the operating system, for example
      `PASS: T-203 Rocky Linux release 9.x ..., SELinux Enforcing: ...`.
    - The T-205 line shows that the role broke no CIS rule.
    - The CIS results are in the folder `cis-results`. Open `cis-results/after.html` in a browser
      to see the CIS score.
 
-7. To copy the CIS results to the Mac, make your user the owner of the folder. Then use `scp` on
-   the Mac:
-
-   ```sh
-   sudo chown -R "$USER" cis-results
-   ```
+7. To copy the log and the CIS results to the Mac, use `scp` on the Mac.
 
 ## Procedure 3: Find the cause of a failure
 
