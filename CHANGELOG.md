@@ -14,6 +14,11 @@ change.
 
 ## [Unreleased]
 
+### Changed
+- The test catalog records the first complete run of the VM test on a CIS Level 2 Rocky Linux 9.9
+  VM with release 0.3.4: all 10 checks passed, with SELinux in enforcing mode and no CIS rule
+  broken by the role (#PR).
+
 ## [0.3.4] - 2026-12-14
 
 ### Fixed
