@@ -59,6 +59,30 @@ scap-security-guide
 oscap xccdf eval --remediate --profile xccdf_org.ssgproject.content_profile_cis \
   --results /root/cis-install-results.xml /usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml
 echo "oscap exit code: $?"
+
+# Rules that the remediation leaves open. oscap checks a rule before the remediation of other
+# rules runs, so it does not see bluetooth and the socket of systemd-journal-remote.
+systemctl mask bluetooth.service systemd-journal-remote.socket
+# Exactly one logging service: journald (persistent storage from the profile), not rsyslog.
+systemctl mask rsyslog.service
+
+# sshd-keygen@.service makes the SSH host keys at the first boot with mode 0640 (group ssh_keys).
+mkdir -p /etc/systemd/system/sshd-keygen@.service.d
+cat > /etc/systemd/system/sshd-keygen@.service.d/cis-key-mode.conf <<'END'
+[Service]
+ExecStartPost=/usr/bin/chmod 0600 /etc/ssh/ssh_host_%i_key
+END
+
+# Only administrators (group wheel) can log in with SSH. The installer user is an administrator.
+cat > /etc/ssh/sshd_config.d/40-cis-allow-groups.conf <<'END'
+AllowGroups wheel
+END
+chmod 0600 /etc/ssh/sshd_config.d/40-cis-allow-groups.conf
+
+# The installer creates the user without a date of the last password change.
+for user in $(awk -F: '$2 ~ /^\$/ && $3 == "" {print $1}' /etc/shadow); do
+  chage -d "$(date +%F)" "$user"
+done
 %end
 
 reboot

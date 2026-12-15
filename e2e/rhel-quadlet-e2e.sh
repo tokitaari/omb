@@ -65,8 +65,10 @@ cis_datastream() {
   echo "/usr/share/xml/scap/ssg/content/ssg-$id$version-ds.xml"
 }
 # oscap exits with 2 when rules fail; that is a result, not an error.
+# The scan uses the PATH of root: root_path_all_dirs and no_dirs_unowned_by_root check the PATH of
+# the scan, and sudo e2e/rhel-vm-test.sh adds the user's ~/.local/bin for Ansible.
 cis_scan() {
-  oscap xccdf eval --tailoring-file e2e/rhel/cis-tailoring.xml --profile "$CIS_PROFILE" --results "cis-results/$1.xml" "${@:2}" "$(cis_datastream)" >/dev/null \
+  env PATH=/usr/sbin:/usr/bin "$(command -v oscap)" xccdf eval --tailoring-file e2e/rhel/cis-tailoring.xml --profile "$CIS_PROFILE" --results "cis-results/$1.xml" "${@:2}" "$(cis_datastream)" >/dev/null \
     || [ $? = 2 ] || fail "oscap scan '$1' failed"
 }
 playbook() {

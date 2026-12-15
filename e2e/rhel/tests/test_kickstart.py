@@ -84,6 +84,40 @@ class RockyCisKickstartTest(unittest.TestCase):
         self.assertGreaterEqual(var.size, 10240)
         self.assertTrue(var.grow)
 
+    def post(self):
+        return "\n".join(script.script for script in parse().scripts if script.type == KS_SCRIPT_POST)
+
+    def test_masks_the_units_that_the_cis_remediation_leaves_on(self):
+        # The remediation of oscap leaves bluetooth.service and systemd-journal-remote.socket on
+        # (first CIS Level 2 VM run: service_bluetooth_disabled, socket_systemd-journal-remote_disabled).
+        post = self.post()
+        self.assertRegex(post, r"systemctl mask [^\n]*\bbluetooth\.service\b")
+        self.assertRegex(post, r"systemctl mask [^\n]*\bsystemd-journal-remote\.socket\b")
+        self.assertLess(post.index("oscap xccdf eval"), post.index("systemctl mask"), "mask after the remediation")
+
+    def test_journald_is_the_only_logger(self):
+        # ensure_journald_and_rsyslog_not_active_together: exactly one logging service is active.
+        self.assertRegex(self.post(), r"systemctl mask [^\n]*\brsyslog\.service\b")
+
+    def test_ssh_host_keys_get_mode_0600_when_sshd_keygen_makes_them(self):
+        # sshd-keygen@.service makes the host keys at the first boot with mode 0640 and group ssh_keys
+        # (file_permissions_sshd_private_key). %post runs before the first boot.
+        post = self.post()
+        self.assertIn("/etc/systemd/system/sshd-keygen@.service.d/", post)
+        self.assertRegex(post, r"ExecStartPost=/usr/bin/chmod 0600 /etc/ssh/ssh_host_%i_key\b")
+
+    def test_ssh_allows_only_the_wheel_group(self):
+        # sshd_limit_user_access. The guide makes the installer user an administrator (group wheel).
+        post = self.post()
+        self.assertIn("/etc/ssh/sshd_config.d/", post)
+        self.assertRegex(post, r"(?m)^AllowGroups wheel$")
+        with open(GUIDE) as f:
+            self.assertIn("Make this user administrator", f.read())
+
+    def test_users_from_the_installer_get_a_password_change_date(self):
+        # accounts_password_last_change_is_in_past: the installer leaves the date empty (-1).
+        self.assertRegex(self.post(), r"chage -d \"\$\(date \+%F\)\"")
+
     def test_installed_system_uses_the_screen_of_the_vm(self):
         # On ARM64 VMs, Linux uses the serial port as console by default.
         self.assertIn("console=tty0", (parse().bootloader.appendLine or "").split())
