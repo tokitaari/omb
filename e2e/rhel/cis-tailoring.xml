@@ -16,5 +16,9 @@
     <xccdf:select idref="xccdf_org.ssgproject.content_rule_sysctl_net_ipv4_ip_forward" selected="false"/>
     <!-- The container image layers under /var/lib/containers/storage/overlay keep the files of the images with their own groups (for example 42 shadow and 43 utmp of a Debian image). These groups exist in the user database of the image, not of the host. The rule cannot exclude this folder. -->
     <xccdf:select idref="xccdf_org.ssgproject.content_rule_file_permissions_ungroupowned" selected="false"/>
+    <!-- The kickstart of the test VM contains no passwords (e2e/rhel/rocky9-cis-l2.ks). Each customer sets the root password and the boot loader password in its own installation process; they do not change what the role does. -->
+    <xccdf:select idref="xccdf_org.ssgproject.content_rule_ensure_root_password_configured" selected="false"/>
+    <!-- Same reason as for the root password: the kickstart of the test VM sets no boot loader password, and each customer sets it in its own installation process. -->
+    <xccdf:select idref="xccdf_org.ssgproject.content_rule_grub2_password" selected="false"/>
   </xccdf:Profile>
 </xccdf:Tailoring>

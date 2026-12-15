@@ -134,7 +134,7 @@ with GitOps.
 
 ```yaml
 # vars, e.g. group_vars/all.yml (passwords from Ansible Vault)
-omb_version: "0.3.4"
+omb_version: "0.3.5"
 omb_kubernetes_namespace: omb
 omb_database_url: jdbc:postgresql://postgres.example.com:5432/omb
 omb_database_password: "{{ vault_omb_db_password }}"

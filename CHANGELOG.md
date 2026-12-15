@@ -14,6 +14,25 @@ change.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-15
+
+### Changed
+- The test catalog records the first complete run of the VM test on a CIS Level 2 Rocky Linux 9.9
+  VM with release 0.3.4: all 10 checks passed, with SELinux in enforcing mode and no CIS rule
+  broken by the role (#57).
+
+### Fixed
+- The CIS Level 2 test VM passes the CIS rules that failed before the role in the 0.3.4 run
+  (#57). The `%post` script of `e2e/rhel/rocky9-cis-l2.ks` masks `bluetooth.service`,
+  `systemd-journal-remote.socket` and `rsyslog.service` (journald is the only logging service),
+  gives the SSH host keys mode `0600` when `sshd-keygen@.service` makes them at the first boot,
+  allows SSH only for the group `wheel`, and sets the date of the last password change of the
+  installer user. The CIS scan of `e2e/rhel-quadlet-e2e.sh` uses the `PATH` of root
+  (`/usr/sbin:/usr/bin`): with `sudo e2e/rhel-vm-test.sh`, the user's `~/.local/bin` made
+  `root_path_all_dirs` and `no_dirs_unowned_by_root` fail. `e2e/rhel/cis-tailoring.xml` waives
+  `ensure_root_password_configured` and `grub2_password`: the kickstart file contains no
+  passwords, and each customer sets them in its own installation process.
+
 ## [0.3.4] - 2026-12-14
 
 ### Fixed
@@ -555,7 +574,8 @@ The first release: everything built so far.
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.4...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.5...HEAD
+[0.3.5]: https://github.com/tokitaari/omb/compare/0.3.4...0.3.5
 [0.3.4]: https://github.com/tokitaari/omb/compare/0.3.3...0.3.4
 [0.3.3]: https://github.com/tokitaari/omb/compare/0.3.2...0.3.3
 [0.3.2]: https://github.com/tokitaari/omb/compare/0.3.1...0.3.2
