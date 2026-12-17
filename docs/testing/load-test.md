@@ -14,7 +14,7 @@ The test checks these conditions for each pair:
 The test also records the throughput, the latency from send to arrival, the backlog, the memory
 of the bridge and of the containers, and the number of dead letters.
 
-The test catalog has the results of the runs (T-212 to T-214).
+The test catalog has the results of the runs (T-212 to T-214, and T-217 after the fixes).
 
 ## How the test works
 

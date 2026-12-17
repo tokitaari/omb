@@ -62,6 +62,12 @@ public class BridgeConfiguration {
         return factory.create(activeConfiguration.get());
     }
 
+    /** The SMB client settings of all SMB endpoints, see {@link SmbClientSettings}. */
+    @Bean(SmbClientSettings.BEAN_NAME)
+    com.hierynomus.smbj.SmbConfig ombSmbConfig() {
+        return SmbClientSettings.smbConfig();
+    }
+
     @Bean
     RouteStateRepository routeStateRepository(JdbcTemplate jdbcTemplate) {
         return new RouteStateRepository(jdbcTemplate);

@@ -26,6 +26,18 @@ change.
   results of the first runs (T-212 to T-214) and the unit tests of the checker (T-208 to T-211),
   which CI runs.
 
+### Fixed
+- An SMB source no longer stops reading new files (#58). The SMB client kept directory listings
+  in memory while it held an SMB 3 directory lease, and with Samba 4.23 these listings became old:
+  in the load test, a route waited 11 s for each file that it had already moved and did not see
+  new files for up to 13 minutes, without a log message. The bridge now switches off directory
+  leases for all SMB endpoints (bean `ombSmbConfig`), so each poll reads the directory from the
+  server.
+- The dead-letter page of a route with a Service Bus dead-letter queue no longer leaks memory
+  (#58). Each page view made a new Service Bus client with its own AMQP connection, and these
+  stayed in memory (in the load test, the heap grew by 280 MiB in 16 minutes). The store now keeps
+  one receiver for listing and closes it when the configuration changes or the bridge stops.
+
 ## [0.3.5] - 2026-12-15
 
 ### Changed
