@@ -15,6 +15,9 @@ import org.junit.jupiter.api.Test;
 /**
  * An SMB source reads a file only once it has been unchanged for {@code stable-for} (default 1 s),
  * and waits long enough for that. See docs/testing/test-catalog.md (T-72).
+ * <p>
+ * An SMB endpoint uses the SMB client settings of the bridge, which switch off directory leases:
+ * with them, the client served old directory listings (T-216).
  */
 class SmbSourceUriTest {
 
@@ -36,5 +39,23 @@ class SmbSourceUriTest {
         // With a lock timeout shorter than the minimum age, Camel would never read the file.
         assertThat(routes.sourceUri(source(Duration.ofSeconds(30))))
                 .contains("readLockMinAge=30000", "readLockTimeout=40000");
+    }
+
+    /** T-216 */
+    @Test
+    void usesTheSmbClientSettingsOfTheBridge() {
+        assertThat(routes.sourceUri(source(null))).contains("&smbConfig=#" + SmbClientSettings.BEAN_NAME);
+    }
+
+    /** T-216 */
+    @Test
+    void theSmbClientSettingsSwitchOffDirectoryLeasesAndKeepTheCamelTimeouts() {
+        com.hierynomus.smbj.SmbConfig config = SmbClientSettings.smbConfig();
+        assertThat(config.isDirectoryLeasingEnabled()).isFalse();
+        assertThat(config.getReadTimeout()).isEqualTo(60_000);
+        assertThat(config.getWriteTimeout()).isEqualTo(60_000);
+        assertThat(config.getTransactTimeout()).isEqualTo(60_000);
+        assertThat(config.getSocketFactory())
+                .isInstanceOf(com.hierynomus.protocol.commons.socket.ProxySocketFactory.class);
     }
 }

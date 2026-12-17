@@ -1,0 +1,17 @@
+# Failure plan of the load test: one step per line, "<at> <action> <target> [<down>]".
+# <at> is the time from the start of the traffic. Actions: kill (SIGKILL, then start after <down>),
+# restart (graceful), pause (the container hangs for <down>), stop (only omb: SIGTERM).
+# Targets: the compose services rabbitmq, ibmmq, servicebus, postgres, samba, and omb (the bridge).
+# The traffic has bursts at 15m and 30m (default --burst-every 15m); two steps hit a burst.
+3m     kill     rabbitmq    60s
+7m     kill     ibmmq       60s
+11m    kill     servicebus  60s
+905s   kill     omb         15s
+19m    kill     postgres    60s
+23m    kill     samba       60s
+27m    stop     omb         20s
+1805s  kill     rabbitmq    30s
+34m    pause    ibmmq       60s
+38m    pause    postgres    60s
+41m    restart  servicebus
+44m    kill     omb         10s

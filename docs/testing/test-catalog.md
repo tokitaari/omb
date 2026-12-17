@@ -725,6 +725,25 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: two failures, then success: `dev/publish-chart.sh` exits 0, prints `ghcr.io/tokitaari/charts/omb@<digest>` on stdout, helm ran 3 times and stderr shows helm's error and "attempt 1 of 5", "attempt 2 of 5". Failing every time: exit 1 after 5 calls, nothing on stdout, "ERROR: helm push failed 5 times". Success at once: one call.
 - First run: 2 of 3 failed before the retry existed (exit 1 after the first call), all 3 passed after. The same script with a failing fake helm also retried and succeeded under bash 3.2.57 (`mirror.gcr.io/library/bash:3.2`).
 
+### T-208 to T-211 Load-test checker (unit tests)
+- Script: `dev/loadtest/tests/test_checker.py` (17 tests), run with `python3 -m unittest discover -s dev/loadtest/tests`. No containers.
+- T-208 Test messages: a message made by `checker.make_payload` gives back run, pair, sequence number, send time and size with `parse_payload`, and is intact. A changed byte or a cut body makes it not intact. A file without the `OMB-LOADTEST` line is not a test message. The body is printable ASCII in lines of 100 characters (IBM MQ MQSTR keeps it unchanged).
+- T-209 Analysis per pair: all messages in order give no loss, no duplicates and no order errors, and the latencies. A missing number is lost. Each extra copy is one duplicate. A late copy of an older message is a duplicate, not an order error. Arrival order 1, 3, 2, 4 gives one order error (2). The order comes from the arrival time, not from the list order. A damaged copy does not count as delivered. A number that was not sent is reported as unexpected.
+- T-210 Latency percentiles: nearest rank; none for an empty list.
+- T-211 Traffic plan: sorted send times inside the duration, a Poisson stream near the base rate and one burst of the given size at each burst time (not at the start); no bursts with `burst_every_s` 0. Message sizes are 200 bytes to 200 KB, with more than 0.5 % over 50 KB.
+- First run: all 17 failed before `checker.py` had the functions (errors), and passed after.
+
+### T-215 Listing Service Bus dead letters does not keep memory
+- Class: `deadletter.ServiceBusDeadLetterStoreMemoryIT` (Service Bus emulator). The test sends 2 messages to the queue `sb.dlq`. A `ServiceBusDeadLetterStore` on this queue lists the dead letters 20 times to warm up, then 300 times more (10 ms apart; when the emulator throttles, the list is tried again after 10 s). Before and after the 300 lists, the test runs the garbage collector three times and measures the heap in use. At the end it removes its 2 messages.
+- Expected: the heap grows by less than 10 MiB; the first and the last list both show the 2 messages (and the dead letters that other tests left). The store keeps one open receiver for listing and closes it in `close()`; `DeadLetterService` closes the stores of a configuration that it replaces, and all stores at shutdown.
+- First run: failed before the fix (the heap grew by 67,736,032 bytes; each list made a new client with its own AMQP connection, and these stayed in memory). Passed after the fix; the 300 lists then took 2.8 s instead of 47 s.
+
+### T-216 SMB endpoints read the directory from the server at each poll
+- Classes: `bridge.SmbSourceUriTest` (2 tests: `usesTheSmbClientSettingsOfTheBridge`, `theSmbClientSettingsSwitchOffDirectoryLeasesAndKeepTheCamelTimeouts`) and `bridge.SmbDirectoryListingIT` (2 tests, Samba container).
+- Expected: the URI of each SMB endpoint has `smbConfig=#ombSmbConfig`. The bean `ombSmbConfig` switches off SMB 3 directory leases and keeps the timeouts of Camel (connect 5 s, read, write and transact 60 s). In a running bridge, the SMB source and target of a route use no directory leases, and eight files written one after the other each arrive in less than 6 s; the source directory is empty after that.
+- Why: with a directory lease, the SMB client (smbj 0.15) keeps the listing of a directory in memory until the server breaks the lease. In the load test of 2026-12-17 with Samba 4.23, the routes got old listings: they waited the read-lock timeout (11 s) for files that they had already moved, and did not see new files for up to 13 minutes (T-212, T-214, T-217).
+- First run: the unit tests did not compile before `SmbClientSettings` existed. Without the bean and the URI option, `SmbDirectoryListingIT#theSourceAndTheTargetUseNoDirectoryLeases` failed (directory leases on for both endpoints); with them, all 4 tests passed. `SmbDirectoryListingIT#eachNewFileIsMovedSoonAfterTheFilesBeforeIt` passed also before the fix: the old listings need the load of T-217.
+
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
 - Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
@@ -1268,6 +1287,8 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-13 | htmx 4 migration | `mvn verify` from a clean `target/`; browser check of every htmx action with htmx 2.0.11 and 4.0.2 (see the manual live checks of the htmx 4 migration) | 480 run (328 unit + 152 integration), 0 failures, 0 errors, 0 skipped; all 21 browser checks pass with both versions after the button fix |
 | 2026-12-13 | Argo CD live test branch (0.3.1) | `python3 -m unittest discover -s deploy/helm/omb/tests`, `python3 -m unittest discover -s deploy/ansible/tests`, `dev/release.sh check` | 57 chart tests passed (T-201 new: failed before `root-application.yaml` existed, passed after); 18 Ansible tests passed, 1 skipped; check passed |
 | 2026-12-13 | Chart push retry branch (0.3.2) | `mvn test`, the chart and Ansible tests, `dev/release.sh check` and `pr-check` | 331 run, 0 failures (T-202 new: 2 of 3 failed before the retry, passed after); 57 chart tests passed; 18 Ansible tests passed, 1 skipped; checks passed |
+| 2026-12-17 | Load test branch (0.3.6) | `python3 -m unittest discover -s dev/loadtest/tests`, the chart tests, `dev/release.sh check`; the live runs T-212 to T-214 | 17 checker tests passed (T-208 to T-211 new: all failed before `checker.py` had the functions); chart tests passed; check passed; live runs see the manual live checks of the load test |
+| 2026-12-17 | Fixes of the memory leak and the SMB poll stop (0.3.6) | `mvn test -Dtest=SmbSourceUriTest,NamedConnectionRoutesTest,ServiceBusEndpointTest,BridgeRouteValidationTest`; `mvn verify` with `SmbDirectoryListingIT`, `ServiceBusDeadLetterStoreMemoryIT`, `ServiceBusDeadLetterIT`, `SharedServiceBusDeadLetterIT`, `SmbOnlyIT`, `SmbStableForIT`, `SmbRoundTripIT`, `SmbFileNameIT`, `RabbitMqToSmbBridgeIT`, `SmbToRabbitMqBridgeIT`, `ConfigReloadIT`; live run T-217 | All passed (27 unit tests, 25 integration tests). T-215 failed before the fix of the memory leak, T-216 before the SMB client settings; live run see T-217 |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -1502,3 +1523,30 @@ RabbitMQ, IBM MQ), once with htmx 2.0.11 (main) and once with htmx 4.0.2.
 | Session ended (cookies cleared) | The next refresh gets 401 and the overview is not replaced | Passed | Passed |
 | Console | No CSP or script errors | Passed (htmx 2 logs the 401 itself) | Passed |
 
+
+## Manual live checks (load, soak and failure test)
+
+Script `dev/loadtest/loadtest.py` (guide: `docs/testing/load-test.md`) with the DPCU loopback
+setup, release 0.3.5 (`-Xmx512m`), on one cloud host with 4 vCPU. Reports and graphs are in the
+project files under `omb/load-test/`.
+
+### T-212 Soak test
+- Command: `python3 dev/loadtest/loadtest.py --name soak --duration 60m` (1.16 messages per second for all pairs, a burst of 300 messages for each pair every 15 minutes, routes of `config/loopback-test.yml`).
+- Expected: each message arrives one time, complete and in order; no dead letters; the memory of the bridge does not grow.
+- 2026-12-17: passed. 6,695 messages, 0 lost, 0 duplicates, 0 out of order, 0 damaged, 0 dead letters. Heap in use below 82 MiB, RSS flat at about 438 MiB after 15 minutes. Peak 20 to 40 messages per second for each pair. Finding: the SMB source of DPCU2 did not read new files for 577 s and 806 s after two bursts, without a log line (p95 latency of DPCU2: 579 s).
+
+### T-213 Failure test
+- Command: `python3 dev/loadtest/loadtest.py --name failures --duration 47m --failures dev/loadtest/failures-all.txt --config file:config/loopback-test.yml,file:dev/loadtest/routes-retry-forever.yml,file:config/dev-local.yml`.
+- Expected: after each kill, pause or restart of RabbitMQ, IBM MQ, the Service Bus emulator, PostgreSQL, Samba and the bridge, all messages arrive one time, complete and in order; no dead letters.
+- 2026-12-17: 5,847 messages, 0 lost, 0 duplicates, 0 damaged, 0 dead letters. 1 out of order: Service Bus message 871 was received by the bridge when it stopped (SIGTERM); its lock held it back for 60 s while the new bridge delivered 872 to 886.
+
+### T-214 API and web UI under load
+- Commands: `loadtest.py --name api --duration 20m --burst-every 5m` with `dev/loadtest/api-load.yml` (database mode, bearer tokens from Keycloak), and at the same time `python3 dev/loadtest/apiload.py --duration 900` (20 web UI users, 5 bearer-token clients, a configuration change every 60 s, IBM MQ refuses puts for 30 s and an operator resends the dead letters).
+- Expected: no request fails; the configuration changes and the resends lose and duplicate no message; only the resent messages arrive out of order.
+- 2026-12-17: passed. 27,557 requests (30.6 per second), 0 errors; p95 below 0.4 s for all pages, p99 of `GET /` 5.2 s (max 10.4 s). 11 configuration changes applied (one `PUT` took 11 s). 3 dead letters resent; they were the only 3 messages out of order. 4,045 messages, 0 lost, 0 duplicates. Heap in use up to 376 MiB, RSS up to 904 MiB. Finding: a memory leak. In a second run with the same web load, the heap after a full garbage collection grew from 71 MiB to 352 MiB in 16 minutes; a class histogram showed 1,249 AMQP connections (`TransportImpl`) in memory, one for each dead-letter page view of a Service Bus route (`ServiceBusDeadLetterStore` makes a new client for each call). In the same run, the poll of the SMB route of DPCU1 stopped for more than 10 minutes: all thread dumps show its scheduler thread idle while `smbclient` lists the waiting files.
+
+### T-217 Verification run of the fixes for the memory leak and the SMB poll stop
+- Commands: `loadtest.py --name fix2 --duration 30m --burst-every 5m --drain-idle 2m` with `dev/loadtest/api-load.yml` and Camel poll logging at TRACE, and at the same time `apiload.py --duration 1680 --apply-every 0 --dlq-after -1`. The run `fix1` before it had the same settings and only the fix of the memory leak (T-215).
+- Expected: each message arrives one time, complete and in order; no SMB source processes a file that it has already moved; the heap does not grow.
+- 2026-12-17, run `fix1` (memory leak fixed, directory leases on): heap after a full garbage collection 97 MiB after 25 minutes (was 352 MiB), 4 AMQP connections in memory (was 1,249). The SMB sources processed files that they had already moved 181 times (each time a read-lock timeout of 11 s; 180 timeouts). DPCU2: max latency 649 s. DPCU3: from the 21st minute on, the source only cycled through old entries, and 512 files stayed in `smb_to_DPCU3` at the end of the run (not lost: the next run moved them).
+- 2026-12-17, run `fix2` (both fixes): passed. 6,514 messages, 0 lost, 0 duplicates, 0 out of order, 0 damaged, 0 dead letters; the 512 files of `fix1` also arrived. 0 files processed after they were moved, 0 read-lock timeouts. Max latency 47 to 50 s for all pairs (in the bursts of 300 files every 5 minutes). Heap in use below 103 MiB, RSS flat at about 585 MiB. 52,157 web and API requests, 0 errors; p99 of `GET /` 841 ms (5.2 s in T-214).

@@ -8,6 +8,10 @@ import java.util.List;
  */
 interface DeadLetterStore {
 
+    /** Frees the connections of the store; called when the configuration that made it is replaced. */
+    default void close() {
+    }
+
     /** Upper bound of messages inspected in one call when the endpoint cannot filter by itself. */
     int MAX_SCAN = 10_000;
 

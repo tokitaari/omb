@@ -49,7 +49,7 @@ public class DeadLetterService {
         this.connections = connections;
     }
 
-    private Stores current() {
+    private synchronized Stores current() {
         OmbProperties properties = configuration.get();
         Stores current = stores;
         if (current != null && current.config() == properties) {
@@ -77,9 +77,24 @@ public class DeadLetterService {
                         deadLetter.queue(), filter);
             });
         }
+        Stores replaced = stores;
         current = new Stores(properties, Map.copyOf(byRoute), sharing);
         stores = current;
+        if (replaced != null) {
+            // The stores of the old configuration hold open connections (Service Bus).
+            replaced.byRoute().values().forEach(DeadLetterStore::close);
+        }
         return current;
+    }
+
+    /** Closes the connections of the stores when the bridge stops. */
+    @jakarta.annotation.PreDestroy
+    public synchronized void close() {
+        Stores current = stores;
+        stores = null;
+        if (current != null) {
+            current.byRoute().values().forEach(DeadLetterStore::close);
+        }
     }
 
     private Map<String, DeadLetterStore> stores() {

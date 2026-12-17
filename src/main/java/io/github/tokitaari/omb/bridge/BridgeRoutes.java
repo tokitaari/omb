@@ -295,7 +295,8 @@ public class BridgeRoutes extends RouteBuilder {
                 .append(connection.host()).append(':').append(connection.port())
                 .append('/').append(connection.share()).append('/').append(directory)
                 .append("?username=RAW(").append(connection.username()).append(')')
-                .append("&password=RAW(").append(connection.password()).append(')');
+                .append("&password=RAW(").append(connection.password()).append(')')
+                .append("&smbConfig=#").append(SmbClientSettings.BEAN_NAME);
         if (connection.domain() != null && !connection.domain().isBlank()) {
             uri.append("&domain=RAW(").append(connection.domain()).append(')');
         }

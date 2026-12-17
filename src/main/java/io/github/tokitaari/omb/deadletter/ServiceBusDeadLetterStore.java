@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.azure.core.util.IterableStream;
+import com.azure.messaging.servicebus.ServiceBusClientBuilder;
 import com.azure.messaging.servicebus.ServiceBusReceivedMessage;
 import com.azure.messaging.servicebus.ServiceBusReceiverClient;
 import com.azure.messaging.servicebus.models.ServiceBusMessageState;
@@ -33,6 +34,14 @@ class ServiceBusDeadLetterStore implements DeadLetterStore {
     private final ServiceBusConnection connection;
     private final String queue;
     private final RouteFilter filter;
+    /**
+     * One builder and one open receiver for listing, for the life of the store: the clients share
+     * one connection, which stays open. A new connection for each list (each page view and overview
+     * refresh) kept about 0.2 MiB of each closed connection in the heap (found by the load test, T-215).
+     */
+    private ServiceBusClientBuilder builder;
+    private ServiceBusReceiverClient peeker;
+    private boolean closed;
 
     ServiceBusDeadLetterStore(ServiceBusConnection connection, String queue, RouteFilter filter) {
         this.connection = connection;
@@ -41,26 +50,29 @@ class ServiceBusDeadLetterStore implements DeadLetterStore {
     }
 
     @Override
-    public List<DeadLetter> list(int limit) {
-        try (ServiceBusReceiverClient receiver = receiver()) {
+    public synchronized List<DeadLetter> list(int limit) {
+        try {
             List<DeadLetter> result = new ArrayList<>();
-            for (ServiceBusReceivedMessage message : peek(receiver, limit, this::accepts)) {
+            for (ServiceBusReceivedMessage message : withPeeker(receiver -> peek(receiver, limit, this::accepts))) {
                 result.add(toDeadLetter(message));
             }
             return result;
         } catch (RuntimeException e) {
+            closePeeker();
             throw new IllegalStateException("cannot read Service Bus queue " + queue, e);
         }
     }
 
     @Override
-    public int countUnassigned() {
+    public synchronized int countUnassigned() {
         if (!filter.shared()) {
             return 0;
         }
-        try (ServiceBusReceiverClient receiver = receiver()) {
-            return peek(receiver, MAX_SCAN, message -> filter.unassigned(headers(message))).size();
+        try {
+            return withPeeker(receiver -> peek(receiver, MAX_SCAN, message -> filter.unassigned(headers(message))))
+                    .size();
         } catch (RuntimeException e) {
+            closePeeker();
             throw new IllegalStateException("cannot read Service Bus queue " + queue, e);
         }
     }
@@ -70,7 +82,7 @@ class ServiceBusDeadLetterStore implements DeadLetterStore {
     }
 
     @Override
-    public boolean take(String id, Action action) throws Exception {
+    public synchronized boolean take(String id, Action action) throws Exception {
         DeadLetterStore.checkId(id);
         try (ServiceBusReceiverClient receiver = receiver()) {
             ServiceBusReceivedMessage peeked = peek(receiver, MAX_SCAN, this::accepts).stream()
@@ -155,8 +167,49 @@ class ServiceBusDeadLetterStore implements DeadLetterStore {
 
     private ServiceBusReceiverClient receiver() {
         // No prefetch: prefetched messages would be locked without being looked at.
-        return ServiceBusSender.newBuilder(connection).receiver().queueName(queue).prefetchCount(0)
-                .disableAutoComplete().buildClient();
+        return builder().receiver().queueName(queue).prefetchCount(0).disableAutoComplete().buildClient();
+    }
+
+    /**
+     * Peeks with the receiver that stays open, so the shared connection stays open too. A request that
+     * still uses this store after the configuration was replaced gets a receiver of its own.
+     */
+    private <T> T withPeeker(java.util.function.Function<ServiceBusReceiverClient, T> work) {
+        if (closed) {
+            try (ServiceBusReceiverClient receiver = receiver()) {
+                return work.apply(receiver);
+            }
+        }
+        if (peeker == null) {
+            peeker = receiver();
+        }
+        return work.apply(peeker);
+    }
+
+    private ServiceBusClientBuilder builder() {
+        if (builder == null) {
+            builder = ServiceBusSender.newBuilder(connection);
+        }
+        return builder;
+    }
+
+    private void closePeeker() {
+        if (peeker != null) {
+            try {
+                peeker.close();
+            } catch (RuntimeException e) {
+                // Already broken; a new one is built on the next call.
+            }
+            peeker = null;
+        }
+    }
+
+    @Override
+    public synchronized void close() {
+        // The shared connection closes with its last client.
+        closePeeker();
+        builder = null;
+        closed = true;
     }
 
     private static Map<String, String> headers(ServiceBusReceivedMessage message) {

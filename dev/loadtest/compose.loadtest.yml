@@ -1,0 +1,10 @@
+# Compose override for the load and failure test (dev/loadtest/run.sh).
+# Use it together with docker-compose.yml:
+#   docker compose -f docker-compose.yml -f dev/loadtest/compose.loadtest.yml --profile servicebus up -d
+#
+# The Samba shares of the loopback setup live in /loopback in the samba container. This file mounts
+# that folder from the host, so the checker can see every file that the bridge writes.
+services:
+  samba:
+    volumes:
+      - ${OMB_LOADTEST_LOOPBACK:-./target/loadtest/loopback}:/loopback
