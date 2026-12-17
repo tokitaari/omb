@@ -14,6 +14,8 @@ change.
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-17
+
 ### Added
 - A load, soak and failure test for the DPCU loopback setup (#58). `dev/loadtest/loadtest.py`
   sends test files through all three pairs at a set rate with bursts and checks that each message
@@ -604,7 +606,8 @@ The first release: everything built so far.
   checking at once: the bridge completes it after the exchange has finished, which can be just
   after the target has the copy, so the test failed now and then.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.5...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.6...HEAD
+[0.3.6]: https://github.com/tokitaari/omb/compare/0.3.5...0.3.6
 [0.3.5]: https://github.com/tokitaari/omb/compare/0.3.4...0.3.5
 [0.3.4]: https://github.com/tokitaari/omb/compare/0.3.3...0.3.4
 [0.3.3]: https://github.com/tokitaari/omb/compare/0.3.2...0.3.3
