@@ -384,6 +384,9 @@ MQ and RabbitMQ objects only until `docker compose down`, so run it again after 
 recreated. The Service Bus entities come from `dev/servicebus-emulator.json`, because the emulator
 cannot create entities at runtime.
 
+To do a load, soak or failure test with the loopback setup, see
+[docs/testing/load-test.md](testing/load-test.md).
+
 ## 9. RabbitMQ and IBM MQ with TLS (optional)
 
 The profile `tls` starts a RabbitMQ broker that accepts only AMQPS with a client certificate
@@ -480,4 +483,5 @@ restarts), dead letters, the audit log and the configuration versions survive `s
 - [README](../README.md): route configuration, dead letters, web UI, configuration in the database,
   Kubernetes and Helm.
 - [docs/testing/test-catalog.md](testing/test-catalog.md): every test and live check.
+- [docs/testing/load-test.md](testing/load-test.md): load, soak and failure test of all routes.
 - [docs/adr](adr): architecture decisions.

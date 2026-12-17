@@ -14,6 +14,18 @@ change.
 
 ## [Unreleased]
 
+### Added
+- A load, soak and failure test for the DPCU loopback setup (#58). `dev/loadtest/loadtest.py`
+  sends test files through all three pairs at a set rate with bursts and checks that each message
+  arrives one time, complete and in order. It records throughput, latency, backlog, memory and
+  dead letters, and writes a report with graphs. A failure plan (`dev/loadtest/failures-all.txt`)
+  kills, pauses and restarts RabbitMQ, IBM MQ, the Service Bus emulator, PostgreSQL, Samba and the
+  bridge while the traffic runs. `dev/loadtest/apiload.py` sends web UI and configuration API
+  requests with HTTP Basic and bearer tokens, applies configuration changes and resends dead
+  letters at the same time. The guide is `docs/testing/load-test.md`; the test catalog has the
+  results of the first runs (T-212 to T-214) and the unit tests of the checker (T-208 to T-211),
+  which CI runs.
+
 ## [0.3.5] - 2026-12-15
 
 ### Changed

@@ -59,6 +59,8 @@ jobs:
         run: |
           pip install pykickstart==3.78
           python3 -m unittest discover -s e2e/rhel/tests
+      - name: Tests of the load-test checker
+        run: python3 -m unittest discover -s dev/loadtest/tests
       - name: Ansible role tests and ansible-lint (production profile)
         run: |
           pip install ansible==15.1.0 ansible-lint==26.11.1

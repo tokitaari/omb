@@ -1,0 +1,16 @@
+# Bridge settings for the API and web UI load test (dev/loadtest/apiload.py).
+# Load it after config/loopback-test.yml and config/dev-local.yml:
+#   --config file:config/loopback-test.yml,file:config/dev-local.yml,file:dev/loadtest/api-load.yml
+# Database mode, so PUT /api/config can change routes; the first version comes from the loopback
+# routes. Bearer tokens from the Keycloak of the compose profile keycloak (audience omb-api).
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/omb
+          audiences: [omb-api]
+omb:
+  config:
+    source: database
+    seed-file: file:config/loopback-test.yml
