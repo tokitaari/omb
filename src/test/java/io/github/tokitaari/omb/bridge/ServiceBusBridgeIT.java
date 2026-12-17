@@ -96,6 +96,9 @@ class ServiceBusBridgeIT {
     @Autowired
     ConnectionTester connectionTester;
 
+    @Autowired
+    org.apache.camel.CamelContext camel;
+
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry registry) {
         TestInfrastructure.register(registry);
@@ -118,6 +121,16 @@ class ServiceBusBridgeIT {
             brokers.deleteRabbitQueue(queue);
         }
         brokers.close();
+    }
+
+    /** T-218: the Service Bus routes use the component that gives back a message received during a stop. */
+    @Test
+    void serviceBusSourcesUseTheReleasingComponent() {
+        assertThat(camel.getComponent("azure-servicebus")).isInstanceOf(ReleasingServiceBusComponent.class);
+        assertThat(camel.getRoutes()).filteredOn(route -> route.getEndpoint().getEndpointUri().startsWith("azure-servicebus"))
+                .isNotEmpty()
+                .allSatisfy(route -> assertThat(route.getConsumer())
+                        .isInstanceOf(ReleasingServiceBusComponent.ReleasingConsumer.class));
     }
 
     @Test
