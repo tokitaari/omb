@@ -37,6 +37,12 @@ change.
   (#58). Each page view made a new Service Bus client with its own AMQP connection, and these
   stayed in memory (in the load test, the heap grew by 280 MiB in 16 minutes). The store now keeps
   one receiver for listing and closes it when the configuration changes or the bridge stops.
+- A Service Bus message that a route receives while it stops now goes back to Service Bus at once
+  (#59). Camel held such a message without settling it, so Service Bus delivered it again only when
+  its lock expired (60 s by default), and without sessions newer messages passed it. The bridge now
+  uses its own variant of the Camel Service Bus component, which abandons the message. The README
+  tells that a strict order on Service Bus needs sessions, because after a crash a locked message
+  still waits for its lock.
 
 ## [0.3.5] - 2026-12-15
 

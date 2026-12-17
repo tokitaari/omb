@@ -744,6 +744,12 @@ No mocks are used: every test talks to a real broker or share.
 - Why: with a directory lease, the SMB client (smbj 0.15) keeps the listing of a directory in memory until the server breaks the lease. In the load test of 2026-12-17 with Samba 4.23, the routes got old listings: they waited the read-lock timeout (11 s) for files that they had already moved, and did not see new files for up to 13 minutes (T-212, T-214, T-217).
 - First run: the unit tests did not compile before `SmbClientSettings` existed. Without the bean and the URI option, `SmbDirectoryListingIT#theSourceAndTheTargetUseNoDirectoryLeases` failed (directory leases on for both endpoints); with them, all 4 tests passed. `SmbDirectoryListingIT#eachNewFileIsMovedSoonAfterTheFilesBeforeIt` passed also before the fix: the old listings need the load of T-217.
 
+### T-218 A Service Bus message received during a stop goes back at once
+- Classes: `bridge.ServiceBusStopReleaseIT` (2 tests, Service Bus emulator, queues `sb.stop` and `sb.stop.session` with a lock of 60 s) and `bridge.ServiceBusBridgeIT#serviceBusSourcesUseTheReleasingComponent`.
+- Test: a Camel route with `ReleasingServiceBusComponent` reads the queue, one message at a time. The test sends `first` and `second`. While the route works on `first` (4 s), the test stops the route. Then a plain receiver reads the queue for up to 30 s. The second test does the same with sessions (session `s1`).
+- Expected: only `first` was routed and completed; `second` is available again less than 10 s after the stop (its lock is 60 s), and `first` does not come again. In the bridge, the component `azure-servicebus` is a `ReleasingServiceBusComponent` and all Service Bus sources use its consumer.
+- First run: with the original component of Camel, the test without sessions failed (`second` not available within 30 s after the stop). With `ReleasingServiceBusComponent` both tests pass, and the log shows "Gave back Service Bus message ... it arrived while the route stops". The test with sessions also passed with the original component: closing the client releases the session lock, so the message comes back at once (this is why the README recommends sessions for a strict order).
+
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
 - Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
@@ -1289,6 +1295,7 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-13 | Chart push retry branch (0.3.2) | `mvn test`, the chart and Ansible tests, `dev/release.sh check` and `pr-check` | 331 run, 0 failures (T-202 new: 2 of 3 failed before the retry, passed after); 57 chart tests passed; 18 Ansible tests passed, 1 skipped; checks passed |
 | 2026-12-17 | Load test branch (0.3.6) | `python3 -m unittest discover -s dev/loadtest/tests`, the chart tests, `dev/release.sh check`; the live runs T-212 to T-214 | 17 checker tests passed (T-208 to T-211 new: all failed before `checker.py` had the functions); chart tests passed; check passed; live runs see the manual live checks of the load test |
 | 2026-12-17 | Fixes of the memory leak and the SMB poll stop (0.3.6) | `mvn test -Dtest=SmbSourceUriTest,NamedConnectionRoutesTest,ServiceBusEndpointTest,BridgeRouteValidationTest`; `mvn verify` with `SmbDirectoryListingIT`, `ServiceBusDeadLetterStoreMemoryIT`, `ServiceBusDeadLetterIT`, `SharedServiceBusDeadLetterIT`, `SmbOnlyIT`, `SmbStableForIT`, `SmbRoundTripIT`, `SmbFileNameIT`, `RabbitMqToSmbBridgeIT`, `SmbToRabbitMqBridgeIT`, `ConfigReloadIT`; live run T-217 | All passed (27 unit tests, 25 integration tests). T-215 failed before the fix of the memory leak, T-216 before the SMB client settings; live run see T-217 |
+| 2026-12-17 | Service Bus message given back on stop (0.3.6) | `mvn verify` with `ServiceBusStopReleaseIT`, `ServiceBusBridgeIT`; the full `mvn verify` in CI | 2 + 8 integration tests passed. T-218 failed before `ReleasingServiceBusComponent` (test without sessions) |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -1538,7 +1545,7 @@ project files under `omb/load-test/`.
 ### T-213 Failure test
 - Command: `python3 dev/loadtest/loadtest.py --name failures --duration 47m --failures dev/loadtest/failures-all.txt --config file:config/loopback-test.yml,file:dev/loadtest/routes-retry-forever.yml,file:config/dev-local.yml`.
 - Expected: after each kill, pause or restart of RabbitMQ, IBM MQ, the Service Bus emulator, PostgreSQL, Samba and the bridge, all messages arrive one time, complete and in order; no dead letters.
-- 2026-12-17: 5,847 messages, 0 lost, 0 duplicates, 0 damaged, 0 dead letters. 1 out of order: Service Bus message 871 was received by the bridge when it stopped (SIGTERM); its lock held it back for 60 s while the new bridge delivered 872 to 886.
+- 2026-12-17: 5,847 messages, 0 lost, 0 duplicates, 0 damaged, 0 dead letters. 1 out of order: Service Bus message 871 was received by the bridge when it stopped (SIGTERM); its lock held it back for 60 s while the new bridge delivered 872 to 886. Fixed in 0.3.6 (T-218).
 
 ### T-214 API and web UI under load
 - Commands: `loadtest.py --name api --duration 20m --burst-every 5m` with `dev/loadtest/api-load.yml` (database mode, bearer tokens from Keycloak), and at the same time `python3 dev/loadtest/apiload.py --duration 900` (20 web UI users, 5 bearer-token clients, a configuration change every 60 s, IBM MQ refuses puts for 30 s and an operator resends the dead letters).

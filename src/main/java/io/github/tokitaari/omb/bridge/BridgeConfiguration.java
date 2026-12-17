@@ -68,6 +68,15 @@ public class BridgeConfiguration {
         return SmbClientSettings.smbConfig();
     }
 
+    /**
+     * The Service Bus component of all {@code azure-servicebus:} URIs: gives back a message that
+     * arrives while a route stops, see {@link ReleasingServiceBusComponent}.
+     */
+    @Bean("azure-servicebus")
+    ReleasingServiceBusComponent releasingServiceBusComponent() {
+        return new ReleasingServiceBusComponent();
+    }
+
     @Bean
     RouteStateRepository routeStateRepository(JdbcTemplate jdbcTemplate) {
         return new RouteStateRepository(jdbcTemplate);

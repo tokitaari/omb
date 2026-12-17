@@ -393,6 +393,13 @@ omb:
   sessions) up to 8 sessions are processed in parallel, each in order. Service Bus moves a message to
   its own dead-letter queue after the entity's *max delivery count*; with the bridge's retries this
   only happens when the bridge's dead-letter endpoint fails too.
+- **Strict order needs sessions.** When a route stops, the bridge gives back a message that it
+  received during the stop, so Service Bus can deliver it again at once. But after a crash of the
+  bridge or a network failure, a received message stays locked until its lock expires (60 s by
+  default). Without sessions, Service Bus gives the newer messages first in this time, so they pass
+  the locked message. With sessions, Service Bus gives no message of a locked session to another
+  receiver. If the order of the messages is important, use queues or subscriptions that require
+  sessions and set `sessions: true`.
 - **As target**, a message is sent to the queue or topic and the route waits for Service Bus to
   accept it. The `MessageId` is the message's id at its source (IBM MQ `MsgId`, RabbitMQ
   `message_id`, Service Bus `MessageId`, for files name + modification time + size), also in the
