@@ -54,7 +54,7 @@ class CisTailoringTest(unittest.TestCase):
 
     def test_waives_the_passwords_that_the_kickstart_does_not_set(self):
         # The kickstart contains no passwords (T-204). Each customer sets the root and boot loader
-        # passwords in its own installation process (Nils' choice after the 0.3.4 VM run).
+        # passwords in its own installation process (decision of the product owner after the 0.3.4 VM run).
         waived = {s.get("idref") for s in self.profile().iter(NS + "select")}
         self.assertIn(PREFIX + "ensure_root_password_configured", waived)
         self.assertIn(PREFIX + "grub2_password", waived)

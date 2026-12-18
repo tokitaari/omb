@@ -2,22 +2,21 @@
 
 - Status: Accepted
 - Date: 2026-12-09
-- Deciders: Nils (product owner)
+- Deciders: product owner
 
 ## Context
 
-Open Message Bridge (OMB) moves messages between heterogeneous endpoints. The first
-release must connect SMB (Samba) file shares, IBM MQ and RabbitMQ. Azure Service Bus
-follows later. Filters and transformers must be configurable (YAML/JSON and a web UI
-are on the backlog).
+Open Message Bridge (OMB) moves messages between endpoints of different types. The first release
+must connect SMB (Samba) file shares, IBM MQ and RabbitMQ. Azure Service Bus follows later. Users
+must be able to configure filters and transformers (YAML/JSON and a web UI are on the backlog).
 
-Requirements that drive the choice:
+These requirements control the decision:
 
-- Guaranteed delivery, message ordering, then throughput. Expected volume is about
-  10,000 messages per day (well below one message per second on average).
-- The product is built for a customer, so every connector needs a supported,
-  maintained client library.
-- Deployment target is Kubernetes; local development runs on Docker.
+- Guaranteed delivery, then message order, then throughput. The expected volume is approximately
+  10,000 messages each day. On average, this is much less than one message each second.
+- The product is for a customer. Thus each connector needs a client library that has support and
+  maintenance.
+- The bridge runs on Kubernetes. Local development uses Docker.
 
 ## Options considered
 
@@ -26,7 +25,7 @@ Requirements that drive the choice:
 | IBM MQ client | Official (IBM MQ Jakarta client) | Official (IBMMQDotnetClient) | Community bindings to the C client only, no IBM support |
 | RabbitMQ client | Official | Official | Community (lapin) |
 | SMB client on Linux | smbj, used by Apache Camel `smb` | Community libraries only | Community / libsmbclient bindings |
-| Integration framework | Apache Camel: filters, transformers, redelivery, idempotency, 300+ components | No equivalent of Camel's breadth | None |
+| Integration framework | Apache Camel: filters, transformers, redelivery, idempotency, 300+ components | No equivalent of Camel's range | None |
 | Azure Service Bus (later) | Official SDK, Camel component | Official SDK | Community / preview SDK |
 
 ## Decision
@@ -34,20 +33,20 @@ Requirements that drive the choice:
 - **Java 21 (LTS)** with **Apache Camel 4** on **Spring Boot 4**.
 - Camel components: `jms` with the IBM MQ Jakarta client (registered as `ibmmq`),
   `spring-rabbitmq`, `smb`.
-- Integration tests run against the real broker images via Testcontainers. The same
-  images are used in `docker-compose.yml` for local development.
-- Spring Boot Actuator provides the health endpoint that Kubernetes probes will use.
+- Integration tests use the real broker images through Testcontainers. `docker-compose.yml`
+  uses the same images for local development.
+- Spring Boot Actuator supplies the health endpoint for the Kubernetes probes.
 
 ## Consequences
 
-- Delivery guarantee: across different systems there is no distributed transaction,
-  so OMB provides at-least-once delivery. Consumers are transacted (a message is only
-  acknowledged after the target accepted it) and duplicates are filtered with an
-  idempotent repository. Exactly-once is not promised.
-- Ordering is preserved per source queue / share by default (single active consumer).
-  Given the expected volume, this does not limit throughput. If volume grows, ordering
-  can be scoped to a message key and processing parallelised across keys.
-- The IBM MQ developer image is licensed for development only. Production uses the
-  customer's licensed queue manager.
-- Rust and .NET are not pursued. Re-evaluate only if a supported IBM MQ client or an
-  integration framework comparable to Camel becomes relevant.
+- Delivery guarantee: there is no distributed transaction across different systems. Thus OMB
+  gives at-least-once delivery. The consumers are transacted: the bridge acknowledges a message
+  only after the target accepted it. An idempotent repository removes duplicates. OMB does not
+  promise exactly-once delivery.
+- By default, the bridge keeps the order for each source queue or share (one active consumer).
+  At the expected volume, this does not limit the throughput. If the volume increases, the
+  order can apply to each message key. Then the bridge can process different keys in parallel.
+- The license of the IBM MQ developer image is for development only. Production uses the licensed
+  queue manager of the customer.
+- We do not continue with Rust and .NET. Examine them again only if a supported IBM MQ client
+  or an integration framework similar to Camel becomes available.
