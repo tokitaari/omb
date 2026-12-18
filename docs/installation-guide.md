@@ -1,0 +1,391 @@
+# Installation guide
+
+This guide tells you how to install Open Message Bridge (OMB). It is for the person who installs
+and updates the bridge. For the daily tasks after the installation, refer to the
+[administration guide](administration-guide.md). For all configuration keys, refer to the
+[configuration reference](configuration-reference.md).
+
+## Contents
+
+- [Select the installation method](#select-the-installation-method)
+- [Prerequisites](#prerequisites)
+- [Passwords](#passwords)
+- [Verify the image and the chart](#verify-the-image-and-the-chart)
+- [Install on Kubernetes with Helm](#install-on-kubernetes-with-helm)
+- [Install on Kubernetes with Argo CD](#install-on-kubernetes-with-argo-cd)
+- [Install on Kubernetes with Ansible](#install-on-kubernetes-with-ansible)
+- [Built-in PostgreSQL (CloudNativePG)](#built-in-postgresql-cloudnativepg)
+- [Use your own image or a mirror](#use-your-own-image-or-a-mirror)
+- [Install on Red Hat Enterprise Linux 9 (Podman Quadlet)](#install-on-red-hat-enterprise-linux-9-podman-quadlet)
+- [Try a released image locally](#try-a-released-image-locally)
+- [Examine the installation](#examine-the-installation)
+- [About the image](#about-the-image)
+- [Supply chain](#supply-chain)
+- [Tests of the installation methods](#tests-of-the-installation-methods)
+
+## Select the installation method
+
+Each [release](https://github.com/tokitaari/omb/releases) publishes the same image
+`ghcr.io/tokitaari/omb:<version>` and the Helm chart. The chart is available in two forms:
+
+- Attached to the GitHub release as `omb-<version>.tgz`.
+- As OCI artifact `oci://ghcr.io/tokitaari/charts/omb`, signed with Sigstore cosign by the
+  release workflow (keyless, like the image).
+
+The default image of the chart is `ghcr.io/tokitaari/omb:<version>`. The chart describes its
+values in `deploy/helm/omb/values.yaml` and in the
+[configuration reference](configuration-reference.md#helm-chart-values).
+
+| Method | When to use it |
+|---|---|
+| GitOps with Argo CD (or Flux) | Recommended for production. Git has the necessary state, each change gets a review, and Argo CD corrects manual changes in the cluster |
+| Ansible role `tokitaari.omb.omb_kubernetes` | When deployments already run from Ansible, AWX or Ansible Automation Platform, or together with the RHEL hosts |
+| `helm upgrade --install` | Tests and installations for one time |
+| Ansible role `tokitaari.omb.omb_rhel` | Red Hat Enterprise Linux 9 hosts without Kubernetes |
+| `docker run` | A short local test of a released image |
+
+The Kubernetes methods install the same chart. Thus you can change to a different method later.
+
+## Prerequisites
+
+- PostgreSQL. The bridge needs it for duplicate detection, route state, audit log and
+  configuration versions. Use an existing database, or the
+  [built-in database](#built-in-postgresql-cloudnativepg) on Kubernetes.
+- The message systems that the routes use: RabbitMQ, IBM MQ, SMB shares or Azure Service Bus. All
+  are optional. You can add them later (refer to the
+  [administration guide](administration-guide.md#add-a-rabbitmq-or-ibm-mq-connection)).
+- For Kubernetes: Helm 3 and `kubectl` with access to the cluster.
+- For RHEL: refer to [deploy/ansible/README.md](../deploy/ansible/README.md#requirements).
+
+### Default connections
+
+The bridge has a default RabbitMQ connection and a default IBM MQ connection. Both are on by
+default. If you do not have RabbitMQ or IBM MQ at the time of the installation, turn off the
+default connection:
+
+| Installation method | RabbitMQ | IBM MQ |
+|---|---|---|
+| Helm, Argo CD, Ansible `omb_kubernetes` | `rabbitmq.enabled: false` | `ibmmq.enabled: false` |
+| Ansible `omb_rhel`, `docker run` | `OMB_RABBITMQ_ENABLED=false` | `OMB_IBMMQ_ENABLED=false` |
+
+When a default connection is off, the bridge does not need its password.
+
+## Passwords
+
+Do not put passwords into Git or Helm values. The bridge reads them from one Secret
+(`secrets.existingSecret`), with these keys:
+
+- `RABBITMQ_PASSWORD` (unless `rabbitmq.enabled: false`).
+- `IBMMQ_PASSWORD` (unless `ibmmq.enabled: false`).
+- `OMB_DB_PASSWORD` (unless you use the built-in database).
+- `OIDC_CLIENT_SECRET` (only with OIDC login).
+- The keys in `secrets.extraEnv`.
+
+The source of the Secret depends on the installation method:
+
+- GitOps: from your secret store, for example External Secrets Operator (HashiCorp Vault, Azure Key
+  Vault, AWS Secrets Manager, ...) or Sealed Secrets.
+- Ansible: the role makes it from `omb_secrets` (kept in Ansible Vault).
+- Helm: `kubectl create secret generic omb-credentials --from-literal=...`.
+
+The pod reads the Secret at start. After you change a password, restart the pod
+(`kubectl rollout restart deploy/omb`). The Ansible role does this automatically.
+
+## Verify the image and the chart
+
+The release workflow signs the released images with [Sigstore cosign](https://docs.sigstore.dev/)
+without a key. The identity is the release workflow. Before you use a version, verify the
+signature of the chart:
+
+```sh
+cosign verify ghcr.io/tokitaari/charts/omb:0.3.7 \
+  --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.3.7`, or in general:
+
+```sh
+cosign verify ghcr.io/tokitaari/omb:<version> \
+  --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Use the same command with `ghcr.io/tokitaari/charts/omb:<version>` for the chart of a different
+version.
+
+In a pipeline that promotes a version, run both commands before the merge. An example is the pull
+request that increases `targetRevision`. Other options:
+
+- Flux can examine the signature of the chart at each sync (`OCIRepository` with
+  `spec.verify.provider: cosign`).
+- For the image, admission controllers such as Kyverno or the Sigstore policy-controller can
+  require the signature in the cluster.
+
+## Install on Kubernetes with Helm
+
+Use this method for tests and installations for one time.
+
+1. Make the namespace and the Secret:
+
+```sh
+kubectl create namespace omb
+kubectl -n omb create secret generic omb-credentials \
+  --from-literal=RABBITMQ_PASSWORD=... --from-literal=IBMMQ_PASSWORD=... --from-literal=OMB_DB_PASSWORD=...
+```
+
+2. Write your values into `my-values.yaml`: the routes under `config`, the database under
+   `database`, and the default connections under `rabbitmq` and `ibmmq`.
+3. Install the chart:
+
+```sh
+helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.7 -n omb \
+  --set secrets.existingSecret=omb-credentials -f my-values.yaml --wait
+```
+
+4. Do the steps in [Examine the installation](#examine-the-installation).
+
+## Install on Kubernetes with Argo CD
+
+The examples are in [deploy/gitops/argocd](../deploy/gitops/argocd):
+
+| File | Content |
+|---|---|
+| `application.yaml` | The bridge as an Argo CD `Application` from the chart. `targetRevision` has the version. The chart values are under `helm.valuesObject`, also the route configuration |
+| `repository.yaml` | The chart repository `ghcr.io/tokitaari/charts` with OCI on. The package is public. Thus Argo CD needs this file only to know that the URL is an OCI Helm repository |
+| `root-application.yaml` | The Application that watches your GitOps repository ("app of apps"). Set `repoURL` and `path` to your repository and to the folder with the first two files |
+
+1. Before the first sync, make the namespace `omb` and the Secret `omb-credentials` from your
+   secret store. The Secret needs `OMB_DB_PASSWORD` and the password of each default connection
+   that is on:
+   - `RABBITMQ_PASSWORD` unless `rabbitmq.enabled: false`.
+   - `IBMMQ_PASSWORD` unless `ibmmq.enabled: false`.
+
+   Without the Secret, the pod stays in `CreateContainerConfigError`.
+2. Commit `application.yaml` and `repository.yaml` to the folder of your GitOps repository.
+3. Apply `root-application.yaml` one time: `kubectl apply -n argocd -f root-application.yaml`.
+   Argo CD then applies the other two files and installs the bridge.
+4. Make sure that the Application `omb` shows `Synced` and `Healthy`. This occurs when the bridge
+   is ready.
+
+### How Argo CD applies changes
+
+- Each change is a commit. Argo CD syncs it automatically (`automated` with `selfHeal`). It
+  removes manual changes in the cluster.
+- By default, Argo CD examines Git each 3 minutes. A webhook from your Git server starts the sync
+  immediately after the push.
+- Changed values (for example the route configuration or `branding`) replace the pod, because the
+  Deployment has a checksum of the ConfigMap.
+- The chart uses the `Recreate` strategy. Thus the old pod stops before the new pod starts. Only
+  one bridge reads the queues at a time.
+- The configuration can also be in the database (`configSource: database`). Then you edit the
+  routes in the web UI, and Git has only the deployment.
+
+Argo CD does not examine the cosign signature of the chart. Thus verify the signature in the
+pipeline that changes `targetRevision` (refer to
+[Verify the image and the chart](#verify-the-image-and-the-chart)). Or require signed images in
+the cluster with an admission controller.
+
+For updates and rollbacks with Argo CD, refer to the
+[administration guide](administration-guide.md#update-and-roll-back).
+
+## Install on Kubernetes with Ansible
+
+The role `omb_kubernetes` does these steps:
+
+- It installs or updates the chart from the OCI registry with `kubernetes.core.helm` on the
+  control node.
+- It makes the namespace and the Secret `<release>-credentials` from `omb_secrets`.
+- It waits until the bridge is ready. If the bridge does not become ready, it rolls back to the
+  previous revision.
+- When a credential changes, it restarts the pod.
+
+The role uses the same variable names as the RHEL role (`omb_version`, `omb_config`,
+`omb_secrets`, `omb_database_*`). Thus one inventory can control both. For the variables, refer to
+[deploy/ansible/README.md](../deploy/ansible/README.md).
+
+1. Install the collection:
+
+```sh
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.3.7'
+```
+
+2. Write the variables into your inventory (example in
+   [deploy/ansible/README.md](../deploy/ansible/README.md#kubernetes-role-omb_kubernetes)).
+3. Run the playbook:
+
+```sh
+ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-vault-pass
+```
+
+### Do I need Ansible Runner?
+
+No. Ansible Runner is the library that AWX and Ansible Automation Platform use to run playbooks in
+execution environments. You do not install or use it yourself. Run the playbook with
+`ansible-playbook`, or add the collection to a project in AWX or Ansible Automation Platform. These
+products use Ansible Runner internally. The execution environment needs `helm`, the collection
+`kubernetes.core` and the Python package `kubernetes`.
+
+## Built-in PostgreSQL (CloudNativePG)
+
+With `postgresql.enabled: true`, the chart makes its own PostgreSQL database. It does not use an
+existing database. The [CloudNativePG](https://cloudnative-pg.io) operator runs the database.
+
+1. Install the operator one time for each Kubernetes cluster. On OpenShift, install it from
+   OperatorHub. On other clusters, use this command:
+
+```sh
+helm install cnpg cloudnative-pg --repo https://cloudnative-pg.github.io/charts \
+  -n cnpg-system --create-namespace
+```
+
+2. Add these values to `my-values.yaml`:
+
+```yaml
+postgresql:
+  enabled: true
+  instances: 3          # primary + 2 standbys, automatic failover; 1 for test systems
+  storage: {size: 5Gi}  # storageClass: empty for the default
+```
+
+3. Install the chart as in [Install on Kubernetes with Helm](#install-on-kubernetes-with-helm).
+   You do not need `OMB_DB_PASSWORD` in the Secret.
+
+For all settings, refer to the
+[configuration reference](configuration-reference.md#built-in-postgresql-values). For backup and
+restore, refer to the [administration guide](administration-guide.md#back-up-and-restore).
+
+## Use your own image or a mirror
+
+To run your own build or a mirror, build and push the image. Then set `image.repository`:
+
+```sh
+mvn package -DskipTests
+docker build -t <registry>/omb:"$(dev/release.sh version)" .
+docker push <registry>/omb:"$(dev/release.sh version)"
+helm install omb deploy/helm/omb \
+  --set image.repository=<registry>/omb --set secrets.existingSecret=omb-credentials \
+  -f my-values.yaml
+```
+
+To build behind a registry mirror, give the same digests, for example
+`--build-arg JDK_IMAGE=mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:<digest from the Dockerfile>`.
+
+## Install on Red Hat Enterprise Linux 9 (Podman Quadlet)
+
+On RHEL 9, the bridge runs as the same image. systemd controls it through Podman Quadlet. The
+Ansible collection `tokitaari.omb` in [deploy/ansible](../deploy/ansible/README.md) installs it.
+The role `omb_rhel` does these steps:
+
+- It writes the configuration to `/etc/omb`.
+- It stores passwords as Podman secrets.
+- It starts `omb.service`. Optionally, it also starts PostgreSQL as `omb-postgres.service`, with a
+  daily dump.
+- It opens the ports in firewalld.
+- It turns on `podman auto-update`. If a new image does not become healthy, it rolls back to the
+  previous image.
+
+The role needs RHEL 9.5 or later (Podman 5).
+
+1. Install the collection:
+
+```sh
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.2.1'
+```
+
+2. Write your inventory (example in [deploy/ansible/README.md](../deploy/ansible/README.md#example)).
+3. Run the playbook:
+
+```sh
+ansible-playbook -i inventory.yml deploy/ansible/playbooks/rhel.yml --ask-vault-pass
+```
+
+The same collection installs on Kubernetes with the role `omb_kubernetes` (refer to
+[Install on Kubernetes with Ansible](#install-on-kubernetes-with-ansible)).
+
+## Try a released image locally
+
+When RabbitMQ and IBM MQ are off, the image needs only PostgreSQL.
+
+1. Go to the root folder of this repository. Then `$PWD/config/dev-local.yml` exists. It has the
+   local users `ada` / `ada-pass`, `otto` / `otto-pass` and `vera` / `vera-pass`.
+2. Set `OMB_VERSION` to a released version and start the containers:
+
+```sh
+OMB_VERSION=0.2.1
+docker network create omb-test
+docker run -d --name omb-db --network omb-test -e POSTGRES_DB=omb -e POSTGRES_USER=omb -e POSTGRES_PASSWORD=omb-secret postgres:18.7
+docker run -d --name omb --network omb-test -p 8080:8080 -p 8081:8081 \
+  -e OMB_DB_URL=jdbc:postgresql://omb-db:5432/omb -e OMB_DB_PASSWORD=omb-secret \
+  -e OMB_RABBITMQ_ENABLED=false -e OMB_IBMMQ_ENABLED=false \
+  -v "$PWD/config/dev-local.yml:/config/dev-local.yml:ro" \
+  -e SPRING_CONFIG_ADDITIONALLOCATION=file:/config/dev-local.yml \
+  "ghcr.io/tokitaari/omb:$OMB_VERSION"
+curl -s localhost:8081/actuator/health
+```
+
+3. Open the web UI at http://localhost:8080.
+4. When you are done, remove both containers with `docker rm -f omb omb-db` and the network with
+   `docker network rm omb-test`.
+
+NOTE: If the mounted file does not exist on the host, Docker makes an empty folder in its place.
+The bridge then does not start, and its log shows the folder (`docker logs omb`).
+
+## Examine the installation
+
+1. Make sure that the health endpoint shows `UP`. On Kubernetes:
+
+```sh
+kubectl -n omb port-forward svc/omb 8081
+curl -s localhost:8081/actuator/health
+```
+
+2. Open the web UI on port 8080 through your ingress (with TLS). Log in with a local user or with
+   OIDC (refer to the [administration guide](administration-guide.md#manage-users-and-roles)).
+3. On the overview, make sure that each connection shows UP and each route shows *Started*.
+4. Send a test message through one route. Make sure that the counter *Delivered* increases.
+
+## About the image
+
+The image is hardened:
+
+- Its Java runtime comes from Eclipse Temurin 21. `jlink` removes all modules that the bridge
+  does not need. `ARG JAVA_MODULES` of the `Dockerfile` lists the modules. `ImageJavaModulesIT`
+  makes the build fail when a new dependency needs a different module.
+- The base is the distroless image `gcr.io/distroless/base-nossl-debian13:nonroot`. It has only
+  the C library, time zones and CA certificates. It has no shell and no package manager.
+- It runs as user `nonroot` (65532). It also operates with all other user ids.
+- The two base images have a fixed digest.
+
+To debug a running pod without a shell, attach a temporary container:
+`kubectl debug -it <pod> --image=busybox --target=omb`.
+
+## Supply chain
+
+- The workflow `.github/workflows/ci.yml` scans each pull request with
+  [Trivy](https://trivy.dev/): the libraries in the jar and the container image. It fails on HIGH
+  and CRITICAL vulnerabilities that have a correction. The release workflow does the same scans
+  before it publishes an item. All actions of both workflows have a fixed commit.
+- Each build makes a CycloneDX software bill of materials (SBOM). The SBOM is in the jar. The
+  actuator serves it at `/actuator/sbom/application` on port `management`, when the `sbom`
+  endpoint is exposed. Each GitHub release has it attached as `omb-<version>.cdx.json`, included
+  in `SHA256SUMS`. The image has an SBOM and a provenance attestation.
+- Released images and the Helm chart `oci://ghcr.io/tokitaari/charts/omb` are signed (refer to
+  [Verify the image and the chart](#verify-the-image-and-the-chart)).
+- Dependabot (`.github/dependabot.yml`) opens pull requests each week for Maven dependencies,
+  GitHub Actions and the container base image. For security updates, also turn on "Dependabot
+  alerts" and "Dependabot security updates" under Settings > Code security.
+- The base image in the `Dockerfile` has a fixed digest. Dependabot updates the digest.
+
+For the release process, refer to [releasing.md](releasing.md).
+
+## Tests of the installation methods
+
+| Command | What it tests |
+|---|---|
+| `python3 -m unittest discover -s deploy/helm/omb/tests` | The Helm chart, also the Argo CD examples (T-199, T-201) |
+| `e2e/kind-e2e.sh` | End-to-end test in a local [kind](https://kind.sigs.k8s.io/) cluster |
+| `e2e/kind-e2e-postgresql.sh` | The built-in PostgreSQL (installs the CloudNativePG operator) |
+| `python3 -m unittest discover -s deploy/ansible/tests` | The Helm values and tasks of the Ansible roles (T-192) |
+| `e2e/kind-e2e-ansible.sh` | Publishes the chart to a local OCI registry with `dev/publish-chart.sh` and runs the role `omb_kubernetes` against a kind cluster (T-193 to T-198) |
+| `e2e/rhel-quadlet-e2e.sh` | The role `omb_rhel` (refer to [deploy/ansible/README.md](../deploy/ansible/README.md#tests) and [docs/testing/rhel-vm.md](testing/rhel-vm.md)) |

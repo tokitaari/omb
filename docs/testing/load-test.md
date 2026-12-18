@@ -11,8 +11,13 @@ The test checks these conditions for each pair:
 - **Order**: the messages arrive in the sequence in which the test sent them.
 - **No damage**: the content of each message is the same as the content that the test sent.
 
-The test also records the throughput, the latency from send to arrival, the backlog, the memory
-of the bridge and of the containers, and the number of dead letters.
+The test also records these values:
+
+- The throughput.
+- The latency from send to arrival.
+- The backlog.
+- The memory of the bridge and of the containers.
+- The number of dead letters.
 
 The test catalog has the results of the runs (T-212 to T-214, and T-217 after the fixes).
 
@@ -45,8 +50,11 @@ setup"):
 7. After the traffic, the test waits until all messages arrived, or until no message arrived for
    5 minutes. Then it compares what it sent with what arrived.
 
-The messages have different sizes: 80 % have 200 bytes to 4 KB, 17 % have 4 KB to 50 KB and 3 %
-have 50 KB to 200 KB.
+The messages have different sizes:
+
+- 80 % have 200 bytes to 4 KB.
+- 17 % have 4 KB to 50 KB.
+- 3 % have 50 KB to 200 KB.
 
 ## Prerequisites
 

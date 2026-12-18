@@ -1,0 +1,481 @@
+# Administration guide
+
+This guide tells you how to do the daily tasks of Open Message Bridge (OMB) after the
+installation. It is for admins and operators. For the installation, refer to the
+[installation guide](installation-guide.md). For all configuration keys, refer to the
+[configuration reference](configuration-reference.md).
+
+## Contents
+
+- [Where the configuration is](#where-the-configuration-is)
+- [Add a route](#add-a-route)
+- [Add a RabbitMQ or IBM MQ connection](#add-a-rabbitmq-or-ibm-mq-connection)
+- [Add an SMB share or a Service Bus namespace](#add-an-smb-share-or-a-service-bus-namespace)
+- [Change the configuration in the web UI](#change-the-configuration-in-the-web-ui)
+- [Change the configuration with the API](#change-the-configuration-with-the-api)
+- [Set up TLS](#set-up-tls)
+- [Renew a certificate](#renew-a-certificate)
+- [Change a password](#change-a-password)
+- [Manage users and roles](#manage-users-and-roles)
+- [Stop and start a route](#stop-and-start-a-route)
+- [Handle dead letters](#handle-dead-letters)
+- [Brand the web UI](#brand-the-web-ui)
+- [Monitor the bridge](#monitor-the-bridge)
+- [Update and roll back](#update-and-roll-back)
+- [Back up and restore](#back-up-and-restore)
+- [Troubleshooting](#troubleshooting)
+
+## Where the configuration is
+
+The bridge has two configuration modes (`omb.config.source`, Helm value `configSource`). The mode
+tells you where to make a change:
+
+| Mode | Where you change routes and named connections | When the change takes effect |
+|---|---|---|
+| `file` (default) | In the configuration file: the Helm value `config`, the Ansible variable `omb_config`, or a file of the bridge | After the deployment. The pod restarts |
+| `database` | In the web UI (*Configuration*) or with the API | Immediately. Only the changed routes restart |
+
+These settings are always in the deployment, in both modes:
+
+- The default RabbitMQ and IBM MQ connections (Helm values `rabbitmq` and `ibmmq`).
+- The passwords (the Secret).
+- Users, OIDC, branding and the other web UI settings.
+
+## Add a route
+
+1. Make sure that the connections of the source and the target exist. If not, add them first
+   (refer to the sections that follow).
+2. Write the route. Example:
+
+```yaml
+omb:
+  routes:
+    - id: orders
+      source: {type: rabbitmq, queue: orders.in}
+      target: {type: ibmmq, queue: ORDERS.OUT}
+      redelivery: {max-redeliveries: 5}
+      dead-letter: {type: rabbitmq, queue: orders.dlq}
+```
+
+3. Add the route:
+   - File mode: add it to the configuration file and deploy the change.
+   - Database mode: add it in the web UI (*Configuration* > route form) or with the API.
+4. Make sure that the overview shows the route as *Started*.
+5. Send a test message. Make sure that the counter *Delivered* increases.
+
+NOTE: The bridge does not make queues, exchanges, topics or subscriptions. Make them in the
+message system before you add the route. SMB directories are the exception: the bridge makes them.
+
+For all route keys, refer to the [configuration reference](configuration-reference.md#routes).
+
+## Add a RabbitMQ or IBM MQ connection
+
+You can add a RabbitMQ broker or an IBM MQ queue manager at a later time. There are two
+procedures:
+
+- **Turn on the default connection.** Use this procedure when the installation turned off the
+  default connection (`rabbitmq.enabled: false` or `ibmmq.enabled: false`). Routes use the default
+  connection when they have no `connection` key.
+- **Add a named connection.** Use this procedure for a second broker or queue manager, or when you
+  want a name for each connection. Routes use it with `connection: <name>`.
+
+### Turn on the default connection on Kubernetes
+
+1. Add the password to the Secret of the bridge. Use the key `RABBITMQ_PASSWORD` for RabbitMQ or
+   `IBMMQ_PASSWORD` for IBM MQ. With the Ansible role, add the key to `omb_secrets`.
+2. In the Helm values, turn on the connection and set its address. For RabbitMQ:
+
+```yaml
+rabbitmq:
+  enabled: true
+  host: rabbitmq.messaging.svc
+  port: 5672
+  username: omb
+```
+
+   For IBM MQ:
+
+```yaml
+ibmmq:
+  enabled: true
+  queueManager: QM1
+  channel: DEV.APP.SVRCONN
+  connName: mq01.example.com(1414)
+  username: app
+```
+
+3. Deploy the change:
+   - Helm: run `helm upgrade` with the changed values.
+   - Argo CD: commit the changed values.
+   - Ansible: put the values into `omb_helm_values` and run the playbook.
+
+   The pod restarts.
+4. Make sure that the overview shows the connection as UP. Readiness now also examines the
+   connection (health component `rabbit` or `jms`).
+5. Add routes that use the connection (refer to [Add a route](#add-a-route)). Do not set
+   `connection` in these routes.
+
+For TLS, also refer to [Set up TLS](#set-up-tls).
+
+### Turn on the default connection on RHEL
+
+1. Add the password to `omb_secrets` (`RABBITMQ_PASSWORD` or `IBMMQ_PASSWORD`).
+2. In `omb_environment`, remove `OMB_RABBITMQ_ENABLED: "false"` or `OMB_IBMMQ_ENABLED: "false"`,
+   if it is there. Set the address:
+   - RabbitMQ: `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`.
+   - IBM MQ: `IBMMQ_QMGR`, `IBMMQ_CHANNEL`, `IBMMQ_CONN_NAME`, `IBMMQ_USER`.
+3. Run the playbook. The bridge restarts.
+4. Do steps 4 and 5 of the Kubernetes procedure.
+
+### Add a named connection
+
+1. Select a name, for example `partner`. Names contain letters, digits, `-` and `_`. You cannot
+   use the name `default`.
+2. Add the password to the Secret of the bridge with a key of your choice, for example
+   `OMB_RABBITMQ_PARTNER_PASSWORD`. Add the key to the Helm value `secrets.extraEnv` (Ansible: add
+   it to `omb_secrets`). Then deploy the change. The pod restarts and gets the new variable.
+3. Add the connection:
+   - File mode: add it to the configuration file and deploy the change.
+   - Database mode: in the web UI, open *Configuration* and add the connection in the connection
+     form. Or use the API.
+
+   Example:
+
+```yaml
+omb:
+  rabbitmq:
+    connections:
+      partner:
+        host: rmq.partner.local
+        port: 5672
+        username: omb
+        password: ${OMB_RABBITMQ_PARTNER_PASSWORD}
+  ibmmq:
+    connections:
+      central:
+        queue-manager: QM2
+        channel: DEV.APP.SVRCONN
+        conn-name: mq2(1414)
+        user: app
+        password: ${OMB_IBMMQ_CENTRAL_PASSWORD}
+```
+
+4. In database mode, click *Test connections* before you apply the change.
+5. Add routes that use the connection with `connection: partner`.
+6. Make sure that the overview shows the connection (for example `rabbitmq:partner`) as UP.
+
+For all keys of named connections, refer to the
+[configuration reference](configuration-reference.md#named-rabbitmq-and-ibm-mq-connections).
+
+## Add an SMB share or a Service Bus namespace
+
+1. Add the password or the connection string to the Secret, for example `OMB_SMB_NAS_PASSWORD` or
+   `OMB_SERVICEBUS_AZURE_CONNECTION_STRING`. Add the key to `secrets.extraEnv` and deploy the
+   change. For Service Bus with Microsoft Entra ID, you do not need a connection string. Refer to
+   the [configuration reference](configuration-reference.md#azure-service-bus).
+2. Add the connection under `omb.smb.<name>` or `omb.servicebus.<name>`, in the configuration file
+   or in the web UI:
+
+```yaml
+omb:
+  smb:
+    nas:
+      host: nas.example.com
+      share: Exchange
+      username: omb
+      password: ${OMB_SMB_NAS_PASSWORD}
+  servicebus:
+    azure:
+      connection-string: ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}
+```
+
+3. Add routes with `connection: nas` or `connection: azure`.
+
+For all keys, refer to the configuration reference:
+[SMB shares](configuration-reference.md#smb-shares) and
+[Azure Service Bus](configuration-reference.md#azure-service-bus).
+
+## Change the configuration in the web UI
+
+This procedure is for database mode. In file mode, the page can validate and export, but it
+cannot apply a change. You must be an admin.
+
+1. Open *Configuration*. The page operates on a draft. The route forms, the connection forms and
+   the YAML/JSON text change only the draft.
+2. Change the draft:
+   - Use the forms for routes and connections.
+   - Or edit the YAML or JSON text.
+   - Or click *Import file* to load a YAML or JSON file into the draft.
+3. Click *Validate*. The page shows the errors, or the changes and the diff to the active version.
+4. Click *Test connections*. The bridge makes sure that each queue, exchange and share exists and
+   that it can connect to it. It does not send messages. It uses RabbitMQ passive declarations,
+   opens IBM MQ queues for browse or put, and logs in to SMB.
+5. Click *Apply* and write a comment. The draft becomes a new version.
+6. Make sure that the overview shows the changed routes as *Started*.
+
+Notes:
+
+- The export links download the active configuration.
+- The editor does not keep comments in the text. It writes the configuration in a standard form.
+- To go back to an earlier version, restore it. It becomes a new version.
+
+### TLS in the connection forms
+
+The RabbitMQ and IBM MQ connection forms have a TLS section:
+
+- *off*, *on* or *off, keep settings* (`enabled: false`).
+- The CA as PEM file or truststore.
+- The client certificate and key, or a keystore, for mutual TLS.
+- The password references.
+- *Verify the host name*.
+- For IBM MQ: the cipher suite and the peer name.
+
+The connection lists show how each connection uses TLS, also the `default` connections.
+
+When *Test connections* fails because of TLS, it tells the cause in plain words. Examples:
+
+- The configured CA did not sign the server certificate.
+- The host name is not in the server certificate.
+- The server requires a client certificate.
+- The port does not use TLS.
+- What an IBM MQ reason code such as 2397 or 2398 means.
+
+## Change the configuration with the API
+
+This procedure is for database mode. You must be an admin. For scripts, use a bearer token
+(refer to [Use the API from a script](#use-the-api-from-a-script)).
+
+1. Export the active configuration:
+
+```sh
+curl -u ada:$PASSWORD http://localhost:8080/api/config > omb.yaml
+```
+
+2. Edit `omb.yaml`.
+3. Validate the changed configuration, then apply it:
+
+```sh
+curl -u ada:$PASSWORD -H 'Content-Type: application/yaml' --data-binary @omb.yaml \
+     http://localhost:8080/api/config/validate
+curl -u ada:$PASSWORD -X PUT -H 'Content-Type: application/yaml' --data-binary @omb.yaml \
+     'http://localhost:8080/api/config?comment=new+route+for+invoices'
+```
+
+For all API requests, refer to the
+[configuration reference](configuration-reference.md#configuration-api).
+
+### Use the API from a script
+
+1. At the identity provider, make a client for the script with the admin role (refer to the
+   [configuration reference](configuration-reference.md#api-access-for-scripts)).
+2. Set the Helm values `api.jwt.issuerUri` and `api.jwt.audiences`.
+3. In the script, get a token and send it:
+
+```sh
+TOKEN=$(curl -s -d grant_type=client_credentials -d client_id=omb-deploy -d client_secret=$SECRET   https://keycloak.example.com/realms/acme/protocol/openid-connect/token | jq -r .access_token)
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/config > omb.yaml
+```
+
+4. When all scripts use tokens, turn off HTTP Basic: `api.basicAuth: false`.
+
+## Set up TLS
+
+1. Put the certificates into a Kubernetes Secret. A Secret of type `kubernetes.io/tls`, for
+   example from cert-manager, has `ca.crt`, `tls.crt` and `tls.key`.
+2. Add the Secret under the Helm value `tls.secrets`, with `secretName` and `mountPath`.
+3. If a file has a password (PKCS12 file or encrypted key), add the password to the Secret of the
+   bridge. Add the key to `secrets.extraEnv`.
+4. Set the TLS settings of the connection:
+   - Default connections: Helm values `rabbitmq.tls` and `ibmmq.tls`. For AMQPS, also set
+     `rabbitmq.port: 5671`.
+   - Named connections: the `tls` block of the connection, in the configuration or in the web UI.
+5. Deploy the change.
+6. Make sure that the overview shows the connection as UP.
+
+For all TLS settings, refer to the
+[configuration reference](configuration-reference.md#tls-for-rabbitmq-and-ibm-mq).
+
+## Renew a certificate
+
+The alert `OmbTlsCertificateExpiresSoon` starts 14 days before a certificate expires. The gauge
+`omb_tls_certificate_expiry_seconds` shows the time that remains.
+
+1. Replace the certificate files in the Secret (cert-manager does this automatically).
+2. Restart the bridge: `kubectl rollout restart deployment/<release>`. In database mode, you can
+   also apply a changed configuration. A connection loads its certificates when it opens.
+3. Make sure that the gauge shows the new expiry date.
+
+## Change a password
+
+1. Change the password in the Secret of the bridge (or in `omb_secrets` with Ansible).
+2. Restart the pod: `kubectl rollout restart deploy/omb`. The Ansible roles restart the bridge
+   automatically.
+3. Make sure that the overview shows all connections as UP.
+
+## Manage users and roles
+
+The bridge has three roles. A role includes the lower roles.
+
+| Role | Can |
+|---|---|
+| `viewer` | Read the overview |
+| `operator` | Also stop and start routes, and resend, delete and download dead letters |
+| `admin` | Also change the configuration and read the audit log |
+
+### Local users
+
+Use local users for scripts and emergency access. Use OIDC for persons.
+
+1. Make a password hash, for example with `htpasswd -bnBC 10 "" 'secret' | tr -d ':\n'`.
+2. Write the user list into a file `users.yml` (refer to the
+   [configuration reference](configuration-reference.md#local-users)).
+3. Make a Secret with the key `users.yml` and set the Helm value `ui.usersSecret` to its name.
+4. Deploy the change.
+
+### OIDC login
+
+1. At the identity provider, make a client for the bridge. Set the redirect URI to
+   `https://<bridge host>/login/oauth2/code/sso`.
+2. Add the client secret to the Secret of the bridge with the key `OIDC_CLIENT_SECRET`.
+3. Set `ui.oidc.enabled=true`, `ui.oidc.issuerUri` and `ui.oidc.clientId`.
+4. Map the roles or groups of the provider to the bridge roles (refer to the
+   [configuration reference](configuration-reference.md#oidc-login)).
+5. Deploy the change. The login page then shows "Log in with <client-name>".
+
+## Stop and start a route
+
+You must be an operator.
+
+1. Open the overview.
+2. Click *Stop* or *Start* on the route.
+
+A stopped route reads no messages. It stays stopped after a restart of the bridge, until a user
+starts it again.
+
+## Handle dead letters
+
+When the last retry of a message fails, the bridge moves the message to the dead-letter endpoint
+of the route. The alert `OmbDeadLetters` starts. You must be an operator.
+
+1. Open *Dead letters* for the route.
+2. Read the failure details of each message: `ombDeadLetterReason` and `ombDeadLetterKind`.
+   *Message error, not retried* means that the message itself causes the failure.
+3. Correct the cause. Examples: start the target system, correct the queue name, or correct the
+   route.
+4. Do one of these steps for each message:
+   - Click *Resend*. The bridge sends the message back to the end of the source of the route.
+   - Click *Delete*.
+   - Click *Download* to keep a copy of the original bytes.
+
+The audit log keeps each view, download, resend and delete. For more data about dead letters,
+refer to the [configuration reference](configuration-reference.md#dead-letters).
+
+## Brand the web UI
+
+1. Make a ConfigMap with the files (logo, favicon, fonts, custom CSS), for example
+   `kubectl create configmap omb-branding --from-file=logo.svg --from-file=favicon.svg`. All
+   files together must be 1 MiB or less.
+2. Set `branding.existingConfigMap` to the name of the ConfigMap. The chart mounts it read-only at
+   `/branding`.
+3. Write the `omb.branding` settings into `branding.settings` (refer to the
+   [configuration reference](configuration-reference.md#branding-of-the-web-ui)).
+4. Deploy the change. A change to the settings restarts the pod.
+5. After a change to the ConfigMap only, restart the pod with
+   `kubectl rollout restart deployment/<release>`.
+6. Look at the login page and the overview in light and dark mode.
+
+## Monitor the bridge
+
+| What | Where |
+|---|---|
+| Health | `/actuator/health/liveness` and `/actuator/health/readiness` on port 8081 |
+| Metrics | `/actuator/prometheus` on port 8081. Turn on `metrics.serviceMonitor.enabled` for a ServiceMonitor |
+| Alerts | Turn on `metrics.prometheusRule.enabled`. Alerts: `OmbDeadLetters`, `OmbTlsCertificateExpiresSoon` |
+| Audit trail | Log lines of the logger `omb.audit`. With `logging.structured.format.console: ecs`, send them to your SIEM |
+| Audit log in the web UI | *Audit log* (role `admin`) |
+
+Important metrics: `omb_dead_letters_total`, `omb_dead_letters_expired_total`,
+`omb_done_files_expired_total`, `omb_tls_certificate_expiry_seconds`,
+`camel_exchanges_succeeded_total`.
+
+## Update and roll back
+
+Before an update, read the release notes in [CHANGELOG.md](../CHANGELOG.md). Changes marked
+**Breaking** can need changes to your configuration. Verify the new version (refer to the
+[installation guide](installation-guide.md#verify-the-image-and-the-chart)).
+
+### With Argo CD
+
+1. To update, increase `targetRevision` in a pull request.
+2. To roll back, decrease it again, or revert the commit. Argo CD installs the older chart with its
+   image in the same way.
+
+Notes:
+
+- `ghcr.io/tokitaari/charts` has the chart from 0.3.0. Older versions are only attached to their
+  GitHub releases.
+- If `targetRevision` has a version that does not exist, Argo CD shows a `ComparisonError` ("not
+  found"). It changes nothing in the cluster, and the running bridge continues to operate.
+- The Argo CD button "History and Rollback" operates only while automated sync is off. Automated
+  sync immediately brings back the state in Git. With GitOps, roll back in Git.
+
+### With Helm or Ansible
+
+1. Run `helm upgrade` with the new `--version`, or set `omb_version` and run the playbook.
+2. To roll back, use `helm rollback`, or set the previous `omb_version`. The Ansible role rolls back
+   automatically when the bridge does not become ready.
+
+### On RHEL
+
+`podman-auto-update.timer` updates the image each day. If the new container does not become
+healthy, it rolls back. For controlled updates, set an exact `omb_version` and
+`omb_auto_update: false`. Refer to [deploy/ansible/README.md](../deploy/ansible/README.md).
+
+### Database migrations
+
+The bridge updates its tables with Flyway when it starts. An existing database keeps its data.
+
+## Back up and restore
+
+### Existing database
+
+The owner of the database makes the backups.
+
+### Built-in PostgreSQL on Kubernetes
+
+To back up:
+
+1. Install the [Barman Cloud plugin](https://cloudnative-pg.io/plugin-barman-cloud/). It needs
+   cert-manager.
+2. Make an `ObjectStore` for S3, Azure Blob Storage or Google Cloud Storage, with credentials and
+   a retention policy.
+3. Set `postgresql.backup.objectStore` to its name.
+
+The plugin archives the WAL files continuously. A base backup runs immediately, and then on
+`postgresql.backup.schedule` (default each day at 02:00; six fields, the first field for seconds).
+
+To restore after a disaster:
+
+1. Install into an empty namespace or with a new release name.
+2. Set `postgresql.recovery.objectStore` and `recovery.serverName` (the name of the cluster in the
+   backup). The new cluster starts from the latest backup.
+3. To continue the backups into the same object store, give the new cluster a different
+   `backup.serverName`.
+
+### PostgreSQL container on RHEL
+
+Refer to [deploy/ansible/README.md](../deploy/ansible/README.md#database).
+
+## Troubleshooting
+
+| Problem | Cause and correction |
+|---|---|
+| The pod stays in `CreateContainerConfigError` | The Secret is missing, or a key is missing. Make the Secret with all necessary keys (refer to the [installation guide](installation-guide.md#passwords)). |
+| The pod is not ready | A connection that a route uses, or the database, is not available. Look at the components of `/actuator/health` with an admin login. |
+| The bridge does not start: `uses the default RabbitMQ connection, which is switched off` | A route uses a default connection that is off. Turn on the connection, or give the route a named connection. |
+| The bridge does not start after a branding change | A color, text, link or file is not correct. The log shows the setting. |
+| A route shows *Stopped* | A user stopped it. Start it in the overview. |
+| Messages go to the dead-letter endpoint | Refer to [Handle dead letters](#handle-dead-letters). |
+| *Test connections* shows a TLS failure | Read the message. It tells the cause (refer to [TLS in the connection forms](#tls-in-the-connection-forms)). |
+| Login refused with 403 | The user has no bridge role. Examine the role mapping of the provider. |
+| "Too many failed logins" | Wait 15 minutes, or restart the pod. The locks are in memory. |

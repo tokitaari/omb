@@ -27,6 +27,18 @@ change.
   slower all the time (from 42 s to 88 s in 4.3 hours), because Samba moves a file into a folder
   with many files slowly: 71 ms for each file with 26,800 files, 2 ms with an empty folder. Files
   that a bridge moved to `.done` before stay there.
+- The documentation is now in Simplified Technical English (ASD-STE100) and has a new structure
+  (#62). The README is short and has a list of all guides. The new installation guide has all
+  installation methods. It replaces `docs/kubernetes-deployment.md`. The new administration guide
+  gives procedures for the daily tasks, for example how to add a RabbitMQ or IBM MQ connection
+  after the installation. The new configuration reference has all configuration keys and Helm
+  values. `docs/start-dev.md`, `docs/releasing.md`, the ADRs, the load test guide and the README
+  of the Ansible collection have the same style. The test `DocsStyleTest` examines the links, the
+  sentence length and the approved words of the guides.
+
+### Fixed
+- The inventory example in the README of the Ansible collection used the environment variable
+  `IBMMQ_QUEUE_MANAGER`, which the bridge does not read. It now uses `IBMMQ_QMGR` (#62).
 
 ## [0.3.6] - 2026-12-17
 

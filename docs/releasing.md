@@ -1,6 +1,6 @@
 # Releasing Open Message Bridge
 
-One version number names everything that is released together:
+One version number identifies all parts of a release:
 
 | Where | Example |
 |---|---|
@@ -13,58 +13,67 @@ One version number names everything that is released together:
 | Git tag and GitHub release | `0.2.0` (no `v` in front) |
 | `CHANGELOG.md` section | `## [0.2.0] - 2026-12-14` |
 
-The web UI footer and `/actuator/info` show the version and the git commit of the build.
+The footer of the web UI and `/actuator/info` show the version and the git commit of the build.
 
 ## Which number
 
-Versions follow [Semantic Versioning](https://semver.org/):
+The versions follow [Semantic Versioning](https://semver.org/):
 
 - **MAJOR** for incompatible changes to the route configuration, the Helm chart values or the
-  database tables, that is, anything that makes an existing installation fail or behave
-  differently after the update without changes on its side.
+  database tables. An incompatible change makes an installation fail or operate differently
+  after the update, if the installation does not change its configuration.
 - **MINOR** for new features.
-- **PATCH** for fixes.
+- **PATCH** for corrections.
 
-Before 1.0.0 an incompatible change raises MINOR instead (0.1.0 becomes 0.2.0), and the
-CHANGELOG marks it **Breaking**. Version 1.0.0 is reserved for the first production use at the
-customer; from then on incompatible changes raise MAJOR.
+Before 1.0.0, an incompatible change increases MINOR (0.1.0 becomes 0.2.0). The CHANGELOG marks
+the change as **Breaking**. Version 1.0.0 is for the first production use at the customer. After
+1.0.0, incompatible changes increase MAJOR.
 
-## How a release happens
+## How to make a release
 
-1. **The pom always holds the next release.** The first pull request after a release raises the
-   version in `pom.xml`, in `Chart.yaml` (`version` and `appVersion`) and in the Ansible collection
-   (`galaxy.yml` and `omb_version` of each role) and `targetRevision` of the Argo CD example by
-   the rule above and
-   says in its description which rule applies. Later pull requests raise it further only if they
-   need a higher level (for example a feature after a fix: 0.1.1 becomes 0.2.0). There is no
-   `-SNAPSHOT`.
-2. **Changes collect under `[Unreleased]`** in `CHANGELOG.md`, as before.
-3. **The last pull request of a unit of work cuts the release:** it moves the entries from
-   `## [Unreleased]` to a new section `## [<version>] - <date>`, leaves `## [Unreleased]` empty
-   and adds the link `[<version>]: https://github.com/tokitaari/omb/compare/<previous>...<version>`
-   at the end (the first release links to `releases/tag/0.1.0`), and changes the
-   `[Unreleased]` link to `compare/<version>...HEAD`.
-4. **Merging that pull request is the release.** The workflow `.github/workflows/release.yml`
-   sees a CHANGELOG section for the pom version without a git tag, runs all tests and then
-   publishes:
-   - the image `ghcr.io/tokitaari/omb:<version>` for linux/amd64 and linux/arm64,
-   - the Helm chart as OCI artifact `oci://ghcr.io/tokitaari/charts/omb` version `<version>`
-     (pushed with `dev/publish-chart.sh`, which tries a failed push up to 5 times because ghcr.io
-     sometimes cannot tag a manifest it has just received), signed with cosign like the image,
-   - the GitHub release `<version>`, which creates the tag on the merge commit, with the
-     CHANGELOG section as its text and `omb-<version>.jar`, the Helm chart `omb-<version>.tgz`,
-     the software bill of materials `omb-<version>.cdx.json` (CycloneDX) and `SHA256SUMS` attached.
+1. **The pom always has the next release.** The first pull request after a release increases
+   the version by the rules above. It changes these files:
+   - `pom.xml`.
+   - `Chart.yaml` (`version` and `appVersion`).
+   - The Ansible collection: `galaxy.yml` and `omb_version` of each role.
+   - `targetRevision` of the Argo CD example.
 
-   Before it publishes anything, the workflow scans the jar and the image with Trivy and stops on
-   HIGH or CRITICAL vulnerabilities that have a fix. The image carries an SBOM and provenance
-   attestation and is signed with Sigstore cosign without a key; `cosign verify` with the identity
-   of `release.yml` checks it (see the README, "Supply chain").
+   The description of the pull request tells which rule applies. Later pull requests increase
+   the version again only if they need a higher level. For example, a feature after a correction
+   changes 0.1.1 to 0.2.0. There is no `-SNAPSHOT`.
+2. **Each pull request adds its changes under `[Unreleased]`** in `CHANGELOG.md`.
+3. **The last pull request of a unit of work cuts the release.** It does these changes in
+   `CHANGELOG.md`:
+   - It moves the entries from `## [Unreleased]` to a new section `## [<version>] - <date>`.
+     `## [Unreleased]` stays empty.
+   - It adds the link `[<version>]: https://github.com/tokitaari/omb/compare/<previous>...<version>`
+     at the end. The first release links to `releases/tag/0.1.0`.
+   - It changes the `[Unreleased]` link to `compare/<version>...HEAD`.
+4. **The merge of that pull request is the release.** The workflow `.github/workflows/release.yml`
+   finds a CHANGELOG section for the pom version without a git tag. It runs all tests and then
+   publishes these items:
+   - The image `ghcr.io/tokitaari/omb:<version>` for linux/amd64 and linux/arm64.
+   - The Helm chart as OCI artifact `oci://ghcr.io/tokitaari/charts/omb` version `<version>`,
+     signed with cosign like the image. `dev/publish-chart.sh` pushes the chart. If a push fails,
+     the script tries it again, a maximum of 5 times. The reason: sometimes ghcr.io cannot tag a
+     manifest that it received a short time before.
+   - The GitHub release `<version>`. It makes the tag on the merge commit. Its text is the
+     CHANGELOG section. These files are attached: `omb-<version>.jar`, the Helm chart
+     `omb-<version>.tgz`, the software bill of materials `omb-<version>.cdx.json` (CycloneDX) and
+     `SHA256SUMS`.
 
-   Merges whose version has no CHANGELOG section yet, or is already tagged, release nothing.
+   Before the workflow publishes an item, it scans the jar and the image with Trivy. It stops if
+   it finds HIGH or CRITICAL vulnerabilities that have a correction. The image has an SBOM and a
+   provenance attestation. It is signed with Sigstore cosign without a key. `cosign verify` with
+   the identity of `release.yml` examines the signature (refer to the
+   [installation guide](installation-guide.md#verify-the-image-and-the-chart)).
 
-   The first release that pushes the chart creates the package `charts/omb` on ghcr.io as private.
-   Make it public once under the package's settings (Danger Zone > Change visibility), as was done
-   for the image.
+   A merge does not make a release if its version has no CHANGELOG section, or if its version
+   has a tag.
+
+   The first release that pushes the chart makes the package `charts/omb` on ghcr.io as private.
+   Make the package public one time in its settings (Danger Zone > Change visibility). The image
+   package got the same change.
 
 ## Checks
 
@@ -78,25 +87,28 @@ dev/release.sh plan
 dev/release.sh notes 0.1.0
 ```
 
-- `version` prints the version in `pom.xml`.
-- `check` fails when `pom.xml` is not `MAJOR.MINOR.PATCH`, when `Chart.yaml` or the Ansible
-  collection (`galaxy.yml`, `omb_version`) differs from it, when
-  the version skips a number after the last release (after 0.1.0 only 0.1.1, 0.2.0 or 1.0.0),
-  when the CHANGELOG has a newer release, when entries are left under `[Unreleased]` of a cut
-  version, or when a link at the end is missing.
-- `pr-check` also fails when the version is already tagged: raise it first.
-- `plan` prints `release` or `none` for the release workflow.
-- `notes` prints the CHANGELOG section of a version.
+- `version` shows the version in `pom.xml`.
+- `check` fails in these conditions:
+  - `pom.xml` is not `MAJOR.MINOR.PATCH`.
+  - `Chart.yaml` or the Ansible collection (`galaxy.yml`, `omb_version`) has a different version.
+  - The version skips a number after the last release. After 0.1.0, only 0.1.1, 0.2.0 or 1.0.0
+    are correct.
+  - The CHANGELOG has a newer release.
+  - There are entries under `[Unreleased]` of a cut version.
+  - A link at the end is missing.
+- `pr-check` also fails when the version has a tag. Increase the version first.
+- `plan` shows `release` or `none` for the release workflow.
+- `notes` shows the CHANGELOG section of a version.
 
-The workflow `.github/workflows/ci.yml` runs `pr-check`, `mvn verify` and the Helm chart tests on
-every pull request. `ReleaseScriptTest` (T-139 to T-142) tests the script.
+The workflow `.github/workflows/ci.yml` runs `pr-check`, `mvn verify` and the Helm chart tests
+for each pull request. `ReleaseScriptTest` (T-139 to T-142) tests the script.
 
 ## If a release fails
 
-Nothing is tagged until the last step, so fix the cause in a pull request and merge it, or start
-the *Release* workflow again by hand (*Actions > Release > Run workflow*). If only the image was
-pushed, the next run pushes it again under the same tag.
+The workflow makes the tag only in the last step. Thus you can correct the cause in a pull
+request and merge it. Or start the *Release* workflow again manually (*Actions > Release > Run
+workflow*). If the workflow pushed only the image, the next run pushes it again with the same tag.
 
-The image package is created by the first release. If it is not public, set it once to public
-under *Packages > omb > Package settings > Change visibility*, so clusters can pull it without a
-token.
+The first release makes the image package. If the package is not public, change it to public one
+time (*Packages > omb > Package settings > Change visibility*). Then clusters can pull the image
+without a token.

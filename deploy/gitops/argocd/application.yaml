@@ -2,7 +2,7 @@
 # repository Argo CD watches; raise targetRevision to update. The passwords are not part of it: the
 # Secret "omb-credentials" in the namespace omb comes from your secret store (for example External
 # Secrets Operator or Sealed Secrets) with the keys RABBITMQ_PASSWORD, IBMMQ_PASSWORD,
-# OMB_DB_PASSWORD and those listed in secrets.extraEnv. See docs/kubernetes-deployment.md.
+# OMB_DB_PASSWORD and those listed in secrets.extraEnv. See docs/installation-guide.md.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
