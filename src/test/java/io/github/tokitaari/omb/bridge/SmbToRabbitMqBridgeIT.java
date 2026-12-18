@@ -17,7 +17,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * Files dropped on the SMB share become RabbitMQ messages, in file order, and are moved to
- * {@code .done} afterwards. Hidden files (temporary uploads) are ignored.
+ * {@code .done/<day>} afterwards (T-219). Hidden files (temporary uploads) are ignored.
  * See docs/testing/test-catalog.md (T-17, T-18).
  */
 @SpringBootTest(properties = {
@@ -30,6 +30,8 @@ import org.springframework.test.context.DynamicPropertySource;
 })
 @DirtiesContext
 class SmbToRabbitMqBridgeIT {
+
+    private static final String TODAY = java.time.LocalDate.now().toString();
 
     private static BrokerClient brokers;
 
@@ -60,10 +62,10 @@ class SmbToRabbitMqBridgeIT {
                 .containsExactly("<order id=\"1\"/>", "<order id=\"2\"/>", "<order id=\"3\"/>");
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
             assertThat(brokers.listSmbFiles("outbox")).noneMatch(name -> name.startsWith("order-"));
-            assertThat(brokers.listSmbFiles("outbox/.done"))
+            assertThat(brokers.listSmbFiles("outbox/.done/" + TODAY))
                     .containsExactly("order-001.xml", "order-002.xml", "order-003.xml");
         });
-        assertThat(brokers.readSmbFile("outbox/.done", "order-002.xml")).isEqualTo("<order id=\"2\"/>");
+        assertThat(brokers.readSmbFile("outbox/.done/" + TODAY, "order-002.xml")).isEqualTo("<order id=\"2\"/>");
     }
 
     @Test

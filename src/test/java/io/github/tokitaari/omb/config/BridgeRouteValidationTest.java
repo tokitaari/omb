@@ -154,6 +154,34 @@ class BridgeRouteValidationTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("stable-for");
     }
 
+    private static EndpointDefinition smbSourceWithDoneRetention(AfterRead afterRead, Duration doneRetention) {
+        return new EndpointDefinition(EndpointType.SMB, null, null, null, null, "nas", "in", null, afterRead, null,
+                null, null, null, null, doneRetention);
+    }
+
+    /** T-220 */
+    @Test
+    void doneRetentionAppliesOnlyToSmbSourcesThatMoveFiles() {
+        BridgeRouteDefinition route = new BridgeRouteDefinition("r1", smbSourceWithDoneRetention(null,
+                Duration.ofDays(30)), RABBIT, null, null, null, null);
+        assertThat(route.source().doneRetention()).isEqualTo(Duration.ofDays(30));
+        assertThat(smbSource(null).doneRetention()).isNull();
+
+        assertThatThrownBy(() -> smbSourceWithDoneRetention(AfterRead.DELETE, Duration.ofDays(30)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("done-retention")
+                .hasMessageContaining("after-read: move");
+        assertThatThrownBy(() -> new EndpointDefinition(EndpointType.RABBITMQ, "q", null, null, null, null, null,
+                null, null, null, null, null, null, null, Duration.ofDays(1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("done-retention applies only to smb");
+        assertThatThrownBy(() -> new BridgeRouteDefinition("r1", MQ, smbSourceWithDoneRetention(null,
+                Duration.ofDays(1)), null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("done-retention")
+                .hasMessageContaining("source");
+        assertThatThrownBy(() -> smbSourceWithDoneRetention(null, Duration.ofHours(23)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("done-retention")
+                .hasMessageContaining("at least 1d");
+    }
+
     private static EndpointDefinition rabbitWithRetention(Duration retention) {
         return new EndpointDefinition(EndpointType.RABBITMQ, "dlq", null, null, null, null, null, null, null, null,
                 retention);

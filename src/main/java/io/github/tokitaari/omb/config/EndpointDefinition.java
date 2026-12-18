@@ -33,14 +33,20 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  * @param sessions      Service Bus only: the queue or subscription requires sessions. A source then
  *                      reads several sessions in parallel, each in order; a target writes every
  *                      message with the session id it came with, otherwise the route id as session id
+ * @param doneRetention SMB source with {@code after-read: move} only: the bridge deletes moved files
+ *                      older than this from {@code .done}; absent means they are kept. At least 1 day,
+ *                      because the files are kept in a folder for each day
  */
 public record EndpointDefinition(
         EndpointType type, String queue, String exchange, String routingKey, MessageFormat messageFormat,
         String connection, String directory, String fileName, AfterRead afterRead, Duration stableFor,
-        Duration retention, String topic, String subscription, Boolean sessions) {
+        Duration retention, String topic, String subscription, Boolean sessions, Duration doneRetention) {
 
     /** How long an SMB source file must be unchanged before it is read, unless stable-for says otherwise. */
     public static final Duration DEFAULT_STABLE_FOR = Duration.ofSeconds(1);
+
+    /** The shortest done-retention: moved files are kept in a folder for each day. */
+    public static final Duration MIN_DONE_RETENTION = Duration.ofDays(1);
 
     /** An endpoint without stable-for, retention and Service Bus settings. */
     public EndpointDefinition(EndpointType type, String queue, String exchange, String routingKey,
@@ -54,6 +60,14 @@ public record EndpointDefinition(
             Duration stableFor, Duration retention) {
         this(type, queue, exchange, routingKey, messageFormat, connection, directory, fileName, afterRead,
                 stableFor, retention, null, null, null);
+    }
+
+    /** An endpoint without done-retention. */
+    public EndpointDefinition(EndpointType type, String queue, String exchange, String routingKey,
+            MessageFormat messageFormat, String connection, String directory, String fileName, AfterRead afterRead,
+            Duration stableFor, Duration retention, String topic, String subscription, Boolean sessions) {
+        this(type, queue, exchange, routingKey, messageFormat, connection, directory, fileName, afterRead,
+                stableFor, retention, topic, subscription, sessions, null);
     }
 
     @ConstructorBinding
@@ -111,6 +125,17 @@ public record EndpointDefinition(
         }
         if (retention != null && (retention.isNegative() || retention.isZero())) {
             throw new IllegalArgumentException("retention must be positive");
+        }
+        if (doneRetention != null) {
+            if (type != EndpointType.SMB) {
+                throw new IllegalArgumentException("done-retention applies only to smb sources");
+            }
+            if (afterRead != AfterRead.MOVE) {
+                throw new IllegalArgumentException("done-retention applies only with after-read: move");
+            }
+            if (doneRetention.compareTo(MIN_DONE_RETENTION) < 0) {
+                throw new IllegalArgumentException("done-retention must be at least 1d");
+            }
         }
         exchange = exchange == null ? "" : exchange;
     }

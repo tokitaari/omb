@@ -347,6 +347,9 @@ public class ConfigCodec {
         if (e.retention() != null) {
             node.put("retention", duration(e.retention()));
         }
+        if (e.doneRetention() != null) {
+            node.put("done-retention", duration(e.doneRetention()));
+        }
         if (Boolean.TRUE.equals(e.sessions())) {
             node.put("sessions", true);
         }

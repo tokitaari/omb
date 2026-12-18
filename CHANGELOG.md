@@ -14,6 +14,20 @@ change.
 
 ## [Unreleased]
 
+### Added
+- `done-retention` for SMB sources (#61). With it, a job deletes moved files that are older than
+  the retention from `.done`, by default every hour (`omb.done-retention.interval`). Each deletion
+  is written to the audit log and counted in `omb_done_files_expired_total`. The configuration
+  editor has the field "Delete moved files after". Without `done-retention`, the bridge keeps all
+  moved files, as before.
+
+### Changed
+- An SMB source moves a delivered file to `.done/<yyyy-MM-dd>` (the day of the move in the time
+  zone of the bridge) instead of `.done` (#61). In the long soak test of 0.3.6, the bursts became
+  slower all the time (from 42 s to 88 s in 4.3 hours), because Samba moves a file into a folder
+  with many files slowly: 71 ms for each file with 26,800 files, 2 ms with an empty folder. Files
+  that a bridge moved to `.done` before stay there.
+
 ## [0.3.6] - 2026-12-17
 
 ### Added

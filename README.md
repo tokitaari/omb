@@ -348,7 +348,18 @@ password via an environment variable, e.g. `password: ${OMB_SMB_PASSWORD}`.
   should write to a hidden or temporary name and rename when done; a sender that pauses longer
   than `stable-for` mid-upload could otherwise be read early. A longer `stable-for` delays every
   file by that time. Delivered files
-  are moved to `directory/.done` (`after-read: move`, default) or deleted (`after-read: delete`).
+  are moved to `directory/.done/<yyyy-MM-dd>` (`after-read: move`, default) or deleted
+  (`after-read: delete`). The date is the day of the move in the time zone of the bridge. Each day
+  has its own folder, because Samba moves a file into a folder with many files slowly (in the
+  load test, 71 ms for each file with 26,800 files in the folder, 2 ms with an empty folder).
+  To delete moved files after a time, set `done-retention` on the source, e.g.
+  `source: {type: smb, connection: nas, directory: outbox, done-retention: 30d}` (minimum `1d`).
+  A job then deletes each day folder when its day is older than the retention, by default every
+  hour (`omb.done-retention.interval`, first run `omb.done-retention.initial-delay` after start,
+  default `5m`). It also deletes files directly in `.done` (moved by a bridge before 0.3.7) when
+  their last change is older than the retention. It does not delete other folders in `.done`.
+  Each deletion is written to the audit log and counted in `omb_done_files_expired_total`. Without
+  `done-retention`, the bridge keeps all moved files.
 - **As target**, every message becomes one file in `directory`. The name comes from `file-name`
   (Camel Simple expression), otherwise the source file name, otherwise `<timestamp>-<id>.msg`.
   Files are written under a hidden temporary name and renamed when complete; an existing file with
@@ -738,7 +749,7 @@ artifact `oci://ghcr.io/tokitaari/charts/omb` (and attaches it as `omb-<version>
 ```sh
 kubectl create secret generic omb-credentials \
   --from-literal=RABBITMQ_PASSWORD=... --from-literal=IBMMQ_PASSWORD=... --from-literal=OMB_DB_PASSWORD=...
-helm install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.6 \
+helm install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.7 \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml
 ```
 

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Form editing in the web UI changes the draft text: add, change and remove routes, SMB,
- * Service Bus, RabbitMQ and IBM MQ connections, also with TLS. See docs/testing/test-catalog.md (T-63, T-84, T-94).
+ * Service Bus, RabbitMQ and IBM MQ connections, also with TLS. See docs/testing/test-catalog.md (T-63, T-84, T-94, T-220).
  */
 class DraftEditorTest {
 
@@ -170,6 +170,19 @@ class DraftEditorTest {
         String json = new ConfigCodec().write(new ConfigCodec().read(DRAFT, ConfigFormat.YAML).config(), ConfigFormat.JSON);
         DraftEditor.Edit edit = editor.removeRoute(json, ConfigFormat.JSON, "first");
         assertThat(edit.text()).startsWith("{");
+    }
+
+    /** T-220 */
+    @Test
+    void editsTheDoneRetentionOfAnSmbSource() {
+        DraftEditor.Edit edit = editor.putRoute(DRAFT, ConfigFormat.YAML, "", fields(
+                "id", "files", "source.type", "smb", "source.connection", "nas", "source.directory", "out",
+                "source.after-read", "move", "source.done-retention", "30d",
+                "target.type", "rabbitmq", "target.queue", "x", "target.done-retention", "7d"));
+        assertThat(edit.errors()).isEmpty();
+        assertThat(edit.text()).contains("done-retention: 30d").doesNotContain("7d");
+        assertThat(editor.routeFields(edit.text(), ConfigFormat.YAML, "files"))
+                .containsEntry("source.done-retention", "30d");
     }
 
     @Test

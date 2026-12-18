@@ -140,6 +140,46 @@ public final class BrokerClient implements AutoCloseable {
         });
     }
 
+    /** Writes a file with this last-write time, creating the directories if needed. */
+    public void writeSmbFile(String directory, String name, String content, java.time.Instant modified) {
+        withShare(share -> {
+            String path = "";
+            for (String part : directory.split("[/\\\\]")) {
+                path = path.isEmpty() ? part : path + "\\" + part;
+                if (!share.folderExists(path)) {
+                    share.mkdir(path);
+                }
+            }
+            try (com.hierynomus.smbj.share.File file = share.openFile(path + "\\" + name,
+                    java.util.EnumSet.of(com.hierynomus.msdtyp.AccessMask.GENERIC_WRITE,
+                            com.hierynomus.msdtyp.AccessMask.FILE_WRITE_ATTRIBUTES), null,
+                    com.hierynomus.mssmb2.SMB2ShareAccess.ALL,
+                    com.hierynomus.mssmb2.SMB2CreateDisposition.FILE_OVERWRITE_IF, null)) {
+                file.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8), 0);
+                com.hierynomus.msdtyp.FileTime time = com.hierynomus.msdtyp.FileTime.ofEpochMillis(modified.toEpochMilli());
+                file.setFileInformation(new com.hierynomus.msfscc.fileinformation.FileBasicInformation(
+                        time, time, time, time, com.hierynomus.msfscc.FileAttributes.FILE_ATTRIBUTE_NORMAL.getValue()));
+            }
+            return null;
+        });
+    }
+
+    /** Names of the subdirectories of a directory of the test SMB share, sorted, without . and ... */
+    public List<String> listSmbFolders(String directory) {
+        return withShare(share -> {
+            if (!share.folderExists(directory)) {
+                return List.<String>of();
+            }
+            return share.list(directory).stream()
+                    .filter(f -> (f.getFileAttributes()
+                            & com.hierynomus.msfscc.FileAttributes.FILE_ATTRIBUTE_DIRECTORY.getValue()) != 0)
+                    .map(com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation::getFileName)
+                    .filter(n -> !n.equals(".") && !n.equals(".."))
+                    .sorted()
+                    .toList();
+        });
+    }
+
     /** Names of regular files in a directory of the test SMB share, sorted; empty if it does not exist. */
     public List<String> listSmbFiles(String directory) {
         return withShare(share -> {

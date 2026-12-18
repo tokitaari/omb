@@ -136,13 +136,18 @@
             "move",
             "delete"
           ],
-          "description": "SMB source only: move delivered files to .done (default) or delete them"
+          "description": "SMB source only: move delivered files to .done/<yyyy-MM-dd> (default) or delete them"
         },
         "stable-for": {
           "type": "string",
           "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
           "description": "SMB source only: how long a file must be unchanged before it is read, e.g. 30s",
           "default": "1s"
+        },
+        "done-retention": {
+          "type": "string",
+          "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
+          "description": "SMB source with after-read move only: moved files older than this are deleted from .done, e.g. 30d (at least 1d); absent keeps them"
         },
         "retention": {
           "type": "string",
