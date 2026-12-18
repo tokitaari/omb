@@ -198,8 +198,8 @@ class MessageErrorIT {
         brokers.publishToRabbit("omb.me.n.in", "abc");
 
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(output.getOut())
-                .contains("Route me-no-dlq: the message itself causes this failure, so retrying will not help;"
-                        + " give the route a dead-letter endpoint"));
+                .contains("Route me-no-dlq: the message itself causes this failure, so retries cannot help."
+                        + " Give the route a dead-letter endpoint."));
         // Still being retried: the message is in flight and was not delivered.
         await().pollDelay(Duration.ofSeconds(1)).atMost(Duration.ofSeconds(5))
                 .until(() -> camel.getInflightRepository().size("me-no-dlq") == 1);
