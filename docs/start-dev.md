@@ -83,9 +83,12 @@ export DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}
 As an alternative to step 2, let Docker Desktop supply the default socket: *Settings > Advanced >
 Allow the default Docker socket to be used*.
 
-You can also run fewer tests. These commands are faster, from top to bottom: build only
-`target/omb-*.jar`, run only the unit tests (no Docker), run one unit test class, run one
-integration test class:
+You can also run fewer tests. These commands are faster, from top to bottom:
+
+1. Build only `target/omb-*.jar`.
+2. Run only the unit tests (no Docker).
+3. Run one unit test class.
+4. Run one integration test class.
 
 ```sh
 mvn package -DskipTests

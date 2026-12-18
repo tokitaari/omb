@@ -1,46 +1,53 @@
 # Ansible collection tokitaari.omb
 
-Deploys Open Message Bridge on Red Hat Enterprise Linux 9 with Podman Quadlet, where the bridge runs
-as the same hardened image as on Kubernetes (`ghcr.io/tokitaari/omb`), managed by systemd, and on
-Kubernetes or OpenShift with its Helm chart.
+This collection installs Open Message Bridge on two types of target:
+
+- Red Hat Enterprise Linux 9 with Podman Quadlet. The bridge runs as the same hardened image as on
+  Kubernetes (`ghcr.io/tokitaari/omb`). systemd controls it.
+- Kubernetes or OpenShift, with the Helm chart of the bridge.
+
+For a comparison of all installation methods, refer to the
+[installation guide](../../docs/installation-guide.md).
 
 | Role | What it does |
 |---|---|
-| `omb_rhel` | Installs Podman, writes the configuration and Quadlet units, stores passwords as Podman secrets, starts the bridge and, if wanted, a PostgreSQL container with a daily dump |
-| `omb_kubernetes` | Installs or upgrades the Helm chart from `oci://ghcr.io/tokitaari/charts/omb`, keeps passwords in a Secret, waits for the bridge and rolls back a release that does not get ready |
+| `omb_rhel` | Installs Podman, writes the configuration and Quadlet units, stores passwords as Podman secrets, starts the bridge and, optionally, a PostgreSQL container with a daily dump |
+| `omb_kubernetes` | Installs or updates the Helm chart from `oci://ghcr.io/tokitaari/charts/omb`, keeps passwords in a Secret, waits for the bridge and rolls back a release that does not become ready |
 
-Both roles read the same variables (`omb_version`, `omb_config`, `omb_secrets`, `omb_database_*`),
-so one inventory can describe a bridge on RHEL and on Kubernetes.
+The two roles read the same variables (`omb_version`, `omb_config`, `omb_secrets`,
+`omb_database_*`). Thus one inventory can describe a bridge on RHEL and on Kubernetes.
 
-The collection's version is the bridge's version: collection 0.2.1 deploys image 0.2.1 by default.
+The version of the collection is the version of the bridge. By default, collection 0.2.1 installs
+image 0.2.1.
 
 ## Why Podman Quadlet
 
-- Same image, same tests as on Kubernetes; no second packaging (RPM) to build, sign and patch.
-- systemd starts, stops and restarts the container (`omb.service`), logs go to the journal
+- The same image and the same tests as on Kubernetes. There is no second package (RPM) to build,
+  sign and patch.
+- systemd starts, stops and restarts the container (`omb.service`). The logs go to the journal
   (`journalctl -u omb`).
-- systemd reports the service as started only once the bridge is healthy (`Notify=healthy`). A
-  failing health check kills the container and systemd starts a new one.
-- `podman-auto-update.timer` pulls a moved tag daily and rolls back to the previous image when the
-  new container does not become healthy. Pin `omb_version` to an exact release and move it
-  yourself if you prefer controlled updates (`omb_auto_update: false`).
-- The container keeps the restrictions of the Kubernetes deployment: user 65532, read-only root
-  filesystem, no capabilities, no new privileges. The configuration directory is mounted read-only
-  with an SELinux label of its own (`:Z`); `container-selinux` keeps SELinux enforcing.
-- Passwords never land in unit files, the configuration file or `podman inspect`: they are Podman
-  secrets, passed to the container as environment variables.
+- systemd shows the service as started only when the bridge is healthy (`Notify=healthy`). If a
+  health check fails, systemd stops the container and starts a new one.
+- `podman-auto-update.timer` pulls a moved tag each day. If the new container does not become
+  healthy, it rolls back to the previous image. For controlled updates, set `omb_version` to an
+  exact release, change it yourself, and set `omb_auto_update: false`.
+- The container keeps the limits of the Kubernetes deployment: user 65532, read-only root file
+  system, no capabilities, no new privileges. The configuration directory is mounted read-only
+  with its own SELinux label (`:Z`). `container-selinux` keeps SELinux in enforcing mode.
+- Passwords are never in unit files, in the configuration file or in `podman inspect`. They are
+  Podman secrets, which the container gets as environment variables.
 
 ## Requirements
 
-- RHEL 9.5 or later (Podman 5; RHEL 9.6 ships Podman 5.4) or a rebuild such as AlmaLinux or Rocky
-  Linux 9, with access to the RHEL AppStream repository and to the registry of the image (or a
-  mirror; set `omb_image`).
-- Ansible 2.16 or later on the control node with the collections `containers.podman` and
+- RHEL 9.5 or later (Podman 5; RHEL 9.6 has Podman 5.4), or a rebuild such as AlmaLinux or Rocky
+  Linux 9. The host needs access to the RHEL AppStream repository and to the registry of the image
+  (or a mirror; set `omb_image`).
+- Ansible 2.16 or later on the control node, with the collections `containers.podman` and
   `ansible.posix`.
-- The bridge runs as a rootful Podman container (systemd system service). Rootless Quadlet works
-  too but needs lingering users and higher ports; it is not covered by the role.
-- FIPS: the image's Java runtime is Eclipse Temurin, which is not FIPS 140-3 validated. Hosts in FIPS
-  mode run it, but the bridge's cryptography is then not FIPS-validated.
+- The bridge runs as a rootful Podman container (systemd system service). Rootless Quadlet also
+  operates, but it needs lingering users and higher ports. The role does not support it.
+- FIPS: the Java runtime of the image is Eclipse Temurin, which is not FIPS 140-3 validated. Hosts
+  in FIPS mode can run it, but the cryptography of the bridge is then not FIPS-validated.
 
 ## Installation
 
@@ -48,7 +55,7 @@ The collection's version is the bridge's version: collection 0.2.1 deploys image
 ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.2.1'
 ```
 
-Or build the collection from a checkout: `ansible-galaxy collection build deploy/ansible`.
+You can also build the collection from a clone: `ansible-galaxy collection build deploy/ansible`.
 
 ## Example
 
@@ -64,7 +71,7 @@ omb:
       omb_environment:
         RABBITMQ_HOST: rabbitmq.example.com
         IBMMQ_CONN_NAME: mq01.example.com(1414)
-        IBMMQ_QUEUE_MANAGER: QM1
+        IBMMQ_QMGR: QM1
       omb_secrets:
         RABBITMQ_PASSWORD: "{{ vault_rabbitmq_password }}"
         IBMMQ_PASSWORD: "{{ vault_ibmmq_password }}"
@@ -76,7 +83,7 @@ omb:
               target: {type: ibmmq, queue: ORDERS.OUT}
 ```
 
-Run it:
+Run the playbook:
 
 ```sh
 ansible-playbook -i inventory.yml deploy/ansible/playbooks/rhel.yml --ask-vault-pass
@@ -85,34 +92,44 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/rhel.yml --ask-vault-
 The playbook is idempotent: a second run changes nothing. A changed configuration, secret or
 version restarts the bridge.
 
+If you do not have RabbitMQ or IBM MQ at the time of the installation, add
+`OMB_RABBITMQ_ENABLED: "false"` or `OMB_IBMMQ_ENABLED: "false"` to `omb_environment`. To add them
+later, refer to the
+[administration guide](../../docs/administration-guide.md#turn-on-the-default-connection-on-rhel).
+
 ## Variables
 
-All variables, with their defaults and explanations, are in
-[roles/omb_rhel/defaults/main.yml](roles/omb_rhel/defaults/main.yml). The most important:
+[roles/omb_rhel/defaults/main.yml](roles/omb_rhel/defaults/main.yml) has all variables, with
+their defaults and explanations. The most important variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `omb_image`, `omb_version` | `ghcr.io/tokitaari/omb`, collection version | Image of the bridge |
 | `omb_config` | no routes | Bridge configuration, written to `/etc/omb/application.yml`; reference passwords as `${NAME}` |
-| `omb_environment` | `{}` | Non-secret environment variables (`RABBITMQ_HOST`, `IBMMQ_CONN_NAME`, ...) |
+| `omb_environment` | `{}` | Environment variables that are not secret (`RABBITMQ_HOST`, `IBMMQ_CONN_NAME`, ...) |
 | `omb_secrets` | `{}` | Passwords as Podman secrets, passed as environment variables of the same name |
 | `omb_database` | `external` | `external` (`omb_database_url`, `omb_database_user`) or `container` |
-| `omb_database_password` | required | Password of the database user |
+| `omb_database_password` | necessary | Password of the database user |
 | `omb_tls_files` | `[]` | Certificates and keys copied to `/etc/omb/tls`, visible as `/config/tls/...` |
 | `omb_management_address` | `127.0.0.1` | Address of the management port (health, Prometheus metrics); `0.0.0.0` for a remote Prometheus |
 | `omb_auto_update` | `true` | Daily `podman auto-update` with rollback |
-| `omb_firewall` | `true` | Open the ports in firewalld if it runs |
+| `omb_firewall` | `true` | Open the ports in firewalld, if firewalld runs |
 | `omb_audit_rules` | `true` | Write audit rules (CIS) for the setuid programs in `omb_audit_privileged_commands` (default `/usr/bin/fusermount3`, from Podman's `fuse3`) to `/etc/audit/rules.d/omb-privileged.rules`, if the host has that folder |
 
 ## Database
 
-- `external` (default and recommended for production): the customer's PostgreSQL, ideally highly
-  available and backed up by its owners.
-- `container`: PostgreSQL 18 as a second Quadlet container (`omb-postgres.service`) on the same host,
-  reachable only from the bridge's network, data in the Podman volume `omb-postgres`. The timer
-  `omb-postgres-backup.timer` writes a `pg_dump` to `/var/lib/omb/backup` daily at 02:00 and deletes
-  dumps older than 7 days (`omb_postgres_backup_days`). Copy that directory off the host with your
-  backup tool. Restore: `podman exec -i omb-postgres pg_restore -U omb -d omb --clean < <dump>`.
+- `external` (default, recommended for production): the PostgreSQL of the customer. Its owners
+  make it highly available and make the backups.
+- `container`: PostgreSQL 18 as a second Quadlet container (`omb-postgres.service`) on the same
+  host. Only the network of the bridge can connect to it. The data is in the Podman volume
+  `omb-postgres`.
+
+Backup and restore of the `container` database:
+
+- Each day at 02:00, the timer `omb-postgres-backup.timer` writes a `pg_dump` to
+  `/var/lib/omb/backup`. It deletes dumps that are older than 7 days (`omb_postgres_backup_days`).
+- Copy that directory to a different system with your backup tool.
+- To restore, use `podman exec -i omb-postgres pg_restore -U omb -d omb --clean < <dump>`.
 
 ## Operation
 
@@ -126,11 +143,11 @@ curl -s http://127.0.0.1:8081/actuator/health
 
 ## Kubernetes: role omb_kubernetes
 
-Runs on the control node (or in an AWX / Ansible Automation Platform execution environment), which
-needs `helm`, the collection `kubernetes.core` and the Python package `kubernetes`, and access to
-the cluster (kubeconfig). Ansible Runner itself is not needed; see
-[docs/kubernetes-deployment.md](../../docs/kubernetes-deployment.md), which also compares the role
-with GitOps.
+The role runs on the control node, or in an AWX / Ansible Automation Platform execution
+environment. The control node needs `helm`, the collection `kubernetes.core`, the Python package
+`kubernetes` and access to the cluster (kubeconfig). You do not need Ansible Runner itself. Refer
+to the [installation guide](../../docs/installation-guide.md#install-on-kubernetes-with-ansible),
+which also compares the role with GitOps.
 
 ```yaml
 # vars, e.g. group_vars/all.yml (passwords from Ansible Vault)
@@ -157,36 +174,42 @@ omb_helm_values:
 ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-vault-pass
 ```
 
-- The role creates the namespace and the Secret `<release>-credentials` from `omb_secrets` plus
-  `OMB_DB_PASSWORD`. Keys the chart does not read by itself become `secrets.extraEnv`. A checksum of
-  the Secret is a pod annotation, so a changed password restarts the bridge.
-- `omb_config` becomes the chart's `config`, `omb_database: cloudnativepg` switches on the built-in
-  database (`postgresql.enabled`), and `omb_helm_values` holds any other chart value. It overrides
-  what the role derives.
-- The release waits until the bridge is ready (`omb_kubernetes_wait_timeout`, default 10 minutes)
-  and is rolled back to the previous revision when it does not get ready; the playbook then fails.
-- `omb_kubernetes_state: absent` uninstalls the release and removes the Secret; the namespace stays.
+- The role makes the namespace and the Secret `<release>-credentials` from `omb_secrets` and
+  `OMB_DB_PASSWORD`. Keys that the chart does not read itself become `secrets.extraEnv`. A checksum
+  of the Secret is a pod annotation. Thus a changed password restarts the bridge.
+- `omb_config` becomes the `config` of the chart. `omb_database: cloudnativepg` turns on the
+  built-in database (`postgresql.enabled`). `omb_helm_values` has all other chart values. These
+  values override the values that the role sets.
+- The role waits until the bridge is ready (`omb_kubernetes_wait_timeout`, default 10 minutes). If
+  the bridge does not become ready, the role rolls back to the previous revision, and the playbook
+  fails.
+- `omb_kubernetes_state: absent` uninstalls the release and removes the Secret. The namespace
+  stays.
 - Other variables: `omb_chart` (a mirror of the chart), `omb_kubernetes_release`,
-  `omb_kubernetes_kubeconfig`, `omb_kubernetes_context`. All of them are in
-  [roles/omb_kubernetes/defaults/main.yml](roles/omb_kubernetes/defaults/main.yml).
-- Install the Helm plugin `helm-diff` on the control node for a more precise change detection.
+  `omb_kubernetes_kubeconfig`, `omb_kubernetes_context`.
+  [roles/omb_kubernetes/defaults/main.yml](roles/omb_kubernetes/defaults/main.yml) has all
+  variables.
+- For a more precise change detection, install the Helm plugin `helm-diff` on the control node.
 
 ## Tests
 
 - `python3 -m unittest discover -s deploy/ansible/tests`: renders the Quadlet units (T-179) and
-  the Helm values of `omb_kubernetes` (T-192) and runs `ansible-lint` with the production profile.
-- `e2e/rhel-quadlet-e2e.sh`: applies the role to a systemd container with Podman and checks
-  installation, idempotence, message flow, lockdown, backup, restart on a failing health check and
-  the auto-update rollback (T-180 to T-186). With `HOST_IMAGE=omb-e2e/rocky9` (built from
-  `e2e/rhel/Dockerfile.rocky9`) the target host is Rocky Linux 9 and the test also checks the dnf and
-  firewalld tasks (T-200). For SELinux in enforcing mode, you must use a RHEL 9, Rocky Linux 9 or
-  AlmaLinux 9 VM. In the VM, `sudo TARGET=local e2e/rhel-quadlet-e2e.sh` does the same checks on
-  the VM. It also makes sure that the containers are confined and that SELinux denied nothing
-  (T-203). On a VM with OpenSCAP, it also makes sure that the role breaks no rule of the CIS Level 2
-  Server profile (T-205). The kickstart file `e2e/rhel/rocky9-cis-l2.ks` installs such a VM, and
-  after `python3.12 -m pip install ansible`, `sudo e2e/rhel-vm-test.sh` starts the test there with
-  one command (T-206).
-  Refer to [docs/testing/rhel-vm.md](../../docs/testing/rhel-vm.md).
+  the Helm values of `omb_kubernetes` (T-192). It also runs `ansible-lint` with the production
+  profile.
+- `e2e/rhel-quadlet-e2e.sh`: applies the role to a systemd container with Podman. It examines the
+  installation, idempotence, message flow, lockdown, backup, restart after a failed health check
+  and the auto-update rollback (T-180 to T-186).
+  - With `HOST_IMAGE=omb-e2e/rocky9` (built from `e2e/rhel/Dockerfile.rocky9`), the target host is
+    Rocky Linux 9. The test then also examines the dnf and firewalld tasks (T-200).
+  - For SELinux in enforcing mode, you must use a RHEL 9, Rocky Linux 9 or AlmaLinux 9 VM. In the
+    VM, `sudo TARGET=local e2e/rhel-quadlet-e2e.sh` does the same checks on the VM. It also makes
+    sure that the containers are confined and that SELinux denied nothing (T-203).
+  - On a VM with OpenSCAP, the test also makes sure that the role breaks no rule of the CIS Level
+    2 Server profile (T-205).
+  - The kickstart file `e2e/rhel/rocky9-cis-l2.ks` installs such a VM. After
+    `python3.12 -m pip install ansible`, `sudo e2e/rhel-vm-test.sh` starts the test there with one
+    command (T-206). Refer to [docs/testing/rhel-vm.md](../../docs/testing/rhel-vm.md).
 - `e2e/kind-e2e-ansible.sh`: publishes the chart to a local OCI registry and runs `omb_kubernetes`
-  against a kind cluster: installation, idempotence, message flow, restart on a changed credential,
-  rollback of a release that does not get ready, uninstall (T-193 to T-198).
+  against a kind cluster (T-193 to T-198). It examines the installation, idempotence, message
+  flow, restart after a changed credential, rollback of a release that does not become ready, and
+  uninstall.

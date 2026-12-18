@@ -29,10 +29,9 @@ class DocsStyleTest {
     static final List<Path> STE_GUIDES = List.of(
             Path.of("README.md"),
             Path.of("docs/start-dev.md"),
-            Path.of("docs/configuration.md"),
-            Path.of("docs/web-ui.md"),
-            Path.of("docs/kubernetes-deployment.md"),
-            Path.of("docs/rhel-deployment.md"),
+            Path.of("docs/installation-guide.md"),
+            Path.of("docs/administration-guide.md"),
+            Path.of("docs/configuration-reference.md"),
             Path.of("docs/releasing.md"),
             Path.of("docs/adr/0001-technology-stack.md"),
             Path.of("docs/adr/0002-duplicate-detection-and-mq-format.md"),
