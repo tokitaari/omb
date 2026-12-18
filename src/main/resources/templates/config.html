@@ -202,6 +202,8 @@
                       th:selected="${fields[role + '.after-read'] == a}">move</option>
             </select>
           </label>
+          <label data-types="smb" th:if="${role == 'source'}">Delete moved files after (empty = keep)
+            <input th:name="'route.' + ${role} + '.done-retention'" th:value="${fields[role + '.done-retention']}" placeholder="30d"></label>
         </fieldset>
       </div>
       <div class="form-grid">

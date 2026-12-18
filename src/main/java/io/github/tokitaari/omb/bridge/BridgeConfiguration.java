@@ -44,6 +44,13 @@ public class BridgeConfiguration {
                 DefaultConnections.of(environment));
     }
 
+    /** Deletes old moved files of SMB sources with a done-retention. */
+    @Bean
+    SmbDoneRetention smbDoneRetention(ActiveConfiguration properties, io.github.tokitaari.omb.ui.AuditLog auditLog,
+            MeterRegistry meterRegistry) {
+        return new SmbDoneRetention(properties, auditLog, meterRegistry, Clock.systemDefaultZone());
+    }
+
     @Bean(destroyMethod = "close")
     ServiceBusSender serviceBusSender() {
         return new ServiceBusSender();

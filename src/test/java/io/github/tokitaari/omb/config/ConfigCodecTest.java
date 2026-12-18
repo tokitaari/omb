@@ -79,6 +79,27 @@ class ConfigCodecTest {
         assertThat(codec.write(codec.read(yaml, ConfigFormat.YAML).config(), ConfigFormat.YAML)).isEqualTo(yaml);
     }
 
+    /** T-220 */
+    @Test
+    void readsAndWritesTheDoneRetentionOfAnSmbSource() {
+        String yaml = """
+                omb:
+                  smb:
+                    nas: {host: nas.example, share: Shared, username: omb, password: x}
+                  routes:
+                    - id: files
+                      source: {type: smb, connection: nas, directory: in, done-retention: 30d}
+                      target: {type: rabbitmq, queue: files.out}
+                """;
+        ConfigCodec.Result result = codec.read(yaml, ConfigFormat.YAML);
+
+        assertThat(result.errors()).isEmpty();
+        assertThat(result.config().routes().get(0).source().doneRetention()).isEqualTo(Duration.ofDays(30));
+        String written = codec.write(result.config(), ConfigFormat.YAML);
+        assertThat(written).contains("done-retention: 30d");
+        assertThat(codec.read(written, ConfigFormat.YAML).config()).isEqualTo(result.config());
+    }
+
     @Test
     void readsAndWritesServiceBusConnectionsAndEndpoints() {
         String yaml = """

@@ -194,7 +194,7 @@ echo hello | docker compose exec -T ibmmq /opt/mqm/samp/bin/amqsput DEV.QUEUE.1 
 ```
 
 **SMB to RabbitMQ** (route `files-to-rabbit`): upload a file into `outbox`; it arrives in `omb.files`
-and the file moves to `outbox/.done`:
+and the file moves to `outbox/.done/<date of today>`:
 
 ```sh
 echo hello > /tmp/hello.txt

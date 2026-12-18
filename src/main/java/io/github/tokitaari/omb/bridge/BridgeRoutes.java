@@ -356,17 +356,21 @@ public class BridgeRoutes extends RouteBuilder {
                     + "&acknowledgeMode=AUTO&rejectAndDontRequeue=false";
             // Only files unchanged for stable-for (default 1 s) are read (others may still be uploading);
             // hidden files are skipped.
-            // Oldest first, then by name, keeps order. Delivered files are moved to .done or deleted.
+            // Oldest first, then by name, keeps order. Delivered files are moved to .done/<day> or deleted.
+            // A folder for each day stays small: Samba renames into a folder of many files slowly.
             case SMB -> smbUri(source)
                     + "&readLock=changed&readLockMinAge=" + source.effectiveStableFor().toMillis()
                     // The lock timeout must exceed the minimum age, or the file would never be read.
                     + "&readLockTimeout=" + (source.effectiveStableFor().toMillis() + 10_000)
                     + "&readLockCheckInterval=500"
                     + "&sortBy=file:modified;file:name&delay=1000"
-                    + (source.afterRead() == AfterRead.DELETE ? "&delete=true" : "&move=.done");
+                    + (source.afterRead() == AfterRead.DELETE ? "&delete=true" : "&move=" + DONE_MOVE);
             case SERVICEBUS -> serviceBusSourceUri(source);
         };
     }
+
+    /** Where an SMB source moves a delivered file: a folder for each day (bridge time zone) under .done. */
+    static final String DONE_MOVE = SmbDoneRetention.DONE + "/${date:now:" + SmbDoneRetention.DAY_PATTERN + "}/${file:name}";
 
     /** Sessions a Service Bus source processes in parallel. */
     static final int SERVICE_BUS_SESSIONS = 8;

@@ -74,7 +74,7 @@ No mocks are used: every test talks to a real broker or share.
 ### T-05 Route configuration validation (unit test)
 - Class: `config.BridgeRouteValidationTest` (16 tests)
 - Proves: incomplete or dangerous route definitions are rejected at start-up instead of silently losing messages.
-- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected; SMB endpoint without connection or directory; SMB source defaults to `after-read: move`; route referencing an undefined SMB connection (message names route and connection); SMB connection without host, share or username, default port 445; route ids with characters other than letters, digits, `.`, `_`, `-` or longer than 100 characters; `stable-for` only on SMB sources (not on targets, dead letters or other endpoint types) and not negative; `retention` only on dead-letter endpoints and positive.
+- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected; SMB endpoint without connection or directory; SMB source defaults to `after-read: move`; route referencing an undefined SMB connection (message names route and connection); SMB connection without host, share or username, default port 445; route ids with characters other than letters, digits, `.`, `_`, `-` or longer than 100 characters; `stable-for` only on SMB sources (not on targets, dead letters or other endpoint types) and not negative; `retention` only on dead-letter endpoints and positive; `done-retention` only on SMB sources with `after-read: move` and at least `1d` (T-220).
 - Expected: `IllegalArgumentException` with a message naming the problem; defaults as listed.
 
 ### T-06 IBM MQ → RabbitMQ: transformed and in order
@@ -141,11 +141,11 @@ No mocks are used: every test talks to a real broker or share.
 - Steps: call `ProcessedIdCleanup.deleteExpired()`.
 - Expected: only `recent` remains.
 
-### T-17 SMB → RabbitMQ: files become messages in order and are moved to .done
+### T-17 SMB → RabbitMQ: files become messages in order and are moved to .done/<day>
 - Class: `bridge.SmbToRabbitMqBridgeIT.filesBecomeMessagesInOrderAndAreMovedToDone`
 - Route: SMB `test:/outbox` → RabbitMQ `omb.files` (default `after-read: move`).
-- Steps: write `order-001.xml` … `order-003.xml`; receive 3 messages (timeout 20 s); list `outbox` and `outbox/.done`.
-- Expected: bodies in file order; no `order-*` file left in `outbox`; all three in `outbox/.done` with unchanged content.
+- Steps: write `order-001.xml` … `order-003.xml`; receive 3 messages (timeout 20 s); list `outbox` and `outbox/.done/<today>`.
+- Expected: bodies in file order; no `order-*` file left in `outbox`; all three in `outbox/.done/<today>` with unchanged content.
 - Mutation check (2026-12-09): with files left in place (`noop=true`) instead of moved, this test fails.
 
 ### T-18 SMB source ignores hidden files
@@ -225,7 +225,7 @@ No mocks are used: every test talks to a real broker or share.
 - Routes: `rs-rabbit` (RabbitMQ → missing RabbitMQ queue, dead letter RabbitMQ), `rs-mq` (IBM MQ → missing RabbitMQ queue, dead letter IBM MQ), `rs-smb` (SMB `rs-in` → missing RabbitMQ queue, dead letter SMB `rs-dlq`); 1 retry each.
 - T-35 `rabbitMqDeadLettersAreListedResentAndDeleted`: two messages are parked; listing twice returns the same ids in the same order (listing removes nothing); after declaring the target queue, resending the first delivers exactly `first`, deleting the second removes it without delivery; the dead-letter queue is then empty, and resending a deleted id fails with `DeadLetterNotFoundException`.
 - T-36 `ibmMqDeadLetterIsResentToTheSourceQueue`: the parked message shows `ombDeadLetterSource=ibmmq:DEV.OMB.RS.IN`; after resend it is delivered and the dead-letter queue is empty.
-- T-37 `smbDeadLetterFileIsResentToTheSourceDirectoryUnderItsName`: the dead letter is listed as `order-1.txt`; after resend the file is delivered, is gone from `rs-dlq` and appears in `rs-in/.done` under its original name.
+- T-37 `smbDeadLetterFileIsResentToTheSourceDirectoryUnderItsName`: the dead letter is listed as `order-1.txt`; after resend the file is delivered, is gone from `rs-dlq` and appears in `rs-in/.done/<today>` under its original name.
 - T-38 `unknownRoutesAndRoutesWithoutDeadLetterAreRejected`: unknown route → `DeadLetterNotFoundException`; id `../etc/passwd` → `IllegalArgumentException` (no path traversal or JMS selector injection).
 - Found while writing: listing RabbitMQ dead letters left them unacknowledged, because Spring caches channels and closing a cached channel does not return the messages; they are now rejected with requeue explicitly (T-35 failed before).
 
@@ -749,6 +749,23 @@ No mocks are used: every test talks to a real broker or share.
 - Test: a Camel route with `ReleasingServiceBusComponent` reads the queue, one message at a time. The test sends `first` and `second`. While the route works on `first` (4 s), the test stops the route. Then a plain receiver reads the queue for up to 30 s. The second test does the same with sessions (session `s1`).
 - Expected: only `first` was routed and completed; `second` is available again less than 10 s after the stop (its lock is 60 s), and `first` does not come again. In the bridge, the component `azure-servicebus` is a `ReleasingServiceBusComponent` and all Service Bus sources use its consumer.
 - First run: with the original component of Camel, the test without sessions failed (`second` not available within 30 s after the stop). With `ReleasingServiceBusComponent` both tests pass, and the log shows "Gave back Service Bus message ... it arrived while the route stops". The test with sessions also passed with the original component: closing the client releases the session lock, so the message comes back at once (this is why the README recommends sessions for a strict order).
+
+### T-219 An SMB source moves a delivered file to the folder of the day
+- Classes: `bridge.SmbSourceUriTest` (`movesDeliveredFilesToAFolderForEachDay`, `deletesDeliveredFilesWithAfterReadDelete`), `bridge.SmbDoneRetentionIT#aDeliveredFileGoesToTheFolderOfTheDay`, `bridge.SmbToRabbitMqBridgeIT` (T-17), `deadletter.DeadLetterResendIT` (T-37).
+- Expected: the URI of an SMB source has `move=.done/${date:now:yyyy-MM-dd}/${file:name}`; with `after-read: delete` it has `delete=true` and no `move`. In a running bridge, a delivered file is in `<directory>/.done/<today>` and not in `<directory>` or directly in `.done`.
+- Why: in the long soak test of 0.3.6 (2026-12-17), the time for a burst grew from 42 s to 88 s in 4.3 hours. Samba 4.23 needs 71 ms to move a file into a folder with 26,800 files and 2 ms for an empty folder (`smbclient`, 200 files). A local `mv` takes 0.7 ms.
+- First run: the tests were written before the implementation; the unit tests did not compile before. All passed after the implementation.
+
+### T-220 done-retention in the configuration
+- Classes: `config.BridgeRouteValidationTest#doneRetentionAppliesOnlyToSmbSourcesThatMoveFiles`, `config.ConfigCodecTest#readsAndWritesTheDoneRetentionOfAnSmbSource`, `configstore.DraftEditorTest#editsTheDoneRetentionOfAnSmbSource`, `config.ConfigSchemaTest` (the schema lists `done-retention`).
+- Expected: an SMB source accepts `done-retention: 30d`; absent means null. Refused: with `after-read: delete`, on other endpoint types, on a target or a dead-letter endpoint, and below `1d`. YAML with `done-retention: 30d` reads and writes back unchanged. The route form keeps the field for an SMB source and drops it for a RabbitMQ target.
+- First run: did not compile before `EndpointDefinition#doneRetention` existed; passed after.
+
+### T-221 The bridge deletes old moved files
+- Class: `bridge.SmbDoneRetentionIT` (Samba container, PostgreSQL), test `deletesDayFoldersAndLooseFilesOlderThanTheRetention` and `theBridgeRunsTheRetentionOnASchedule`.
+- Setup: route `done-retention` (SMB `dr-in`, `done-retention: 7d`) and route `done-keep` (SMB `dk-in`, no retention). In `dr-in/.done`: folders `2026-01-02` (2 files), `2026-01-03` (1 file), `archive` (1 file), file `loose-old.txt` (changed 2025-12-01) and `loose-new.txt` (changed 2026-01-09). In `dk-in/.done/2025-01-01`: 1 file. A `SmbDoneRetention` with the clock at 2026-01-10 12:00 UTC runs one time.
+- Expected: 3 files deleted for `done-retention` only (the folder `2026-01-02` and `loose-old.txt`); `2026-01-03`, `archive` and `loose-new.txt` stay; `dk-in` is not changed. The audit log has `done.expire` for the route with "3 files" and "7d"; `omb.done.files.expired{route=done-retention}` is 3. A second run deletes nothing. The bridge has a `SmbDoneRetention` bean.
+- First run: written before the implementation (did not compile); all 3 tests passed after.
 
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
@@ -1296,6 +1313,7 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-17 | Load test branch (0.3.6) | `python3 -m unittest discover -s dev/loadtest/tests`, the chart tests, `dev/release.sh check`; the live runs T-212 to T-214 | 17 checker tests passed (T-208 to T-211 new: all failed before `checker.py` had the functions); chart tests passed; check passed; live runs see the manual live checks of the load test |
 | 2026-12-17 | Fixes of the memory leak and the SMB poll stop (0.3.6) | `mvn test -Dtest=SmbSourceUriTest,NamedConnectionRoutesTest,ServiceBusEndpointTest,BridgeRouteValidationTest`; `mvn verify` with `SmbDirectoryListingIT`, `ServiceBusDeadLetterStoreMemoryIT`, `ServiceBusDeadLetterIT`, `SharedServiceBusDeadLetterIT`, `SmbOnlyIT`, `SmbStableForIT`, `SmbRoundTripIT`, `SmbFileNameIT`, `RabbitMqToSmbBridgeIT`, `SmbToRabbitMqBridgeIT`, `ConfigReloadIT`; live run T-217 | All passed (27 unit tests, 25 integration tests). T-215 failed before the fix of the memory leak, T-216 before the SMB client settings; live run see T-217 |
 | 2026-12-17 | Service Bus message given back on stop (0.3.6) | `mvn verify` with `ServiceBusStopReleaseIT`, `ServiceBusBridgeIT`; the full `mvn verify` in CI | 2 + 8 integration tests passed. T-218 failed before `ReleasingServiceBusComponent` (test without sessions) |
+| 2026-12-18 | Daily `.done` folders and `done-retention` (0.3.7) | `mvn test -Dtest=SmbSourceUriTest,BridgeRouteValidationTest,ConfigCodecTest,DraftEditorTest,ConfigSchemaTest`; `mvn verify` with `SmbDoneRetentionIT`, `SmbToRabbitMqBridgeIT`, `DeadLetterResendIT`; live run T-222 | 52 unit tests and 9 integration tests passed (T-219 to T-221 new); live run T-222 passed |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -1557,3 +1575,9 @@ project files under `omb/load-test/`.
 - Expected: each message arrives one time, complete and in order; no SMB source processes a file that it has already moved; the heap does not grow.
 - 2026-12-17, run `fix1` (memory leak fixed, directory leases on): heap after a full garbage collection 97 MiB after 25 minutes (was 352 MiB), 4 AMQP connections in memory (was 1,249). The SMB sources processed files that they had already moved 181 times (each time a read-lock timeout of 11 s; 180 timeouts). DPCU2: max latency 649 s. DPCU3: from the 21st minute on, the source only cycled through old entries, and 512 files stayed in `smb_to_DPCU3` at the end of the run (not lost: the next run moved them).
 - 2026-12-17, run `fix2` (both fixes): passed. 6,514 messages, 0 lost, 0 duplicates, 0 out of order, 0 damaged, 0 dead letters; the 512 files of `fix1` also arrived. 0 files processed after they were moved, 0 read-lock timeouts. Max latency 47 to 50 s for all pairs (in the bursts of 300 files every 5 minutes). Heap in use below 103 MiB, RSS flat at about 585 MiB. 52,157 web and API requests, 0 errors; p99 of `GET /` 841 ms (5.2 s in T-214).
+
+
+### T-222 Burst test with folders for each day in .done
+- Command: `loadtest.py --name daily --duration 40m --burst-every 5m --drain-idle 2m --jar target/omb-0.3.7.jar --java-opts=-Xmx512m` (bursts of 300 files for each pair, no API load). Each source `.done` had about 27,000 files from the runs before, directly in `.done`.
+- Expected: no loss, duplicates or order errors; the time for a burst stays far below the 42 to 88 s of the long soak test of 0.3.6 (T-219).
+- 2026-12-18: passed. 9,003 messages, 0 lost, 0 duplicates, 0 out of order, 0 damaged, 0 dead letters, 0 read-lock timeouts, 0 errors. Slowest file of each burst: 4 to 16 s (fix2 of T-217, same bursts with 0.3.6: 47 to 50 s). p50 3.6 to 5.9 s, p95 11.6 to 13.9 s. The burst time still grows with the files in the folder of the day (2,500 to 3,000 for each source after 40 minutes; at this rate, one pair moves about 108,000 files in a day, 10 times the expected volume of 10,000 messages a day).

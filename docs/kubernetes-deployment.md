@@ -31,12 +31,12 @@ The pod reads the Secret at start: after you change a password, restart it
 ## Verify the chart before you use it
 
 ```sh
-cosign verify ghcr.io/tokitaari/charts/omb:0.3.6 \
+cosign verify ghcr.io/tokitaari/charts/omb:0.3.7 \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The same command with `ghcr.io/tokitaari/omb:0.3.6` verifies the image. In a pipeline that
+The same command with `ghcr.io/tokitaari/omb:0.3.7` verifies the image. In a pipeline that
 promotes a version (for example the pull request that raises `targetRevision`), run both before
 the merge. Flux can check the chart's signature on every sync (`OCIRepository` with
 `spec.verify.provider: cosign`); for the image, admission controllers such as Kyverno or the Sigstore
@@ -100,7 +100,7 @@ ready. Whenever a credential changes, the role restarts the pod. It uses the sam
 can drive both. Details and variables: [deploy/ansible/README.md](../deploy/ansible/README.md).
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.3.6'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.3.7'
 ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-vault-pass
 ```
 
@@ -118,7 +118,7 @@ use Ansible Runner internally. The execution environment needs `helm`, the colle
 kubectl create namespace omb
 kubectl -n omb create secret generic omb-credentials \
   --from-literal=RABBITMQ_PASSWORD=... --from-literal=IBMMQ_PASSWORD=... --from-literal=OMB_DB_PASSWORD=...
-helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.6 -n omb \
+helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.7 -n omb \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml --wait
 ```
 

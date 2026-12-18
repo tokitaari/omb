@@ -18,6 +18,9 @@ import org.junit.jupiter.api.Test;
  * <p>
  * An SMB endpoint uses the SMB client settings of the bridge, which switch off directory leases:
  * with them, the client served old directory listings (T-216).
+ * <p>
+ * A delivered file goes to a folder for each day under {@code .done}, so no folder grows without
+ * limit; Samba renames into a big folder slowly (T-219).
  */
 class SmbSourceUriTest {
 
@@ -57,5 +60,21 @@ class SmbSourceUriTest {
         assertThat(config.getTransactTimeout()).isEqualTo(60_000);
         assertThat(config.getSocketFactory())
                 .isInstanceOf(com.hierynomus.protocol.commons.socket.ProxySocketFactory.class);
+    }
+
+    /** T-219 */
+    @Test
+    void movesDeliveredFilesToAFolderForEachDay() {
+        assertThat(routes.sourceUri(source(null)))
+                .contains("&move=.done/${date:now:yyyy-MM-dd}/${file:name}")
+                .doesNotContain("delete=true");
+    }
+
+    /** T-219 */
+    @Test
+    void deletesDeliveredFilesWithAfterReadDelete() {
+        EndpointDefinition deleting = new EndpointDefinition(EndpointType.SMB, null, null, null, null, "nas", "in",
+                null, io.github.tokitaari.omb.config.AfterRead.DELETE);
+        assertThat(routes.sourceUri(deleting)).contains("&delete=true").doesNotContain("move=");
     }
 }

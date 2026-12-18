@@ -47,6 +47,9 @@ public record BridgeRouteDefinition(
             if (writer != null && writer.stableFor() != null) {
                 throw new IllegalArgumentException("route '" + id + "': stable-for applies only to the source");
             }
+            if (writer != null && writer.doneRetention() != null) {
+                throw new IllegalArgumentException("route '" + id + "': done-retention applies only to the source");
+            }
             if (writer != null && !EndpointDefinition.isBlank(writer.subscription())) {
                 throw new IllegalArgumentException("route '" + id + "': subscription applies only to the source");
             }

@@ -44,7 +44,8 @@ omb:
         type: smb
         connection: local
         directory: outbox
-        after-read: move          # default; moves delivered files to outbox/.done ("delete" removes them)
+        after-read: move          # default; moves delivered files to outbox/.done/<yyyy-MM-dd> ("delete" removes them)
+        done-retention: 30d       # optional; deletes moved files older than 30 days (absent keeps them)
       target:
         type: rabbitmq
         queue: omb.files
