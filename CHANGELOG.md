@@ -43,6 +43,9 @@ change.
   sentence length and the approved words of the guides.
 - This changelog is now in Simplified Technical English, also the entries of earlier versions
   (#63). The content of the entries did not change. `DocsStyleTest` also examines this file.
+- The test catalog `docs/testing/test-catalog.md` is now in Simplified Technical English (#64).
+  Long entries are now lists with short sentences. The label "Proves" is now "Purpose". The test
+  ids, commands, results and dates did not change. `DocsStyleTest` also examines this file.
 
 ### Fixed
 - The inventory example in the README of the Ansible collection used the environment variable

@@ -1,122 +1,149 @@
 # Test catalog
 
-Every automated test, what it proves and how it is set up, for review.
-Run all tests with `mvn verify` (Docker must be running; containers start automatically).
+This catalog lists each automated test for review: what it shows, and how it is set up. It also
+lists the manual live checks and the results of each run.
+
+To run all tests, use `mvn verify`. Docker must run. The tests start their containers
+automatically.
 
 ## Test infrastructure
 
-`src/test/java/io/github/tokitaari/omb/support/TestInfrastructure.java` starts these
-containers once per test JVM, with the same images and versions as `docker-compose.yml`:
+`src/test/java/io/github/tokitaari/omb/support/TestInfrastructure.java` starts these containers
+one time for each test JVM. It uses the same images and versions as `docker-compose.yml`:
 
-| Container | Image | Settings used by tests |
+| Container | Image | Settings that the tests use |
 |---|---|---|
 | RabbitMQ | `rabbitmq:4.4.1-management` | default Testcontainers admin user |
 | IBM MQ | `icr.io/ibm-messaging/mq:10.0.1.0-r2` | QM `QM1`, channel `DEV.APP.SVRCONN`, user `app` |
 | Samba | `dockurr/samba:4.23.10` | share `Shared`, user `omb` |
 | PostgreSQL | `postgres:18.7` | database `omb`, user `omb` (duplicate detection) |
 
-At start-up it also defines the IBM MQ queues `DEV.OMB.IN`, `DEV.OMB.OUT`, `DEV.OMB.LATE`,
-`DEV.OMB.POISON`, `DEV.OMB.DLQ`, `DEV.OMB.MQSTR`, `DEV.OMB.JMS` and `DEV.OMB.DEDUP` with `runmqsc` (the developer image authorises user `app` for `DEV.**`).
+At start, it also makes these IBM MQ queues with `runmqsc`: `DEV.OMB.IN`, `DEV.OMB.OUT`,
+`DEV.OMB.LATE`, `DEV.OMB.POISON`, `DEV.OMB.DLQ`, `DEV.OMB.MQSTR`, `DEV.OMB.JMS` and
+`DEV.OMB.DEDUP`. The developer image gives user `app` access to `DEV.**`.
 
-Bridge tests observe the bridge only from the outside: `support/BrokerClient.java` puts and
-gets messages with its own IBM MQ JMS and RabbitMQ connections, independent of the code under test.
-Each bridge test class gets its own Spring context with one route (`@DirtiesContext`), so routes
-of different classes never compete for the same queue.
+Bridge tests look at the bridge only from the outside. `support/BrokerClient.java` puts and gets
+messages with its own IBM MQ JMS and RabbitMQ connections, independent of the code under test.
+Each bridge test class gets its own Spring context with one route (`@DirtiesContext`). Thus routes
+of different classes never read from the same queue.
 
-The test SMB share is registered as connection `test` (`omb.smb.test.*`). `BrokerClient` writes,
+The test SMB share has the connection name `test` (`omb.smb.test.*`). `BrokerClient` writes,
 lists and reads files on it with its own smbj client.
 
-Tests of named RabbitMQ and IBM MQ connections also use `support/SecondBrokers.java`: a second
-RabbitMQ broker and a second IBM MQ queue manager `QM2` (same images), with the QM2 queues
-`DEV.OMB.NC.OUT`, `DEV.OMB.NC.POISON`, `DEV.OMB.NC.DLQ` and `DEV.OMB.NC.RELOAD`. `BrokerClient`
-can be created for them, so tests check on which broker a message arrived.
+Tests of named RabbitMQ and IBM MQ connections also use `support/SecondBrokers.java`. It starts a
+second RabbitMQ broker and a second IBM MQ queue manager `QM2` (same images). QM2 has the queues
+`DEV.OMB.NC.OUT`, `DEV.OMB.NC.POISON`, `DEV.OMB.NC.DLQ` and `DEV.OMB.NC.RELOAD`. The tests can
+make a `BrokerClient` for these brokers. Thus they can examine on which broker a message arrived.
 
-Tests of the Azure Service Bus connector use `support/ServiceBusInfrastructure.java`, which starts the
-official emulator `mcr.microsoft.com/azure-messaging/servicebus-emulator:latest` with SQL Server
-`mcr.microsoft.com/mssql/server:2022-latest` once per test JVM, only when such a test runs. The emulator
-cannot create entities at runtime; queues, topics and subscriptions come from
-`src/test/resources/servicebus/emulator-config.json`: `sb.in`, `sb.out` (duplicate detection, 5 minutes,
-the emulator's maximum), `sb.lock` (5 s lock, one delivery allowed), `sb.session.in`, `sb.session.out` and `sb.session.dl`
-(sessions), `sb.dlq` (duplicate detection, two deliveries allowed), `sb.dlq.topic` (two deliveries), `sb.dl.src`, topic `sb.topic` with subscriptions `omb` and `check`, topic `sb.topic.dl` with subscription `omb`. It is registered as connection `test`
-(`omb.servicebus.test.connection-string`, a reference to the variable that holds the emulator's
-connection string).
+Tests of the Azure Service Bus connector use `support/ServiceBusInfrastructure.java`. It starts
+the official emulator `mcr.microsoft.com/azure-messaging/servicebus-emulator:latest` with SQL
+Server `mcr.microsoft.com/mssql/server:2022-latest`, one time for each test JVM, and only when such
+a test runs. The emulator cannot make entities while it runs. The queues, topics and subscriptions
+come from `src/test/resources/servicebus/emulator-config.json`:
 
-Connection details are injected into the Spring context with `@DynamicPropertySource`.
-No mocks are used: every test talks to a real broker or share.
+| Entity | Settings |
+|---|---|
+| `sb.in` | |
+| `sb.out` | duplicate detection, 5 minutes (the maximum of the emulator) |
+| `sb.lock` | 5 s lock, one delivery |
+| `sb.session.in`, `sb.session.out`, `sb.session.dl` | sessions |
+| `sb.dlq` | duplicate detection, two deliveries |
+| `sb.dlq.topic` | two deliveries |
+| `sb.dl.src` | |
+| topic `sb.topic` | subscriptions `omb` and `check` |
+| topic `sb.topic.dl` | subscription `omb` |
+
+The emulator has the connection name `test` (`omb.servicebus.test.connection-string`, a reference
+to the variable with the connection string of the emulator).
+
+`@DynamicPropertySource` gives the connection details to the Spring context. The tests use no
+mocks: each test uses a real broker or share.
 
 ## Tests
 
 ### T-01 IBM MQ round trip
 - Class: `IbmMqRoundTripIT.messageSentToIbmMqCanBeReceivedAgain`
-- Proves: the `ibmmq` Camel component (IBM MQ Jakarta client, transacted sessions) can put and get messages.
-- Steps: put a text message with a random payload to `DEV.QUEUE.1`; receive from the same queue (timeout 10 s).
-- Expected: the received body equals the sent payload.
+- Purpose: the `ibmmq` Camel component (IBM MQ Jakarta client, transacted sessions) can put and get messages.
+- Steps: put a text message with a random payload to `DEV.QUEUE.1`. Receive from the same queue (timeout 10 s).
+- Expected: the received body is the same as the sent payload.
 
 ### T-02 RabbitMQ round trip
 - Class: `RabbitMqRoundTripIT.messageSentToRabbitMqCanBeReceivedAgain`
-- Proves: Camel `spring-rabbitmq` can publish and consume using the Spring Boot RabbitMQ connection.
-- Steps: declare durable queue `omb.smoke`; publish a random payload to the default exchange with routing key `omb.smoke`; receive from the queue (timeout 10 s).
-- Expected: the received body equals the sent payload.
-- Note: queues are declared explicitly; the bridge does not create broker topology implicitly.
+- Purpose: Camel `spring-rabbitmq` can publish and consume with the Spring Boot RabbitMQ connection.
+- Steps: declare the durable queue `omb.smoke`. Publish a random payload to the default exchange with routing key `omb.smoke`. Receive from the queue (timeout 10 s).
+- Expected: the received body is the same as the sent payload.
+- Note: the test declares the queues itself. The bridge does not make broker topology.
 
 ### T-03 SMB round trip
 - Class: `SmbRoundTripIT.fileWrittenToShareCanBeReadAgain`
-- Proves: Camel `smb` can write to and read from a Samba share with user/password authentication.
-- Steps: write `message.txt` with a random payload to a fresh directory `smoke-<uuid>` on `Shared`; poll the directory with `delete=true` (timeout 10 s).
-- Expected: the read content equals the written payload.
+- Purpose: Camel `smb` can write to and read from a Samba share with user/password authentication.
+- Steps: write `message.txt` with a random payload to a new directory `smoke-<uuid>` on `Shared`. Poll the directory with `delete=true` (timeout 10 s).
+- Expected: the read content is the same as the written payload.
 
 ### T-04 Health endpoint
 - Class: `HealthEndpointIT.healthReportsRabbitMqAndIbmMqAsUp`
-- Proves: `/actuator/health` (used later by Kubernetes probes) reports both broker connections.
-- Steps: start the app on a random port; GET `/actuator/health` on the management port as a local admin (HTTP Basic); parse the JSON.
-- Expected: `status`, `components.rabbit.status` and `components.jms.status` are `UP`; `components.jms.details.provider` contains `IBM MQ`.
+- Purpose: `/actuator/health` (for the Kubernetes probes) shows the two broker connections.
+- Steps: start the application on a random port. GET `/actuator/health` on the management port as a local admin (HTTP Basic). Parse the JSON.
+- Expected: `status`, `components.rabbit.status` and `components.jms.status` are `UP`. `components.jms.details.provider` contains `IBM MQ`.
 
 ### T-05 Route configuration validation (unit test)
 - Class: `config.BridgeRouteValidationTest` (16 tests)
-- Proves: incomplete or dangerous route definitions are rejected at start-up instead of silently losing messages.
-- Cases: complete route gets defaults (retry forever, 1 s initial delay, 1 min max delay, no dead letter); missing id; missing source or target (message names the route); IBM MQ endpoint without queue; RabbitMQ endpoint without queue or routing key; finite retries without dead-letter endpoint; duplicate route ids; IBM MQ endpoints default to `message-format: mqstr` and accept `jms`; `message-format` on a RabbitMQ endpoint is rejected; SMB endpoint without connection or directory; SMB source defaults to `after-read: move`; route referencing an undefined SMB connection (message names route and connection); SMB connection without host, share or username, default port 445; route ids with characters other than letters, digits, `.`, `_`, `-` or longer than 100 characters; `stable-for` only on SMB sources (not on targets, dead letters or other endpoint types) and not negative; `retention` only on dead-letter endpoints and positive; `done-retention` only on SMB sources with `after-read: move` and at least `1d` (T-220).
-- Expected: `IllegalArgumentException` with a message naming the problem; defaults as listed.
+- Purpose: the bridge refuses incomplete or dangerous route definitions at start. It does not lose messages without a message.
+- Cases:
+  - A complete route gets defaults: retry always, 1 s initial delay, 1 min max delay, no dead letter.
+  - Missing id. Missing source or target (the message gives the route).
+  - IBM MQ endpoint without queue. RabbitMQ endpoint without queue or routing key.
+  - Finite retries without dead-letter endpoint. Duplicate route ids.
+  - IBM MQ endpoints use `message-format: mqstr` by default and accept `jms`. `message-format` on a RabbitMQ endpoint is refused.
+  - SMB endpoint without connection or directory. SMB source uses `after-read: move` by default.
+  - A route that uses an undefined SMB connection (the message gives the route and the connection).
+  - SMB connection without host, share or username. Default port 445.
+  - Route ids with characters other than letters, digits, `.`, `_`, `-`, or longer than 100 characters.
+  - `stable-for` only on SMB sources (not on targets, dead letters or other endpoint types), and not negative.
+  - `retention` only on dead-letter endpoints, and positive.
+  - `done-retention` only on SMB sources with `after-read: move`, and a minimum of `1d` (T-220).
+- Expected: `IllegalArgumentException` with a message that gives the problem. Defaults as listed.
 
 ### T-06 IBM MQ → RabbitMQ: transformed and in order
 - Class: `bridge.IbmMqToRabbitMqBridgeIT.forwardsAllMessagesTransformedAndInOrder`
 - Route: `DEV.OMB.IN` → RabbitMQ queue `omb.out`, filter `${body} startsWith 'keep'`, transform `${body.toUpperCase()}`.
-- Steps: put 50 messages `keep-0` … `keep-49` to `DEV.OMB.IN`; receive 50 from `omb.out` (timeout 30 s).
+- Steps: put 50 messages `keep-0` … `keep-49` to `DEV.OMB.IN`. Receive 50 from `omb.out` (timeout 30 s).
 - Expected: exactly `KEEP-0` … `KEEP-49`, in that order.
 
 ### T-07 Filter drops non-matching messages
 - Class: `bridge.IbmMqToRabbitMqBridgeIT.dropsMessagesRejectedByTheFilter`
-- Steps: put `drop-me`, then `keep-marker`; try to receive 2 messages from `omb.out` (timeout 5 s); check the source queue.
-- Expected: only `KEEP-MARKER` arrives; `DEV.OMB.IN` is empty (the dropped message was consumed, not stuck).
+- Steps: put `drop-me`, then `keep-marker`. Try to receive 2 messages from `omb.out` (timeout 5 s). Examine the source queue.
+- Expected: only `KEEP-MARKER` arrives. `DEV.OMB.IN` is empty: the route read the dropped message, and the message did not stay in the queue.
 
 ### T-08 Transformer
-- Covered by T-06 (every body is upper-cased) and T-11 (`substring`).
+- T-06 (each body in upper case) and T-11 (`substring`) test the transformer.
 
 ### T-09 RabbitMQ → IBM MQ: unchanged and in order
 - Class: `bridge.RabbitMqToIbmMqBridgeIT.forwardsAllMessagesUnchangedAndInOrder`
 - Route: RabbitMQ queue `omb.in` → `DEV.OMB.OUT`, no filter or transformer.
-- Steps: publish 50 messages `message-0` … `message-49` to `omb.in`; receive 50 from `DEV.OMB.OUT` (timeout 30 s).
-- Expected: exactly the sent bodies in the same order; `omb.in` is empty afterwards.
+- Steps: publish 50 messages `message-0` … `message-49` to `omb.in`. Receive 50 from `DEV.OMB.OUT` (timeout 30 s).
+- Expected: exactly the sent bodies, in the same order. After this, `omb.in` is empty.
 
 ### T-10 Guaranteed delivery when the target is not ready
 - Class: `bridge.GuaranteedDeliveryIT.messageIsDeliveredOnceTheTargetBecomesAvailable`
 - Route: `DEV.OMB.LATE` → RabbitMQ queue `omb.late`, retry delay 200 ms to 500 ms.
-- Steps: make sure `omb.late` does not exist; put one message; wait 3 s; declare `omb.late`; receive (timeout 10 s).
-- Expected: the message arrives exactly once.
-- Why it matters: RabbitMQ accepts and silently drops messages that match no queue. The bridge publishes with `mandatory` and publisher confirms, treats a returned message as a failure and keeps the source message until it is delivered.
-- Mutation check (2026-12-09): with the "returned message" check disabled in `ReliableRabbitSender`, this test fails (message lost), so the test does detect the loss.
+- Steps: make sure that `omb.late` does not exist. Put one message. Wait 3 s. Declare `omb.late`. Receive (timeout 10 s).
+- Expected: the message arrives exactly one time.
+- Why it is important: RabbitMQ accepts messages that agree with no queue, and drops them without an error. The bridge publishes with `mandatory` and publisher confirms. It handles a returned message as a failure, and keeps the source message until the delivery is done.
+- Mutation check (2026-12-09): with the "returned message" check off in `ReliableRabbitSender`, this test fails (message lost). Thus the test finds the loss.
 
 ### T-11 Poison message goes to the dead-letter queue
 - Class: `bridge.DeadLetterIT.poisonMessageGoesToDeadLetterQueueAndFollowingMessagesAreDelivered`
 - Route: `DEV.OMB.POISON` → RabbitMQ queue `omb.poison`, transform `${body.substring(6)}`, 2 retries from 100 ms, dead letter IBM MQ `DEV.OMB.DLQ`.
-- Steps: put `bad` (transform fails), then `hello world`.
-- Expected: `omb.poison` receives only `world`; `DEV.OMB.DLQ` receives `bad` unchanged (original message, not a partially processed one). Since PR #25 the failing transform is a message error, so `bad` is parked after the first attempt instead of after the 2 retries.
+- Steps: put `bad` (the transform fails), then `hello world`.
+- Expected: `omb.poison` receives only `world`. `DEV.OMB.DLQ` receives `bad` without changes (the original message, not a partly processed message). From PR #25, the failed transform is a message error. Thus `bad` goes to the dead-letter queue after the first attempt, not after the 2 retries.
 
 ### T-12 IBM MQ target writes plain MQSTR by default
 - Class: `bridge.IbmMqMessageFormatIT.writesPlainMqstrWithoutRfh2ByDefault`
-- Route: RabbitMQ `omb.fmt.mqstr` → `DEV.OMB.MQSTR` (no `message-format`, so default).
-- Steps: publish raw bytes `grüße aus rabbitmq` without content type (as non-Java producers do); receive from `DEV.OMB.MQSTR` with MQMD read enabled.
-- Expected: MQMD format `MQSTR` (no RFH2 header); body equals the sent text including umlauts (UTF-8).
-- Mutation check (2026-12-09): with the MQSTR branch disabled, this test fails.
+- Route: RabbitMQ `omb.fmt.mqstr` → `DEV.OMB.MQSTR` (no `message-format`, thus the default).
+- Steps: publish the raw bytes `grüße aus rabbitmq` without content type (as producers without Java do). Receive from `DEV.OMB.MQSTR` with MQMD read on.
+- Expected: MQMD format `MQSTR` (no RFH2 header). The body is the same as the sent text, also the umlauts (UTF-8).
+- Mutation check (2026-12-09): with the MQSTR branch off, this test fails.
 
 ### T-13 IBM MQ target keeps JMS format when configured
 - Class: `bridge.IbmMqMessageFormatIT.keepsJmsRfh2HeaderWhenConfigured`
@@ -126,8 +153,8 @@ No mocks are used: every test talks to a real broker or share.
 ### T-14 Duplicates are delivered only once, ids stored in PostgreSQL
 - Class: `bridge.DuplicateDetectionIT.deliversEachSourceMessageIdOnlyOnceAndStoresItPersistently`
 - Route: RabbitMQ `omb.dedup` → `DEV.OMB.DEDUP`.
-- Steps: publish `first` (id `id-1`), `duplicate of first` (id `id-1`), `second` (id `id-2`); try to receive 3 messages (timeout 10 s); query `CAMEL_MESSAGEPROCESSED`.
-- Expected: exactly `first`, `second`; table holds `id-1`, `id-2` for processor `dedup`.
+- Steps: publish `first` (id `id-1`), `duplicate of first` (id `id-1`), `second` (id `id-2`). Try to receive 3 messages (timeout 10 s). Query `CAMEL_MESSAGEPROCESSED`.
+- Expected: exactly `first` and `second`. The table has `id-1` and `id-2` for the processor `dedup`.
 - Mutation check (2026-12-09): with `skipDuplicate(false)` this test fails.
 
 ### T-15 Messages without id are never dropped as duplicates
@@ -158,7 +185,7 @@ No mocks are used: every test talks to a real broker or share.
 - Route: RabbitMQ `omb.to.files` → SMB `test:/inbox`, `file-name: msg-${header.CamelSpringRabbitmqMessageId}.txt`.
 - Steps: publish `Lieferschein 1` (id `a1`) and `Lieferschein 2` (id `a2`); wait up to 15 s for the directory listing.
 - Expected: `inbox` contains exactly `msg-a1.txt`, `msg-a2.txt` (no temporary `.omb-tmp-*` file left) with the sent content.
-- Limitation: that a reader never sees a half-written file is ensured by writing under a hidden temporary name and renaming; the test checks that only complete files remain, not the intermediate state.
+- Limitation: the bridge writes each file under a hidden temporary name and then renames it. Thus a reader never sees a half-written file. The test checks only that complete files remain. It does not check the intermediate state.
 
 ### T-20 `$simple{...}` file-name expressions from Spring configuration
 - Class: `bridge.SmbFileNameIT.simpleExpressionsInSpringConfigurationAreEvaluatedByCamel`
@@ -170,7 +197,7 @@ No mocks are used: every test talks to a real broker or share.
 - Class: `bridge.SmbFileNameIT.invalidFileNameIsRejectedAndMessageParkedInsteadOfLost`
 - Route: RabbitMQ `omb.fn.bad` → SMB `test:/fn-bad`, `file-name: bad:name.txt`, 1 retry, dead letter RabbitMQ `omb.fn.dlq`.
 - Expected: the message arrives in `omb.fn.dlq`; `fn-bad` contains no file.
-- Background: found in the live check. `${date:now:...}` in Spring configuration became `now:...`; the colon made SMB write the content into an alternate data stream of an empty file, the message was acknowledged and the data was effectively lost. Before the fix this test failed.
+- Background: the live check found this problem. Spring configuration changed `${date:now:...}` to `now:...`. Because of the colon, SMB wrote the content into an alternate data stream of an empty file. The bridge acknowledged the message, and the data was lost. Before the fix, this test failed.
 
 ### T-22 SMB file-name validation (unit test)
 - Class: `bridge.SmbFileNameValidationTest#acceptsValidNames`, `#rejectsInvalidNames` (15 cases; T-124 adds more)
@@ -178,7 +205,7 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-23 Health groups for Kubernetes probes
 - Class: `ObservabilityIT.livenessIgnoresBrokersAndReadinessChecksThem`
-- Expected: `/actuator/health/liveness` is `UP` and contains none of `rabbit`, `jms`, `db` (a broker outage must not restart the pod); `/actuator/health/readiness` is `UP` and contains `rabbit`, `jms` and `db`.
+- Expected: `/actuator/health/liveness` is `UP` and contains none of `rabbit`, `jms`, `db`. A broker outage must not restart the pod. `/actuator/health/readiness` is `UP` and contains `rabbit`, `jms` and `db`.
 
 ### T-24 Prometheus metrics per route
 - Class: `ObservabilityIT.prometheusCountsDeliveredMessagesPerRoute`
@@ -188,33 +215,44 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-25 Helm chart render tests
 - Script: `deploy/helm/omb/tests/test_chart.py` (13 tests, see also T-34, T-48 and T-118), run with `python3 -m unittest discover -s deploy/helm/omb/tests` (needs `helm`).
-- Expected: `helm lint --strict` passes; one replica with `Recreate` strategy; `replicaCount=2` is refused with "replicaCount must be 1"; liveness, readiness and startup probes on the `management` port use the actuator health groups; routes come from a ConfigMap mounted at `/config` and loaded via `SPRING_CONFIG_ADDITIONAL_LOCATION`; passwords come from the (existing) Secret via `secretKeyRef`, never from the ConfigMap; pod runs as non-root with read-only root filesystem, no privilege escalation and an `emptyDir` for `/tmp`; Service carries Prometheus scrape annotations; `ServiceMonitor` only when enabled.
+- Expected:
+  - `helm lint --strict` passes.
+  - The chart has one replica with the `Recreate` strategy. The chart refuses `replicaCount=2` with "replicaCount must be 1".
+  - The liveness, readiness and startup probes on the `management` port use the actuator health groups.
+  - The routes come from a ConfigMap at `/config`. `SPRING_CONFIG_ADDITIONAL_LOCATION` loads them.
+  - The passwords come from the (existing) Secret through `secretKeyRef`, never from the ConfigMap.
+  - The pod runs as non-root, with a read-only root filesystem, no privilege escalation and an `emptyDir` for `/tmp`.
+  - The Service has Prometheus scrape annotations. The chart creates a `ServiceMonitor` only when it is enabled.
 
 ### T-26 to T-30 End-to-end test in kind
-- Script: `e2e/kind-e2e.sh` (creates or reuses kind cluster `omb-e2e`, loads the images, deploys `e2e/infra.yaml` with RabbitMQ, IBM MQ, Samba and PostgreSQL, installs the chart with `e2e/values-e2e.yaml`).
+- Script: `e2e/kind-e2e.sh`. It creates or uses the kind cluster `omb-e2e` and loads the images. It deploys `e2e/infra.yaml` with RabbitMQ, IBM MQ, Samba and PostgreSQL. Then it installs the chart with `e2e/values-e2e.yaml`.
 - T-26: the chart installs and the bridge pod becomes ready.
 - T-27: a message put to IBM MQ `DEV.QUEUE.1` with `amqsput` arrives upper-cased in RabbitMQ `e2e.out`.
 - T-28: a RabbitMQ message becomes file `inbox/e2e-k8s-1.txt` on the share; a file uploaded to `outbox` arrives in `DEV.QUEUE.2` and is moved to `outbox/.done`.
-- T-29: the bridge pod is deleted and 20 messages are published while it is gone; the new pod writes all 20 files, `e2e.in` ends empty, and there is never more than one bridge pod.
-- T-30: RabbitMQ is scaled to 0; the bridge pod becomes not ready but is not restarted (restart count 0), and becomes ready again after RabbitMQ is back.
+- T-29: the test deletes the bridge pod and publishes 20 messages while the pod is gone. The new pod writes all 20 files, and `e2e.in` is empty at the end. At no time is there more than one bridge pod.
+- T-30: the test scales RabbitMQ to 0. The bridge pod becomes not ready, but Kubernetes does not restart it (restart count 0). When RabbitMQ is back, the pod becomes ready again.
 
 ### T-31 RabbitMQ dead letter carries failure details and is counted
 - Class: `bridge.DeadLetterDetailsIT.rabbitMqDeadLetterCarriesFailureDetailsAndIsCounted`
-- Route `dli-rabbit`: RabbitMQ `omb.dli.in` → missing queue `omb.dli.missing`, 2 retries from 50 ms, dead letter RabbitMQ `omb.dli.dlq`. (Until PR #25 a failing transform caused the failure; that is now a message error, parked after one attempt, so a failure of the surroundings is used to test the retries.)
+- Route `dli-rabbit`: RabbitMQ `omb.dli.in` → missing queue `omb.dli.missing`, 2 retries from 50 ms, dead letter RabbitMQ `omb.dli.dlq`.
+- Note: until PR #25, a failing transform caused the failure. Now that is a message error, and the bridge parks it after one attempt. Thus the test uses a failure of the surroundings to test the retries.
 - Steps: check `/actuator/prometheus` shows `omb_dead_letters_total{route="dli-rabbit"} 0.0` before any failure; publish `bad`.
 - Expected: `omb.dli.dlq` receives `bad` with headers `ombDeadLetterRoute=dli-rabbit`, `ombDeadLetterSource=rabbitmq:omb.dli.in`, `ombDeadLetterAttempts=3`, `ombDeadLetterKind=retries-exhausted`, `ombDeadLetterReason` containing `unroutable`, `ombDeadLetterFailedAt` between test start and now; the counter becomes `1.0`.
 - First run before the implementation: failed (no metric, no headers). The first implementation reported `ombDeadLetterAttempts=1`, because `useOriginalMessage()` drops the redelivery header; the count is now kept in an exchange property.
 
 ### T-32 IBM MQ dead letter carries failure details as message properties
 - Class: `bridge.DeadLetterDetailsIT.ibmMqDeadLetterCarriesFailureDetailsAsMessageProperties`
-- Route `dli-mq`: RabbitMQ `omb.dli.mq.in` → missing queue `omb.dli.missing`, 1 retry, dead letter IBM MQ `DEV.OMB.DLQINFO` (default `message-format`, i.e. mqstr).
+- Route `dli-mq`: RabbitMQ `omb.dli.mq.in` → missing queue `omb.dli.missing`, 1 retry, dead letter IBM MQ `DEV.OMB.DLQINFO` (default `message-format`, which is mqstr).
 - Steps: publish `oops`; receive from `DEV.OMB.DLQINFO` with JMS and read all properties.
 - Expected: body `oops`; properties `ombDeadLetterRoute=dli-mq`, `ombDeadLetterSource=rabbitmq:omb.dli.mq.in`, `ombDeadLetterAttempts=2`, `ombDeadLetterKind=retries-exhausted`, `ombDeadLetterReason` containing `unroutable`.
-- Background: with plain MQSTR (`targetClient=1`, also tried `messageBody=1`) IBM MQ dropped all properties; the test failed until IBM MQ dead letters were written in JMS format.
+- Background: with plain MQSTR (`targetClient=1`, also with `messageBody=1`), IBM MQ removed all properties. The test failed until the bridge wrote IBM MQ dead letters in JMS format.
 
 ### T-33 Dead-letter details (unit test)
 - Class: `bridge.DeadLetterDetailsTest` (3 tests)
-- Expected: sources are described as `ibmmq:<queue>`, `rabbitmq:<queue>`, `smb:<connection>:<directory>`; the reason is `<exception class>: <message>`, `unknown` without exception, and is cut to 1000 characters ending in `...`; an IBM MQ dead-letter endpoint is switched to JMS format, other endpoints stay unchanged.
+- Expected:
+  - The sources are `ibmmq:<queue>`, `rabbitmq:<queue>` and `smb:<connection>:<directory>`.
+  - The reason is `<exception class>: <message>`, or `unknown` without an exception. The bridge cuts it to 1000 characters that end in `...`.
+  - The bridge changes an IBM MQ dead-letter endpoint to JMS format. Other endpoints stay the same.
 
 ### T-34 Dead-letter alert rule (chart test)
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_dead_letter_alert_is_optional_and_fires_on_any_new_dead_letter`
@@ -222,20 +260,27 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-35 to T-38 Dead letters: list, resend, delete
 - Class: `deadletter.DeadLetterResendIT` (4 tests)
-- Routes: `rs-rabbit` (RabbitMQ → missing RabbitMQ queue, dead letter RabbitMQ), `rs-mq` (IBM MQ → missing RabbitMQ queue, dead letter IBM MQ), `rs-smb` (SMB `rs-in` → missing RabbitMQ queue, dead letter SMB `rs-dlq`); 1 retry each.
-- T-35 `rabbitMqDeadLettersAreListedResentAndDeleted`: two messages are parked; listing twice returns the same ids in the same order (listing removes nothing); after declaring the target queue, resending the first delivers exactly `first`, deleting the second removes it without delivery; the dead-letter queue is then empty, and resending a deleted id fails with `DeadLetterNotFoundException`.
+- Routes, each with 1 retry:
+  - `rs-rabbit`: RabbitMQ → missing RabbitMQ queue, dead letter RabbitMQ.
+  - `rs-mq`: IBM MQ → missing RabbitMQ queue, dead letter IBM MQ.
+  - `rs-smb`: SMB `rs-in` → missing RabbitMQ queue, dead letter SMB `rs-dlq`.
+- T-35 `rabbitMqDeadLettersAreListedResentAndDeleted`: the bridge parks two messages. Two listings return the same ids in the same order, so a listing removes nothing. The test then declares the target queue. A resend of the first message delivers exactly `first`. A delete of the second message removes it without delivery. Then the dead-letter queue is empty. A resend of a deleted id fails with `DeadLetterNotFoundException`.
 - T-36 `ibmMqDeadLetterIsResentToTheSourceQueue`: the parked message shows `ombDeadLetterSource=ibmmq:DEV.OMB.RS.IN`; after resend it is delivered and the dead-letter queue is empty.
-- T-37 `smbDeadLetterFileIsResentToTheSourceDirectoryUnderItsName`: the dead letter is listed as `order-1.txt`; after resend the file is delivered, is gone from `rs-dlq` and appears in `rs-in/.done/<today>` under its original name.
+- T-37 `smbDeadLetterFileIsResentToTheSourceDirectoryUnderItsName`: the list shows the dead letter as `order-1.txt`. After the resend, the bridge delivers the file. The file is gone from `rs-dlq` and is in `rs-in/.done/<today>` under its original name.
 - T-38 `unknownRoutesAndRoutesWithoutDeadLetterAreRejected`: unknown route → `DeadLetterNotFoundException`; id `../etc/passwd` → `IllegalArgumentException` (no path traversal or JMS selector injection).
-- Found while writing: listing RabbitMQ dead letters left them unacknowledged, because Spring caches channels and closing a cached channel does not return the messages; they are now rejected with requeue explicitly (T-35 failed before).
+- Found during the work: a listing of RabbitMQ dead letters left them unacknowledged. Spring caches channels, and when it closes a cached channel, the messages do not go back. Now the bridge rejects them with requeue. Before the fix, T-35 failed.
 
 ### T-39 to T-44 Web UI
-- Class: `ui.WebUiIT` (6 tests, MockMvc against the full application); route `ui-rabbit` (RabbitMQ → initially missing queue, dead letter RabbitMQ `omb.ui.dlq`); local users `vera` (viewer, bcrypt hash) and `olga` (operator, `{noop}`).
+- Class: `ui.WebUiIT` (6 tests, MockMvc against the full application).
+- Route `ui-rabbit`: RabbitMQ → queue that is missing at the start, dead letter RabbitMQ `omb.ui.dlq`.
+- Local users: `vera` (viewer, bcrypt hash) and `olga` (operator, `{noop}`).
 - T-39 `anonymousUsersMustLogIn`: `/` redirects to `/login`; the login page has the form. (Probes and metrics moved to the management port: T-04, T-23, T-129.)
 - T-40 `localUsersLogInWithHashedOrPlainPasswordsAndWrongPasswordsFail`: both users log in with their roles; wrong password and unknown user are refused.
-- T-41 `viewerSeesRoutesAndConnectionsButCannotOperate`: overview shows route, source, target, `Started` and the connections; stop (403), dead letters (403) and audit log (403) are refused; the route keeps running.
-- T-42 `operatorStopsAndStartsARouteThatStaysStoppedAcrossRestartsAndIsAudited`: POST without CSRF token is refused; stop → Camel status `Stopped` and `OMB_ROUTE_STATE.stopped = true`; start → `Started` and `false`; audit log has `route.stop`, `route.start` by `olga`.
-- T-43 `operatorReviewsResendsAndDeletesDeadLettersAndAdminSeesTheAuditLog`: dead-letter page shows both messages with reason; the overview counts them as dead letters, not as delivered (found in the live check: Camel counts a dead-lettered message as a completed exchange, so the first version showed it as delivered); resend delivers `keep me`, delete removes `drop me`; the admin's audit page lists both actions with user and ids.
+- T-41 `viewerSeesRoutesAndConnectionsButCannotOperate`: the overview shows the route, source, target, `Started` and the connections. The bridge refuses stop, dead letters and audit log (403 each). The route continues to run.
+- T-42 `operatorStopsAndStartsARouteThatStaysStoppedAcrossRestartsAndIsAudited`: the bridge refuses a POST without CSRF token. Stop gives Camel status `Stopped` and `OMB_ROUTE_STATE.stopped = true`. Start gives `Started` and `false`. The audit log has `route.stop` and `route.start` by `olga`.
+- T-43 `operatorReviewsResendsAndDeletesDeadLettersAndAdminSeesTheAuditLog`: the dead-letter page shows the two messages with their reason. The overview counts them as dead letters, not as delivered.
+  - Found in the live check: Camel counts a dead-lettered message as a completed exchange. Thus the first version showed it as delivered.
+  - Resend delivers `keep me`, and delete removes `drop me`. The audit page of the admin shows the two actions with user and ids.
 - T-44 `htmlIsEscaped`: a message body `<script>alert(1)</script>` is shown escaped on the dead-letter page.
 
 ### T-45 OIDC role mapping (unit test)
@@ -249,37 +294,68 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-47 Login with a real OIDC provider
 - Class: `ui.OidcLoginIT` (3 tests), Keycloak 26.4 container with realm `omb` from `src/test/resources/keycloak/omb-realm.json`.
-- Expected: the login page offers "Log in with Keycloak"; `kate` (realm role `omb-operator`) logs in through the Keycloak login form and sees the overview as operator with a Stop button; `nora` (no bridge role) is authenticated by Keycloak but gets 403 from the bridge.
+- Expected:
+  - The login page shows "Log in with Keycloak".
+  - `kate` (realm role `omb-operator`) logs in through the Keycloak login form. She sees the overview as operator, with a Stop button.
+  - Keycloak authenticates `nora` (no bridge role), but the bridge gives 403.
 
 ### T-48 Web UI settings in the Helm chart (chart tests)
 - Script: `deploy/helm/omb/tests/test_chart.py`, tests `test_web_ui_*` and `test_created_secret_holds_the_oidc_client_secret`
-- Expected: local users are read from the Secret named in `ui.usersSecret` (mounted at `/config-users`, added to `SPRING_CONFIG_ADDITIONAL_LOCATION`); OIDC settings become `SPRING_SECURITY_OAUTH2_CLIENT_*_SSO_*` and `OMB_UI_OIDC_*` variables, the client secret comes from the Secret; OIDC without issuer or client id is refused; the chart-created Secret holds `OIDC_CLIENT_SECRET`.
+- Expected:
+  - The bridge reads local users from the Secret in `ui.usersSecret`. The chart mounts it at `/config-users` and adds it to `SPRING_CONFIG_ADDITIONAL_LOCATION`.
+  - OIDC settings become `SPRING_SECURITY_OAUTH2_CLIENT_*_SSO_*` and `OMB_UI_OIDC_*` variables. The client secret comes from the Secret.
+  - The chart refuses OIDC without issuer or client id.
+  - The Secret that the chart creates contains `OIDC_CLIENT_SECRET`.
 
 ### T-49 Configuration as YAML or JSON (unit test)
 - Class: `config.ConfigCodecTest` (10 tests)
-- Expected: the same configuration read from YAML and JSON is equal; writing and reading again gives the same text (canonical form without defaults); unknown keys are reported with their path and the allowed keys (`omb.routes[0].taget: unknown setting (allowed: ...)`); model errors name the property; syntax errors and documents without the root key `omb` are reported; `omb: {}` is an empty configuration; `config/example-routes.yml` and `e2e/values-e2e.yaml` can be read; YAML tags that would create objects are refused; a seed file (Spring `application.yml`) contributes only `omb.routes` and `omb.smb`, and its unknown keys under routes are still reported; Service Bus connections (connection string or namespace) and endpoints (topic, subscription, `sessions: true`) are read and written, `sessions: false` is left out.
+- Expected:
+  - The same configuration from YAML and from JSON is equal.
+  - Write and read again gives the same text (canonical form without defaults).
+  - The codec reports unknown keys with their path and the allowed keys (`omb.routes[0].taget: unknown setting (allowed: ...)`).
+  - Model errors name the property. The codec reports syntax errors and documents without the root key `omb`.
+  - `omb: {}` is an empty configuration.
+  - The codec can read `config/example-routes.yml` and `e2e/values-e2e.yaml`.
+  - The codec refuses YAML tags that create objects.
+  - A seed file (Spring `application.yml`) adds only `omb.routes` and `omb.smb`. The codec still reports its unknown keys under routes.
+  - The codec reads and writes Service Bus connections (connection string or namespace) and endpoints (topic, subscription, `sessions: true`). It leaves out `sessions: false`.
 
 ### T-50 Rules for stored configuration (unit test)
 - Class: `config.ConfigRulesTest` (7 tests)
-- Expected: SMB passwords must be empty or a reference such as `${OMB_SMB_NAS_PASSWORD}` (a plain password gives an error that names the reference to write); the referenced variable must exist; references are resolved for the running bridge; plain passwords are masked as `******` on export; `${...}` in host, queue and other names is refused, while Camel expressions in `filter` and `file-name` may use it. Service Bus connection strings follow the same rules as passwords (reference required, variable must exist, resolved, masked); a namespace (Entra ID) needs no secret.
+- Expected:
+  - SMB passwords must be empty or a reference such as `${OMB_SMB_NAS_PASSWORD}`. For a plain password, the error names the reference to write.
+  - The referenced variable must exist. The running bridge gets the resolved references.
+  - The export masks plain passwords as `******`.
+  - The rules refuse `${...}` in host, queue and other names. Camel expressions in `filter` and `file-name` can use it.
+  - Service Bus connection strings follow the same rules as passwords: reference required, variable must exist, resolved, masked.
+  - A namespace (Entra ID) needs no secret.
 
 ### T-51 JSON schema (unit test)
 - Class: `config.ConfigSchemaTest` (4 tests)
-- Expected: the example configurations and the canonical output are valid against `config-schema/omb-config.schema.json`; documents with unknown keys, wrong types or missing required endpoint fields are invalid; the schema's properties match the record components of the configuration model, so schema and code cannot drift apart; a Service Bus endpoint needs a connection and either a queue or a topic, a Service Bus connection either a connection string or a namespace.
+- Expected:
+  - The example configurations and the canonical output are valid against `config-schema/omb-config.schema.json`.
+  - Documents with unknown keys, wrong types or missing required endpoint fields are not valid.
+  - The properties of the schema agree with the record components of the configuration model. Thus schema and code always agree.
+  - A Service Bus endpoint needs a connection and a queue or a topic. A Service Bus connection needs a connection string or a namespace.
 
 ### T-52 Which routes a change touches (unit test)
 - Class: `configstore.RouteChangesTest` (3 tests)
-- Expected: identical configurations have no changes; a changed SMB connection changes only the routes that use it, an unused connection none; added, changed and removed routes are listed separately (`added: new`, `changed: plain`, `removed: to-nas`).
+- Expected: identical configurations have no changes. A changed SMB connection changes only the routes that use it. An unused connection changes no route. The list shows added, changed and removed routes separately (`added: new`, `changed: plain`, `removed: to-nas`).
 
 ### T-53 to T-59 Database mode: seed, validate, apply without restart, roll back, restore
 - Class: `configstore.ConfigReloadIT` (7 ordered tests), `omb.config.source=database`, seed `src/test/resources/config/reload-seed.yml` with routes `keep`, `change` and `remove` (with dead letter), table `OMB_CONFIG_VERSION` dropped before the start.
 - T-53: the seed becomes version 1 (`system`, active); export starts with `omb:`; mode is `database`; route `change` delivers to `omb.cr.change.out1`.
 - T-54: a typo (`taget`) gives 400 with `omb.routes[2].taget`; a plain SMB password makes validation fail with `omb.smb.nas.password`; still one version, route `remove` still exists.
 - T-55: validating a JSON body gives `valid`, a unified diff (`-        queue: omb.cr.change.out1`, `+    - id: added`, ...) and the changes `added: added`, `changed: change`, `removed: remove`; nothing is stored.
-- T-56: applying with a comment gives version 2; route `keep` is the same Camel route object (not restarted); `remove` and its dead-letter and resend routes are gone; messages flow on `change` (now to `out2`), `added` and `keep`, and nothing on the old targets; comment stored; audit entry `config.apply`.
-- T-57: a change whose route cannot start (invalid Simple filter) gives 409 naming route `change`; no new version; audit entry with outcome `failed`; the previous route `change` delivers again.
+- T-56: apply with a comment gives version 2. Route `keep` is the same Camel route object, so it did not restart. `remove` and its dead-letter and resend routes are gone. Messages go through `change` (now to `out2`), `added` and `keep`, and nothing goes to the old targets. The comment is stored, and there is an audit entry `config.apply`.
+- T-57: a change with a route that cannot start (Simple filter not valid) gives 409 with the route name `change`. There is no new version. The audit entry has the outcome `failed`. The previous route `change` delivers again.
 - T-58: restoring version 1 gives version 3 with the same content and comment `restore of version 1`; route `remove` is back, `added` gone, `change` delivers to `out1`.
-- T-59: operators get 403, anonymous requests 401 (no login redirect); a session request without CSRF token gets 403; HTTP Basic with a local admin works without CSRF token; `?format=json` and `/api/config/schema` answer 200; a wrong Basic password gives 401; the audit log holds the failed Basic login but no entry for each successful Basic request.
+- T-59:
+  - Operators get 403, and anonymous requests get 401 (no login redirect).
+  - A session request without CSRF token gets 403.
+  - HTTP Basic with a local admin works without CSRF token.
+  - `?format=json` and `/api/config/schema` give 200. A wrong Basic password gives 401.
+  - The audit log has the failed Basic login, but no entry for each successful Basic request.
 
 ### T-60 File mode: read-only, passwords masked
 - Class: `configstore.ConfigFileModeIT` (default `omb.config.source=file`, route `file-route` to the SMB test share)
@@ -291,157 +367,376 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-62 Unsafe seed file stops the start
 - Class: `configstore.ConfigSeedIT`, `omb.config.source=database`, seed `src/test/resources/config/unsafe-seed.yml` (plain-text SMB password), table `OMB_CONFIG_VERSION` dropped before the start.
-- Expected: the start fails with a message naming the seed file and `omb.smb.nas.password`; no version is stored, so the next start is not blocked by a stored version it cannot run.
+- Expected: the start fails with a message that names the seed file and `omb.smb.nas.password`. The bridge stores no version. Thus a stored version that the bridge cannot run does not block the next start.
 
 ### T-63 Form editing of the draft (unit test)
 - Class: `configstore.DraftEditorTest` (9 tests)
-- Expected: a new route is appended and empty fields are left out; a changed route keeps its position, also when renamed; missing settings, duplicate ids and unknown fields give errors and leave the draft unchanged; a draft with errors must be fixed first; routes can be removed; the form fields of a route reproduce it exactly; SMB connections can be added, edited and removed, but not while a route uses them; the draft keeps its format (YAML or JSON); fields that do not belong to the endpoint type (the form sends all of them) are left out; Service Bus connections can be added, read back and removed (not while in use), and a route with a Service Bus topic source (subscription, sessions) and queue target can be saved and read back.
+- Expected:
+  - The editor adds a new route at the end and leaves out empty fields.
+  - A changed route keeps its position, also after a rename.
+  - Missing settings, duplicate ids and unknown fields give errors, and the draft stays the same. You must correct a draft with errors first.
+  - You can remove routes. The form fields of a route give the route again exactly.
+  - You can add, edit and remove SMB connections, but not while a route uses them.
+  - The draft keeps its format (YAML or JSON).
+  - The form sends all fields. The editor leaves out the fields that are not for the endpoint type.
+  - You can add, read and remove Service Bus connections (not while in use).
+  - You can save and read a route with a Service Bus topic source (subscription, sessions) and a queue target.
 
 ### T-64 Connection test
 - Class: `configstore.ConnectionTesterIT`
-- Expected: one result per endpoint in route order; an existing RabbitMQ queue, an existing exchange and an IBM MQ source queue are OK; a missing RabbitMQ queue (named in the detail), a missing IBM MQ target queue (`2085`), a missing exchange and SMB with a wrong password fail; a missing SMB target directory is OK with the note that it is created on first use.
+- Expected: one result for each endpoint, in route order.
+  - OK: an existing RabbitMQ queue, an existing exchange and an IBM MQ source queue.
+  - Fail: a missing RabbitMQ queue (the detail names it), a missing IBM MQ target queue (`2085`) and a missing exchange. SMB with a wrong password also fails.
+  - A missing SMB target directory is OK, with the note that the bridge creates it at the first use.
 
 ### T-65 to T-70 Configuration editor in the web UI
 - Class: `configstore.ConfigEditorIT` (7 ordered tests), database mode, seed `src/test/resources/config/editor-seed.yml`.
-- T-65: admins see the editor with mode, active version, draft, route table, *Apply* and export links, and *Configuration* in the navigation; operators get 403 and no link.
-- T-66: the page lists Service Bus connections; the Service Bus connection form adds one with a namespace (shown as "Entra ID, ..."); the route form offers type `servicebus`, topic, subscription, sessions and the connection; a Service Bus route is saved to the draft; the connection form is prefilled. The route form is prefilled from the draft; saving adds a route to the draft; a route without source queue shows errors and changes nothing; removing a route changes the draft; nothing is stored or started.
+- T-65: admins see the editor with mode, active version, draft, route table, *Apply* and export links. The navigation shows *Configuration*. Operators get 403 and no link.
+- T-66:
+  - The page shows the Service Bus connections. The Service Bus connection form adds one with a namespace (shown as "Entra ID, ...").
+  - The route form shows type `servicebus`, topic, subscription, sessions and the connection. The editor saves a Service Bus route to the draft.
+  - The connection form and the route form show the values from the draft.
+  - Save adds a route to the draft. A route without source queue shows errors and changes nothing. Remove of a route changes the draft.
+  - The editor stores and starts nothing.
 - T-67: validation shows the error path for a typo, or the changes and a coloured diff; the draft can be switched to JSON.
 - T-68: the connection test reports the missing target queue as not found.
-- T-69: *Apply* with a comment redirects with "Version 2 is active: added: ed-two"; the new route delivers; a draft with errors is shown again with the errors and no version is stored.
-- T-70: the version list shows the comment; version 2 shows its diff and no *Restore* (it is active); version 1 can be restored, giving version 3 without route `ed-two`.
+- T-69: *Apply* with a comment redirects with "Version 2 is active: added: ed-two", and the new route delivers. A draft with errors comes back with the errors, and no version is stored.
+- T-70: the version list shows the comment. Version 2 shows its diff and no *Restore*, because it is active. You can restore version 1. This gives version 3 without route `ed-two`.
 
 ### T-71 Configuration editor in file mode
 - Class: `configstore.ConfigFileModeIT`, test `theEditorValidatesButCannotApply`
-- Expected: the page says *Files · read-only*, shows the draft with masked password and *Validate*, but no *Apply*; posting to `/config/apply` shows the error naming `omb.config.source=file`.
+- Expected: the page shows *Files · read-only*, the draft with masked password and *Validate*, but no *Apply*. A POST to `/config/apply` shows the error with `omb.config.source=file`.
 
 ### T-72 SMB source waits for stable files (unit test)
 - Class: `bridge.SmbSourceUriTest` (2 tests)
-- Expected: without `stable-for` the SMB source reads files unchanged for 1000 ms; with `stable-for: 30s` it uses 30000 ms; the read-lock timeout is always 10 s longer than that, because Camel would otherwise never read the file.
+- Expected: without `stable-for`, the SMB source reads files that did not change for 1000 ms. With `stable-for: 30s`, it uses 30000 ms. The read-lock timeout is always 10 s longer than that. If not, Camel never reads the file.
 
 ### T-73 SMB source honours stable-for
 - Class: `bridge.SmbStableForIT`, route `slow-files` (SMB `slow` → RabbitMQ `omb.slow.files`) with `stable-for: 5s`
-- Expected: a new file is not delivered within 3 s, but is delivered within 15 s and not before 5 s after it was written. Mutation check: with the minimum age fixed at 1000 ms the test fails.
+- Expected: the bridge does not deliver a new file within 3 s. It delivers the file within 15 s, but not earlier than 5 s after the write. Mutation check: with the minimum age fixed at 1000 ms, the test fails.
 
 ### T-74 Dead-letter retention
-- Class: `deadletter.DeadLetterRetentionIT`, four routes that fail into dead letters: RabbitMQ, IBM MQ (`DEV.OMB.RT.DLQ`) and SMB (`rt-dlq`) with `retention: 3s`, and `rt-keep` (RabbitMQ) without retention; the job's own schedule is set to 1 h and the test runs it.
-- Expected: one dead letter `old` per route, then after 3.5 s one `new`; the run deletes exactly `old` on the three routes with retention and nothing on `rt-keep`; `omb_dead_letters_expired_total` counts 1; the audit log has `dead-letter.expire` by `system` for the three routes; a second run deletes nothing; the dead-letter page says "deleted 3s after" and shows "Expires". Mutation check: when the age is ignored, the test fails because `new` is deleted too.
+- Class: `deadletter.DeadLetterRetentionIT`, with four routes that fail into dead letters:
+  - RabbitMQ, IBM MQ (`DEV.OMB.RT.DLQ`) and SMB (`rt-dlq`) with `retention: 3s`.
+  - `rt-keep` (RabbitMQ) without retention.
+  - The schedule of the job is 1 h, and the test starts the job itself.
+- Expected:
+  - Each route gets one dead letter `old`, and after 3.5 s one `new`.
+  - The run deletes exactly `old` on the three routes with retention, and nothing on `rt-keep`.
+  - `omb_dead_letters_expired_total` counts 1. The audit log has `dead-letter.expire` by `system` for the three routes.
+  - A second run deletes nothing.
+  - The dead-letter page shows "deleted 3s after" and "Expires".
+  - Mutation check: when the job ignores the age, the test fails, because the job also deletes `new`.
 
 ### T-75 Service Bus configuration (unit test)
 - Class: `config.ServiceBusConfigTest` (7 tests)
-- Expected: a Service Bus connection has either a connection string (SAS) or a namespace (Entra ID), not both and not neither; a namespace must be a host name; the connection string never appears in `toString()`; an endpoint needs a connection and either a queue or a topic; a subscription only with a topic; `sessions` defaults to false; topic, subscription and sessions are refused on other endpoint types and `message-format` on Service Bus; a topic source needs a subscription, a target none; a Service Bus dead-letter endpoint must be a queue without sessions; routes must reference a defined connection (`omb.servicebus.<name>`).
+- Expected:
+  - A Service Bus connection has a connection string (SAS) or a namespace (Entra ID). It cannot have the two or none.
+  - A namespace must be a host name. The connection string never shows in `toString()`.
+  - An endpoint needs a connection and a queue or a topic. A subscription is allowed only with a topic. `sessions` is false by default.
+  - The rules refuse topic, subscription and sessions on other endpoint types, and `message-format` on Service Bus.
+  - A topic source needs a subscription. A topic target needs none.
+  - A Service Bus dead-letter endpoint must be a queue without sessions.
+  - Routes must refer to a defined connection (`omb.servicebus.<name>`).
 
 ### T-76 Service Bus source and target (unit test)
 - Class: `bridge.ServiceBusEndpointTest` (4 tests)
-- Expected: a queue source uses peek-lock, one message at a time, no prefetch, lock renewal for 7 days and the connection string; a topic source with sessions reads subscription `omb`, up to 8 sessions in parallel with one message each, and signs in with Entra ID (`AZURE_IDENTITY`, namespace) without connection string; a message gets the source id as `MessageId`, `text/plain` for text, the source id and dead-letter details as application properties, no other headers; a session target keeps the incoming session id, otherwise the route id; bytes are sent as `application/octet-stream`.
+- Expected:
+  - A queue source uses peek-lock, one message at a time, no prefetch, lock renewal for 7 days and the connection string.
+  - A topic source with sessions reads subscription `omb`, up to 8 sessions in parallel with one message each. It signs in with Entra ID (`AZURE_IDENTITY`, namespace), without connection string.
+  - A message gets the source id as `MessageId` and `text/plain` for text. The source id and the dead-letter details are application properties. There are no other headers.
+  - A session target keeps the incoming session id. If there is none, it uses the route id.
+  - The bridge sends bytes as `application/octet-stream`.
 
 ### T-77 Service Bus with the emulator
-- Class: `bridge.ServiceBusBridgeIT` (7 tests), routes `sb-to-rabbit` (queue `sb.in` → RabbitMQ), `rabbit-to-sb` (RabbitMQ → queue `sb.out`), `topic-to-sessions` (`sb.topic`/`omb` → session queue `sb.session.out`), `sessions-to-rabbit` (session queue `sb.session.in` → RabbitMQ), `lock-to-rabbit` (`sb.lock` → RabbitMQ queue that is missing at first, retries every 1 to 2 s).
-- Expected: 30 queue messages arrive in order and `sb.in` is empty afterwards (completed); 20 RabbitMQ messages arrive in order with the RabbitMQ message id as `MessageId` and application property; with duplicate detection on `sb.out`, a second send with the same source id is dropped; 10 topic messages arrive in order in session `topic-to-sessions`; two interleaved sessions (`a`, `b`) each arrive in order; while the route retries for 15 s (three lock durations), the lock is renewed: after the target queue appears both messages arrive once and in order, `sb.lock` is empty and its dead-letter queue too (one delivery allowed, so an expired lock would have dead-lettered the message); the connection test reports a readable queue, a writable topic, a readable session queue (the waiting message is only peeked and still there afterwards), a missing queue, a missing subscription and a namespace that does not answer (also for a session source, where "no session waiting" must not count as reachable).
-- Mutation checks: without lock renewal (`maxAutoLockRenewDuration=0`) the lock test fails; without `MessageId` the message-id test and the duplicate-detection test fail; when any timeout counts as "no session waiting", the connection test fails (found in the live check, where an unreachable Entra ID namespace was reported as OK).
+- Class: `bridge.ServiceBusBridgeIT` (7 tests), with these routes:
+  - `sb-to-rabbit`: queue `sb.in` → RabbitMQ.
+  - `rabbit-to-sb`: RabbitMQ → queue `sb.out`.
+  - `topic-to-sessions`: `sb.topic`/`omb` → session queue `sb.session.out`.
+  - `sessions-to-rabbit`: session queue `sb.session.in` → RabbitMQ.
+  - `lock-to-rabbit`: `sb.lock` → RabbitMQ queue that is missing at the start, retries every 1 to 2 s.
+- Expected:
+  - 30 queue messages arrive in order. Then `sb.in` is empty (completed).
+  - 20 RabbitMQ messages arrive in order. The RabbitMQ message id is the `MessageId` and an application property.
+  - With duplicate detection on `sb.out`, Service Bus drops a second send with the same source id.
+  - 10 topic messages arrive in order in session `topic-to-sessions`. Two mixed sessions (`a`, `b`) each arrive in order.
+  - The route retries for 15 s (three lock durations), and the bridge renews the lock. When the target queue is available, the two messages arrive one time and in order. `sb.lock` and its dead-letter queue are empty. The queue allows one delivery, so an expired lock moves the message to the dead-letter queue.
+  - The connection test reports a readable queue, a writable topic and a readable session queue. It only peeks the waiting message, and the message is still there after the test.
+  - The connection test also reports a missing queue, a missing subscription and a namespace that does not answer. For a session source, "no session waiting" must not count as reachable.
+- Mutation checks:
+  - Without lock renewal (`maxAutoLockRenewDuration=0`), the lock test fails.
+  - Without `MessageId`, the message-id test and the duplicate-detection test fail.
+  - When each timeout counts as "no session waiting", the connection test fails. The live check found this: it reported an Entra ID namespace that did not answer as OK.
 
 ### T-78 Azure workload identity in the Helm chart (chart test)
 - Script: `deploy/helm/omb/tests/test_chart.py`, test `test_azure_workload_identity_uses_the_given_service_account_and_pod_label`
-- Expected: by default no service account is set; `serviceAccountName` and `podLabels` (e.g. `azure.workload.identity/use: "true"`) are put on the pod; selector labels stay unchanged. Failed before the chart change (`KeyError: 'serviceAccountName'`).
+- Expected: by default, the chart sets no service account. The chart puts `serviceAccountName` and `podLabels` (for example `azure.workload.identity/use: "true"`) on the pod. The selector labels stay the same. The test failed before the chart change (`KeyError: 'serviceAccountName'`).
 
 ### T-79 Service Bus dead letters
-- Class: `deadletter.ServiceBusDeadLetterIT` (4 tests), routes `to-sb-dlq` (RabbitMQ → missing queue, dead letters in Service Bus `sb.dlq`), `from-sb` (Service Bus `sb.dl.src` → missing queue, dead letters in RabbitMQ), `from-topic` (`sb.topic.dl`/`omb`, dead letters in `sb.dlq.topic` with `retention: 3s`), `from-session` (session queue `sb.session.dl`, dead letters in RabbitMQ); no retries.
-- Expected: five failed messages are listed in order with id `ombDeadLetterId`, route, reason, text flag and parking time; listing removes nothing; deleting the third, the fourth and then the first (which the first delete set aside) leaves `dl-2`, `dl-5`; a deleted id is not found again; `sb.dlq` allows two deliveries and its own dead-letter queue stays empty, so passing messages did not use them up; a resent dead letter fails again and is parked again with a new id. A dead letter of a Service Bus source is resent to the queue and delivered once the target exists. Resending a dead letter of a topic source is refused and leaves it in place; it expires after 3 s. A dead letter from session `customer-42` carries `ombDeadLetterSessionId` and, resent while the route is stopped, is in session `customer-42` of the source queue.
-- Mutation checks: abandoning instead of deferring passed messages makes the first test fail (Service Bus moved `dl-1` away after two deliveries); without mapping `ombDeadLetterSessionId` back on resend the session test fails.
+- Class: `deadletter.ServiceBusDeadLetterIT` (4 tests), with no retries and these routes:
+  - `to-sb-dlq`: RabbitMQ → missing queue, dead letters in Service Bus `sb.dlq`.
+  - `from-sb`: Service Bus `sb.dl.src` → missing queue, dead letters in RabbitMQ.
+  - `from-topic`: `sb.topic.dl`/`omb`, dead letters in `sb.dlq.topic` with `retention: 3s`.
+  - `from-session`: session queue `sb.session.dl`, dead letters in RabbitMQ.
+- Expected:
+  - The list shows five failed messages in order, with id `ombDeadLetterId`, route, reason, text flag and parking time. A listing removes nothing.
+  - The test deletes the third, the fourth and then the first message (the first delete put it aside). `dl-2` and `dl-5` remain. The bridge does not find a deleted id again.
+  - `sb.dlq` allows two deliveries, and its own dead-letter queue stays empty. Thus the messages that the bridge passed did not use up the deliveries.
+  - A resent dead letter fails again, and the bridge parks it again with a new id.
+  - The bridge resends a dead letter of a Service Bus source to the queue. It delivers the message when the target is available.
+  - The bridge refuses a resend of a dead letter of a topic source and keeps it. It expires after 3 s.
+  - A dead letter from session `customer-42` has `ombDeadLetterSessionId`. The test resends it while the route is stopped. Then it is in session `customer-42` of the source queue.
+- Mutation checks:
+  - Abandon in place of defer for passed messages makes the first test fail. Service Bus moved `dl-1` away after two deliveries.
+  - Without the copy of `ombDeadLetterSessionId` back on resend, the session test fails.
 
 ### T-80 Local quick start logins
-- Class: `dev.DevQuickstartIT` (11 tests), bridge started with `config/dev-local.yml` and `config/dev-oidc.yml` (issuer moved to the test Keycloak's random port), Keycloak 26.4 with the dev realm `dev/keycloak/omb-realm.json`.
-- Expected: `ada`, `otto` and `vera` log in through the local form with their documented passwords and see the overview as admin, operator and viewer; a wrong password goes back to `/login?error`; the login page offers "Log in with Keycloak"; `kim`, `kate` and `vic` log in through Keycloak as admin, operator and viewer; `gus` logs in as operator through the group `/IT/omb-operators`; `nora` (no bridge role) and `pat` (only in `/Partners/omb-operators`) get 403.
+- Class: `dev.DevQuickstartIT` (11 tests). The bridge starts with `config/dev-local.yml` and `config/dev-oidc.yml`, with the issuer moved to the random port of the test Keycloak. Keycloak 26.4 uses the dev realm `dev/keycloak/omb-realm.json`.
+- Expected:
+  - `ada`, `otto` and `vera` log in through the local form with their documented passwords. They see the overview as admin, operator and viewer.
+  - A wrong password goes back to `/login?error`. The login page shows "Log in with Keycloak".
+  - `kim`, `kate` and `vic` log in through Keycloak as admin, operator and viewer.
+  - `gus` logs in as operator through the group `/IT/omb-operators`.
+  - `nora` (no bridge role) and `pat` (only in `/Partners/omb-operators`) get 403.
 - Mutation check: with `ada` changed to operator in `config/dev-local.yml` the local login test fails.
 
 ### T-81 Local quick start files fit together
 - Class: `dev.DevSetupTest` (5 tests).
-- Expected: the `keycloak` service of `docker-compose.yml` runs only with profile `keycloak`, imports `dev/keycloak/omb-realm.json` (which exists) with `start-dev --import-realm`, and listens on port 8180, which is the port of the issuer in `config/dev-oidc.yml`; the `rabbitmq` service mounts `dev/rabbitmq/`, whose definitions declare every RabbitMQ queue of `config/example-routes.yml` as durable and bring the `omb` user with full permissions on `/` (definitions loaded at boot replace the default user); `ibmmq` and `servicebus-sql` run with `platform: linux/amd64`, because their images have no arm64 variant and Docker on Apple silicon refuses them otherwise. The first two tests failed before the files existed, the platform test before `docker-compose.yml` set the platform. The shell blocks (` ```sh `) of the guides in `DocsStyleTest.STE_GUIDES` (before 0.3.7: `README.md` and `docs/start-dev.md`) contain no `#` comments, because zsh, the default shell on macOS, passes a pasted `# comment` to the command as arguments; this test failed on 15 commented lines before the guides were rewritten. `docs/start-dev.md` explains `Could not find a valid Docker environment` and shows the `DOCKER_HOST` export from the current Docker context, with which `mvn verify` passed on a MacBook Air (2026-12-10); this test failed before the guide had it.
+- Expected:
+  - The `keycloak` service of `docker-compose.yml` runs only with profile `keycloak`. It imports `dev/keycloak/omb-realm.json` (the file exists) with `start-dev --import-realm`. It listens on port 8180, which is the port of the issuer in `config/dev-oidc.yml`.
+  - The `rabbitmq` service mounts `dev/rabbitmq/`. Its definitions declare each RabbitMQ queue of `config/example-routes.yml` as durable. They also add the `omb` user with full permissions on `/`, because definitions that RabbitMQ loads at boot replace the default user.
+  - `ibmmq` and `servicebus-sql` run with `platform: linux/amd64`. Their images have no arm64 variant, and without this setting Docker on Apple silicon refuses them.
+  - The first two tests failed before the files existed. The platform test failed before `docker-compose.yml` set the platform.
+  - The shell blocks (` ```sh `) of the guides in `DocsStyleTest.STE_GUIDES` contain no `#` comments. Before 0.3.7, these guides were `README.md` and `docs/start-dev.md`. zsh, the default shell on macOS, gives a pasted `# comment` to the command as arguments. This test failed on 15 lines with comments before the rewrite of the guides.
+  - `docs/start-dev.md` explains `Could not find a valid Docker environment`. It shows the `DOCKER_HOST` export from the current Docker context. With this export, `mvn verify` passed on a MacBook Air (2026-12-10). This test failed before the guide had it.
 
 ### T-82 DPCU loopback test setup fits together
 - Class: `dev.LoopbackSetupTest` (15 tests), reads `config/loopback-test.yml` with the configuration editor's codec and runs `dev/loopback-setup.sh --dry-run`.
-- Expected: the configuration has exactly the six routes `DPCU1-smb-to-ibm` (`smb_to_DPCU1` → `ibm_to_DPCU1`), `DPCU1-ibm-to-smb` (`ibm_from_DPCU1` → `smb_from_DPCU1`), `DPCU2-smb-to-rabbit` (→ exchange `rabbit_to_DPCU2`), `DPCU2-rabbit-to-smb` (`rabbit_from_DPCU2` →), `DPCU3-smb-to-asb` (→ topic `asb_to_DPCU3`) and `DPCU3-asb-to-smb` (subscription `asb_from_DPCU3` →); each route has a dead-letter queue on the system of its pair (the two DPCU2 routes share `rabbit_dlq_DPCU2`, all others have their own) and 3 redeliveries, so failed messages reach it; each SMB endpoint uses its own SMB connection to the share of the same name on `localhost:1445`; the configuration passes the editor rules (so `PUT /api/config` accepts it). The dry run appends a share section for each of the six shares and reloads Samba, defines `ibm_to_DPCU1`, the alias `ibm_from_DPCU1` and both IBM MQ dead-letter queues with authority for `app`, declares the RabbitMQ queues, the fanout exchange and its binding; `dev/servicebus-emulator.json` defines the topic, the subscription and both Service Bus dead-letter queues. An unknown option exits with 2 and prints the usage. The script uses no bash feature that the bash 3.2 of macOS lacks (associative arrays, negative array indexes, case conversion, `mapfile`/`readarray`, `|&`, `&>>`) and no GNU `date +%N`. Started with `sh` (dash on Linux) it runs itself again with bash and prints the same dry run; a pasted `# comment` (`#` as first argument) exits with 2 and explains the zsh behaviour; the dry run waits for the RabbitMQ management API (`GET /api/overview`) before the first queue. Hints print the command to run on a line of its own and without quotes (a fake `docker` that reports no running service makes the script print `docker compose --profile servicebus up -d` alone on a line; the zsh comment hint prints `setopt interactivecomments` alone on a line), because a command copied together with its closing quote leaves zsh waiting at `quote>`.
-- All tests failed before the files existed; the redelivery test failed while the routes used the default (retry forever, so the dead-letter queues would never be used); the IBM MQ test failed while the script granted authority to the group `mqclient`, which the developer image does not have; the bash 3.2 test failed on the negative array index, the associative array and `%N` that broke the script on a MacBook Air. The dead-letter test failed before pair DPCU2 was switched to the shared queue (2026-12-11).
+- Expected:
+  - The configuration has exactly six routes:
+    - `DPCU1-smb-to-ibm`: `smb_to_DPCU1` → `ibm_to_DPCU1`.
+    - `DPCU1-ibm-to-smb`: `ibm_from_DPCU1` → `smb_from_DPCU1`.
+    - `DPCU2-smb-to-rabbit`: → exchange `rabbit_to_DPCU2`.
+    - `DPCU2-rabbit-to-smb`: `rabbit_from_DPCU2` →.
+    - `DPCU3-smb-to-asb`: → topic `asb_to_DPCU3`.
+    - `DPCU3-asb-to-smb`: subscription `asb_from_DPCU3` →.
+  - Each route has a dead-letter queue on the system of its pair. The two DPCU2 routes share `rabbit_dlq_DPCU2`. All other routes have their own queue.
+  - Each route has 3 redeliveries, so failed messages get to the dead-letter queue.
+  - Each SMB endpoint uses its own SMB connection to the share with the same name on `localhost:1445`.
+  - The configuration passes the editor rules, so `PUT /api/config` accepts it.
+  - The dry run adds a share section for each of the six shares and reloads Samba.
+  - The dry run defines `ibm_to_DPCU1`, the alias `ibm_from_DPCU1` and the two IBM MQ dead-letter queues with authority for `app`. It declares the RabbitMQ queues, the fanout exchange and its binding.
+  - `dev/servicebus-emulator.json` defines the topic, the subscription and the two Service Bus dead-letter queues.
+  - An unknown option exits with 2 and shows the usage.
+  - The script uses no bash function that is not in the bash 3.2 of macOS. Thus it has no associative arrays, negative array indexes, case conversion, `mapfile`/`readarray`, `|&` or `&>>`. It does not use GNU `date +%N`.
+  - When you start it with `sh` (dash on Linux), it starts again with bash and shows the same dry run.
+  - A pasted `# comment` (`#` as first argument) exits with 2 and explains the zsh behavior.
+  - The dry run waits for the RabbitMQ management API (`GET /api/overview`) before the first queue.
+  - Hints show the command on a line of its own and without quotes. If you copy a command together with its closing quote, zsh waits at `quote>`. Two examples:
+    - A fake `docker` that reports no running service makes the script show `docker compose --profile servicebus up -d` alone on a line.
+    - The zsh comment hint shows `setopt interactivecomments` alone on a line.
+- All tests failed before the files existed.
+- The redelivery test failed while the routes used the default. The default is retry forever, so the dead-letter queues were never used.
+- The IBM MQ test failed while the script gave authority to the group `mqclient`. The developer image does not have this group.
+- The bash 3.2 test failed on the negative array index, the associative array and `%N`. These stopped the script on a MacBook Air.
+- The dead-letter test failed before pair DPCU2 used the shared queue (2026-12-11).
 
 
 ### T-83 Named RabbitMQ and IBM MQ connections in the configuration (unit test)
 - Class: `config.NamedConnectionConfigTest` (15 tests).
-- Expected: a RabbitMQ connection needs `host` and `username` (port defaults to 5672, virtual host to `/`, port 1 to 65535), an IBM MQ connection needs `queue-manager`, `channel` and `conn-name`; neither prints its password. An endpoint without `connection` (or with `connection: default`) uses `default`; a route that names an undefined connection is refused with the path to define it, and a RabbitMQ connection does not count for an IBM MQ endpoint. The name `default` is reserved, names allow letters, digits, `-` and `_`. A configuration without named connections reads as before. YAML and JSON round-trip unchanged and leave out defaults; unknown connection settings and the deployment settings `omb.ibmmq.queue-manager` are reported with their path; seeding from a Spring file takes `omb.rabbitmq.connections` and `omb.ibmmq.connections` but not the default connection's settings. In database mode passwords must be `${VAR}` references to set variables, `${...}` is refused in all other connection settings, references are resolved for the running bridge and plain passwords are masked on export. The JSON schema accepts the example and the canonical output and refuses missing, unknown and invalid settings, invalid names and the deployment settings under `omb.ibmmq`; `config.ConfigSchemaTest` checks that `rabbitmqConnection` and `ibmmqConnection` list exactly the settings of the model.
+- Expected:
+  - A RabbitMQ connection needs `host` and `username`. The port is 5672 by default and must be 1 to 65535. The virtual host is `/` by default.
+  - An IBM MQ connection needs `queue-manager`, `channel` and `conn-name`.
+  - The two kinds of connection do not show their password.
+  - An endpoint without `connection` (or with `connection: default`) uses `default`.
+  - The rules refuse a route that names a connection that is not defined. The error gives the path where you define it. A RabbitMQ connection does not count for an IBM MQ endpoint.
+  - The name `default` is reserved. Names can have letters, digits, `-` and `_`.
+  - A configuration without named connections reads as before.
+  - YAML and JSON round trips give the same text and leave out defaults.
+  - The codec reports unknown connection settings and the deployment setting `omb.ibmmq.queue-manager` with their path.
+  - A seed from a Spring file takes `omb.rabbitmq.connections` and `omb.ibmmq.connections`, but not the settings of the default connection.
+  - In database mode:
+    - Passwords must be `${VAR}` references to variables that are set.
+    - The rules refuse `${...}` in all other connection settings.
+    - The running bridge gets the resolved references.
+    - The export masks plain passwords.
+  - The JSON schema accepts the example and the canonical output. It refuses missing, unknown and incorrect settings, incorrect names and the deployment settings under `omb.ibmmq`.
+  - `config.ConfigSchemaTest` checks that `rabbitmqConnection` and `ibmmqConnection` have exactly the settings of the model.
 - Written before the configuration model existed.
 
 ### T-84 Named connections in routes, route changes and the editor (unit tests and web UI)
 - Classes: `bridge.NamedConnectionRoutesTest` (3 tests, no broker needed), `configstore.RouteChangesTest#aChangedRabbitMqOrIbmMqConnectionChangesOnlyTheRoutesThatUseIt`, `configstore.DraftEditorTest` (2 new tests), `configstore.ConfigEditorIT#namedRabbitMqAndIbmMqConnectionsCanBeEditedWithTheForms`.
-- Expected: endpoints without connection keep the URIs `ibmmq:queue:...` and `spring-rabbitmq:default?...` and open no named connection; a named connection gets its own Camel component (`ibmmq-central-1`, `spring-rabbitmq-partner-2`), shared by all routes that use it, with a transacted JMS configuration over a cached connection factory, or a RabbitMQ factory with the configured host, port and virtual host and with publisher confirms and returns. Changed settings get a new component while the old one stays until `retain` is called with the new configuration; then the old one is removed, and with no route left all named components are removed. A changed RabbitMQ or IBM MQ connection changes only the routes that use it, and so does moving an endpoint to another connection. The editor adds, changes, renames and removes both kinds of connection, keeps the `connection` of RabbitMQ and IBM MQ endpoints (empty means default), refuses to remove a connection in use and the name `default`; the web page lists the default connections as read-only rows, shows the address of named ones, offers them in the route form, shows endpoints as `ibmmq:central:IN`, and validation refuses a plain password.
+- Expected:
+  - Endpoints without connection keep the URIs `ibmmq:queue:...` and `spring-rabbitmq:default?...`. They open no named connection.
+  - A named connection gets its own Camel component (`ibmmq-central-1`, `spring-rabbitmq-partner-2`). All routes that use the connection share the component.
+  - An IBM MQ component has a transacted JMS configuration over a cached connection factory. A RabbitMQ component has a factory with the configured host, port and virtual host, with publisher confirms and returns.
+  - Changed settings get a new component. The old component stays until a call of `retain` with the new configuration. Then the bridge removes it. When no route is left, the bridge removes all named components.
+  - A changed RabbitMQ or IBM MQ connection changes only the routes that use it. A move of an endpoint to another connection does the same.
+  - The editor adds, changes, renames and removes the two kinds of connection. It keeps the `connection` of RabbitMQ and IBM MQ endpoints. Empty means default.
+  - The editor refuses to remove a connection in use, and refuses the name `default`.
+  - The web page shows the default connections as read-only rows and the address of named connections. The route form shows the named connections.
+  - The page shows endpoints as `ibmmq:central:IN`. The validation refuses a plain password.
 - Mutation check: when every IBM MQ endpoint is given the default component, two tests of `NamedConnectionRoutesTest` fail.
 
 ### T-85 Routes across two RabbitMQ brokers and two IBM MQ queue managers
-- Class: `bridge.NamedConnectionsIT` (5 tests), file mode, routes `qm1-to-partner` (default QM1 `DEV.OMB.NC.IN` → RabbitMQ `partner` = second broker, `nc.out`), `partner-to-central` (second broker `nc.in` → IBM MQ `central` = QM2, `DEV.OMB.NC.OUT`) and `central-poison` (QM2 → `partner` queue `nc.late`, missing at first; 1 redelivery; dead letters to QM2 `DEV.OMB.NC.DLQ`). Passwords are `${...}` references.
-- Expected: each message arrives on the broker or queue manager that the target names (the queues exist only there); the poison message is parked on QM2 with `ombDeadLetterSource` `ibmmq:central:DEV.OMB.NC.POISON`, listed through the named connection, resent through it once `nc.late` exists, and arrives there. The connection test passes for every endpoint (`DEV.OMB.NC.OUT` exists only on QM2) and, with a wrong password for `central`, fails for every `central` endpoint with MQ reason 2035, without opening a connection for the running routes. Readiness is UP and lists `rabbitConnections.partner` and `ibmmqConnections.central` as UP.
+- Class: `bridge.NamedConnectionsIT` (5 tests), file mode, with `${...}` references as passwords and these routes:
+  - `qm1-to-partner`: default QM1 `DEV.OMB.NC.IN` → RabbitMQ `partner` (second broker), `nc.out`.
+  - `partner-to-central`: second broker `nc.in` → IBM MQ `central` (QM2), `DEV.OMB.NC.OUT`.
+  - `central-poison`: QM2 → `partner` queue `nc.late`, missing at the start. 1 redelivery, dead letters to QM2 `DEV.OMB.NC.DLQ`.
+- Expected:
+  - Each message arrives on the broker or queue manager that the target names. The queues exist only there.
+  - The bridge parks the poison message on QM2 with `ombDeadLetterSource` `ibmmq:central:DEV.OMB.NC.POISON`. It shows the message through the named connection. When `nc.late` exists, it resends the message through the connection, and the message arrives there.
+  - The connection test passes for each endpoint. `DEV.OMB.NC.OUT` exists only on QM2.
+  - With a wrong password for `central`, the connection test fails for each `central` endpoint with MQ reason 2035. It opens no connection for the running routes.
+  - Readiness is UP and shows `rabbitConnections.partner` and `ibmmqConnections.central` as UP.
 
 ### T-86 Named connections changed at runtime (database mode)
 - Class: `configstore.NamedConnectionsReloadIT` (4 tests, in order), route `reload` from RabbitMQ `partner` to IBM MQ `central` (QM2).
-- Expected: a plain RabbitMQ password is refused and opens no connection; adding the route with `partner` on the first broker carries a message at once; moving `partner` to the second broker reports `changed: reload`, the message then comes from the second broker, a message on the first broker stays there, and only one RabbitMQ component for `partner` is left; removing the route closes both named connections and removes their components. Four versions are stored and the export keeps the password reference.
+- Expected:
+  - The rules refuse a plain RabbitMQ password, and no connection opens.
+  - When the test adds the route with `partner` on the first broker, a message goes through immediately.
+  - The test moves `partner` to the second broker. The result is `changed: reload`. Then the message comes from the second broker, and a message on the first broker stays there. Only one RabbitMQ component for `partner` is left.
+  - Remove of the route closes the two named connections and removes their components.
+  - The bridge stores four versions. The export keeps the password reference.
 - Mutation check: without closing unused connections after applying (`MessagingConnections.retain`), the last two tests fail.
 
 ### T-87 TLS settings in the configuration (unit test)
 - Class: `config.TlsConfigTest` (10 tests); `config.ConfigSchemaTest` checks that the schema definition `tls` lists exactly the settings of `TlsSettings`.
-- Expected: a `tls` block switches TLS on (`enabled` and `verify-hostname` default to true); it needs exactly one of `ca` and `truststore`, `certificate` and `private-key` only together, and not together with `keystore`; with `enabled: false` nothing is checked. `cipher-suite` and `peer-name` are refused for RabbitMQ, IBM MQ with TLS needs a `cipher-suite`; connections without `tls` stay as they were. Neither the connection nor the TLS settings print passwords. YAML and JSON round-trip unchanged and leave out defaults; unknown TLS settings and invalid combinations are reported with their path. In database mode TLS passwords must be `${VAR}` references (`truststore-password`, `private-key-password`, `keystore-password`), files must exist, `${...}` is refused in paths; references are resolved for the running bridge and plain passwords are masked on export. The JSON schema accepts the example and the canonical output and refuses unknown settings and a non-boolean `verify-hostname`.
+- Expected:
+  - A `tls` block switches TLS on. `enabled` and `verify-hostname` are true by default.
+  - The block needs exactly one of `ca` and `truststore`. `certificate` and `private-key` are allowed only together, and not together with `keystore`. With `enabled: false`, the rules check nothing.
+  - The rules refuse `cipher-suite` and `peer-name` for RabbitMQ. IBM MQ with TLS needs a `cipher-suite`.
+  - Connections without `tls` do not change.
+  - The connection settings and the TLS settings do not show passwords.
+  - YAML and JSON round trips give the same text and leave out defaults. The codec reports unknown TLS settings and incorrect combinations with their path.
+  - In database mode:
+    - TLS passwords must be `${VAR}` references (`truststore-password`, `private-key-password`, `keystore-password`).
+    - Files must exist. The rules refuse `${...}` in paths.
+    - The running bridge gets the resolved references. The export masks plain passwords.
+  - The JSON schema accepts the example and the canonical output. It refuses unknown settings and a `verify-hostname` that is not a boolean.
 - Written before the model existed (did not compile).
 
 ### T-88 SSL contexts from PEM and PKCS12 files (unit test)
 - Class: `tls.TlsContextsTest` (7 tests), with certificates generated by `support.TestCertificates` (Bouncy Castle, test scope only) and TLS handshakes against a local `SSLServerSocket`.
-- Expected: the CA from a PEM file is trusted, a server certificate of another CA is refused; a server that requires a client certificate refuses a client without one and accepts the client certificate from PEM files, from a PKCS12 keystore (with a PKCS12 truststore) and with an encrypted PEM key and its password. The IBM MQ socket factory verifies the host name (also when layered over a plain socket, as the IBM MQ client does) unless `verify-hostname: false`. A missing file, a file without PEM certificate and a wrong store password give a message that names the setting and the file. The loaded CA and client certificates are listed for the expiry metric.
+- Expected:
+  - The bridge trusts the CA from a PEM file and refuses a server certificate of another CA.
+  - A server that requires a client certificate refuses a client without one. It accepts the client certificate from PEM files, from a PKCS12 keystore (with a PKCS12 truststore), and with an encrypted PEM key and its password.
+  - The IBM MQ socket factory verifies the host name. It also does this on top of a plain socket, as the IBM MQ client uses it. `verify-hostname: false` switches this off.
+  - A missing file, a file without PEM certificate and a wrong store password each give a message that names the setting and the file.
+  - The expiry metric gets the loaded CA and client certificates.
 - Mutation check: without the host name verifying socket factory, `verifiesTheHostNameUnlessSwitchedOff` fails.
 
 ### T-89 Certificate expiry metric (unit test)
 - Class: `tls.TlsCertificateMetricsTest` (4 tests).
-- Expected: `omb_tls_certificate_expiry_seconds` with labels `system`, `connection` and `certificate` (`ca`, `client`) shows the seconds until the earliest certificate expires; an expired certificate is negative; without client certificate there is no `client` row; registering a connection again replaces its values, removing it removes them; connections without TLS or with `enabled: false` are not listed.
+- Expected:
+  - `omb_tls_certificate_expiry_seconds` has the labels `system`, `connection` and `certificate` (`ca`, `client`). It shows the seconds until the first certificate expires. For an expired certificate, the value is negative.
+  - Without a client certificate, there is no `client` row.
+  - When the bridge registers a connection again, the new values replace the old values. When it removes the connection, it removes the values.
+  - Connections without TLS or with `enabled: false` do not show.
 
 ### T-90 RabbitMQ and IBM MQ connections over TLS
-- Class: `tls.TlsConnectionsIT` (10 tests) against `support.TlsBrokers`: two RabbitMQ brokers with AMQPS only (client certificate optional / required) and IBM MQ queue manager QM3 with TLS on `DEV.APP.SVRCONN` and channel `OMB.MTLS.SVRCONN` with `SSLCAUTH(REQUIRED)`; server certificates name only `localhost`. Uses the factories of the bridge.
-- Expected: RabbitMQ: a message round trip with the CA from PEM; without TLS no connection; mutual TLS refuses a client without certificate and works with PEM and with PKCS12 files; `127.0.0.1` is refused by host name verification and accepted with `verify-hostname: false`; a server of another CA is refused (`unable to find valid certification path`). IBM MQ: a round trip with the CA from PEM and cipher suite `TLS_AES_256_GCM_SHA384`; without TLS the channel refuses (reason 2397); the mutual TLS channel refuses a client without certificate and accepts the PKCS12 keystore; with a queue manager certificate for `mq.example` (switched with `ALTER QMGR CERTLABL`) host name verification refuses `localhost`, without verification it works; `peer-name: CN=localhost` works, `CN=qm.example` is refused (reason 2398); a server of another CA is refused.
-- Found while writing: the RabbitMQ client switches host name verification on in `useSslProtocol(SSLContext)` and `setSslContextFactory`, so `verify-hostname: false` sets only the socket factory; the IBM MQ client resolves `127.0.0.1` back to `localhost` before the handshake, so the IBM MQ host name test uses a second certificate instead.
+- Class: `tls.TlsConnectionsIT` (10 tests) against `support.TlsBrokers`. The test uses the factories of the bridge.
+  - Two RabbitMQ brokers with AMQPS only: one with an optional client certificate, one with a required client certificate.
+  - IBM MQ queue manager QM3 with TLS on `DEV.APP.SVRCONN`, and channel `OMB.MTLS.SVRCONN` with `SSLCAUTH(REQUIRED)`.
+  - The server certificates name only `localhost`.
+- Expected for RabbitMQ:
+  - A message round trip works with the CA from PEM. Without TLS, there is no connection.
+  - Mutual TLS refuses a client without certificate. It works with PEM files and with PKCS12 files.
+  - Host name verification refuses `127.0.0.1`. With `verify-hostname: false`, the connection works.
+  - The client refuses a server of another CA (`unable to find valid certification path`).
+- Expected for IBM MQ:
+  - A round trip works with the CA from PEM and cipher suite `TLS_AES_256_GCM_SHA384`. Without TLS, the channel refuses (reason 2397).
+  - The mutual TLS channel refuses a client without certificate. It accepts the PKCS12 keystore.
+  - The test changes the queue manager certificate to one for `mq.example` (with `ALTER QMGR CERTLABL`). Host name verification then refuses `localhost`. Without verification, the connection works.
+  - `peer-name: CN=localhost` works. The client refuses `CN=qm.example` (reason 2398).
+  - The client refuses a server of another CA.
+- Found during the work:
+  - The RabbitMQ client switches host name verification on in `useSslProtocol(SSLContext)` and `setSslContextFactory`. Thus `verify-hostname: false` sets only the socket factory.
+  - The IBM MQ client resolves `127.0.0.1` back to `localhost` before the handshake. Thus the IBM MQ host name test uses a second certificate.
 
 ### T-91 The bridge with TLS everywhere
-- Class: `tls.TlsBridgeIT` (3 tests): default RabbitMQ (`omb.rabbitmq.tls`) and default IBM MQ QM3 (`omb.ibmmq.tls`) over TLS, named RabbitMQ connection `partner` with mutual TLS from PEM files; routes QM3 → `partner` and default RabbitMQ → QM3.
-- Expected: messages flow both ways; readiness is UP with `rabbit`, `jms` and `rabbitConnections.partner`; the connection test passes for all four endpoints; `/actuator/prometheus` lists `omb_tls_certificate_expiry_seconds` for `rabbitmq/default/ca`, `ibmmq/default/ca`, `rabbitmq/partner/ca` and `rabbitmq/partner/client`, and nothing else.
+- Class: `tls.TlsBridgeIT` (3 tests):
+  - Default RabbitMQ (`omb.rabbitmq.tls`) and default IBM MQ QM3 (`omb.ibmmq.tls`) over TLS.
+  - Named RabbitMQ connection `partner` with mutual TLS from PEM files.
+  - Routes QM3 → `partner` and default RabbitMQ → QM3.
+- Expected:
+  - Messages go in the two directions.
+  - Readiness is UP with `rabbit`, `jms` and `rabbitConnections.partner`.
+  - The connection test passes for all four endpoints.
+  - `/actuator/prometheus` shows `omb_tls_certificate_expiry_seconds` for `rabbitmq/default/ca`, `ibmmq/default/ca`, `rabbitmq/partner/ca` and `rabbitmq/partner/client`, and nothing more.
 
 ### T-92 Helm chart: TLS Secrets, default connections and expiry alert
 - Class: `deploy/helm/omb/tests/test_chart.py` (4 new tests).
-- Expected: without `tls.secrets` no TLS volume; each entry is mounted read-only at its `mountPath` with `defaultMode` 0440; an entry without `secretName` or `mountPath` is refused. `rabbitmq.tls` and `ibmmq.tls` become environment variables such as `OMB_RABBITMQ_TLS_PRIVATEKEY` (bound by Spring to `omb.rabbitmq.tls.private-key`). The PrometheusRule has `OmbTlsCertificateExpiresSoon` on `omb_tls_certificate_expiry_seconds < 14 days` (30 days with `certificateExpiryDays=30`).
+- Expected:
+  - Without `tls.secrets`, there is no TLS volume.
+  - The chart mounts each entry read-only at its `mountPath` with `defaultMode` 0440. It refuses an entry without `secretName` or `mountPath`.
+  - `rabbitmq.tls` and `ibmmq.tls` become environment variables such as `OMB_RABBITMQ_TLS_PRIVATEKEY`. Spring binds this variable to `omb.rabbitmq.tls.private-key`.
+  - The PrometheusRule has `OmbTlsCertificateExpiresSoon` on `omb_tls_certificate_expiry_seconds < 14 days`. With `certificateExpiryDays=30`, it is 30 days.
 - All 4 failed before the chart changes.
 
 ### T-93 Local TLS setup fits together
 - Class: `dev.DevTlsSetupTest` (5 tests), runs `dev/tls/generate-certs.sh` into a temporary directory.
-- Expected: the script creates the CA and server certificates for RabbitMQ and IBM MQ (names `localhost`, `127.0.0.1`, `rabbitmq-tls` / `ibmmq-tls`, IBM MQ subject `CN=ibmmq-tls`), a client certificate `CN=omb-bridge` and `client.p12`, all signed by the CA and readable by the bridge; a second run keeps the files, `--force` replaces them. The compose profile `tls` mounts the generated folders where the brokers read them (IBM MQ as amd64), the RabbitMQ configuration requires client certificates and defines `tls.in` and `tls.out`, `dev/tls/certs/` is ignored by git, and `config/dev-tls.yml` uses the generated files and passes the editor rules.
+- Expected:
+  - The script creates the CA and the server certificates for RabbitMQ and IBM MQ. The names are `localhost`, `127.0.0.1` and `rabbitmq-tls` / `ibmmq-tls`. The IBM MQ subject is `CN=ibmmq-tls`.
+  - It also creates a client certificate `CN=omb-bridge` and `client.p12`. The CA signs all certificates, and the bridge can read them.
+  - A second run keeps the files. `--force` replaces them.
+  - The compose profile `tls` mounts the generated folders where the brokers read them (IBM MQ as amd64).
+  - The RabbitMQ configuration requires client certificates and defines `tls.in` and `tls.out`.
+  - git ignores `dev/tls/certs/`.
+  - `config/dev-tls.yml` uses the generated files and passes the editor rules.
 
 ### T-94 Editor forms for TLS
 - Classes: `configstore.DraftEditorTest.editsTheTlsSettingsOfRabbitMqAndIbmMqConnections`, `configstore.ConfigEditorIT.tlsOfRabbitMqAndIbmMqConnectionsCanBeEditedWithTheForms`.
-- Expected: the form field `tls` chooses `off` (no `tls` block, even with filled fields), `on` or `kept` (the settings with `enabled: false`); the unticked checkbox writes `verify-hostname: false`, the ticked one writes nothing (default). Reading a connection back gives `tls` = `on`/`off`/`kept` and the checkbox state. IBM MQ cipher suite and peer name are written; TLS without cipher suite is refused with the model's message and the draft stays unchanged, the form keeps what was typed. The page has a TLS column: `mutual TLS, no host name check`, `TLS`, `off (settings kept)`, `off`; a new form has TLS off and the checkbox ticked; the RabbitMQ form has no cipher suite field.
+- Expected:
+  - The form field `tls` has three values: `off` (no `tls` block, also with filled fields), `on`, and `kept` (the settings with `enabled: false`).
+  - A clear checkbox writes `verify-hostname: false`. A ticked checkbox writes nothing (default).
+  - A connection that the editor reads back gives `tls` = `on`/`off`/`kept` and the checkbox state.
+  - The editor writes the IBM MQ cipher suite and peer name.
+  - The editor refuses TLS without cipher suite with the message of the model. The draft does not change, and the form keeps the typed values.
+  - The page has a TLS column: `mutual TLS, no host name check`, `TLS`, `off (settings kept)`, `off`.
+  - A new form has TLS off and the checkbox ticked. The RabbitMQ form has no cipher suite field.
 
 ### T-95 Readable TLS errors
 - Class: `tls.TlsErrorsTest` (7 tests), real TLS handshakes against a local server socket with test certificates.
-- Expected: an untrusted server certificate, an expired one, a host name not in the certificate, a server that requires a client certificate, and a server without TLS (answering like RabbitMQ with the AMQP header) each give their sentence; an unreadable `ca` keeps the message of PR #22 (`tls.ca: cannot read … (file not found)`); IBM MQ reasons 2397, 2398, 2393 and AMQ9503 are explained only for IBM MQ, other errors give nothing.
-- Found while writing: a server that closes after 4 bytes makes the JDK report `Remote host terminated the handshake`; with the 8 bytes RabbitMQ really sends, it reports `Unsupported or unrecognized SSL message`. The first case gets a sentence of its own.
+- Expected:
+  - Each of these gives its own sentence: an untrusted server certificate, an expired certificate, and a host name that is not in the certificate.
+  - A server that requires a client certificate and a server without TLS also give their own sentence. The server without TLS answers like RabbitMQ with the AMQP header.
+  - A `ca` that the bridge cannot read keeps the message of PR #22 (`tls.ca: cannot read … (file not found)`).
+  - IBM MQ reasons 2397, 2398, 2393 and AMQ9503 get an explanation only for IBM MQ. Other errors give nothing.
+- Found during the work: when a server closes after 4 bytes, the JDK reports `Remote host terminated the handshake`. With the 8 bytes that RabbitMQ sends, it reports `Unsupported or unrecognized SSL message`. The first case gets its own sentence.
 
 ### T-96 Connection test with TLS errors
 - Class: `tls.ConnectionTesterTlsIT` (10 tests) against `support.TlsBrokers` and the plain RabbitMQ of `TestInfrastructure`, named connections only.
-- Expected: RabbitMQ over TLS passes (`queue … exists`); another CA, `127.0.0.1`, no client certificate on the mutual TLS broker, TLS against the plain port 5672 and a missing CA file each give the readable detail; IBM MQ over TLS passes, another CA gives the untrusted sentence, `peer-name: CN=qm.example` gives reason 2398, the mutual TLS channel without client certificate gives the AMQ9503 sentence.
+- Expected for RabbitMQ: TLS passes (`queue … exists`). These give the readable detail: another CA, `127.0.0.1`, and no client certificate on the mutual TLS broker. TLS against the plain port 5672 and a missing CA file also give it.
+- Expected for IBM MQ: TLS passes. Another CA gives the untrusted sentence. `peer-name: CN=qm.example` gives reason 2398. The mutual TLS channel without client certificate gives the AMQ9503 sentence.
 - Found while writing: the IBM MQ client reports a channel that requires a client certificate as reason 2059 with AMQ9503, not as 2397.
 
 ### T-97 Which routes share a dead-letter queue (unit test)
 - Class: `config.DeadLetterSharingTest` (5 tests).
-- Expected: routes share a dead-letter queue when type, connection and queue are equal; an endpoint without `connection` and one with `connection: default` are the same connection; the same queue name on another connection or system, or another case for RabbitMQ, is not shared; a route without dead-letter endpoint or an unknown route is not shared. Two routes with the same SMB dead-letter directory (`errors` and `/Errors/`) are refused with both route ids; separate SMB directories and shared queues are accepted.
-- Failed against an empty `DeadLetterSharing` that reported nothing as shared (2 failures, 1 error from a test helper that built a route without dead letter but with finite retries; the helper was fixed).
+- Expected:
+  - Routes share a dead-letter queue when type, connection and queue are equal.
+  - An endpoint without `connection` and an endpoint with `connection: default` use the same connection.
+  - These are not shared: the same queue name on another connection or system, and another case for RabbitMQ.
+  - A route without dead-letter endpoint and an unknown route are not shared.
+  - The rules refuse two routes with the same SMB dead-letter directory (`errors` and `/Errors/`). The error names the two route ids.
+  - The rules accept separate SMB directories and shared queues.
+- Red result: the test failed against an empty `DeadLetterSharing` that reported nothing as shared. There were 2 failures and 1 error. The error came from a test helper that made a route without dead letter, but with finite retries. The helper is now correct.
 
 ### T-98 Routes sharing a RabbitMQ dead-letter queue
 - Class: `deadletter.SharedDeadLetterIT#routesSharingARabbitMqQueueOnlyTouchTheirOwnDeadLetters`; routes `sh-rabbit-a` and `sh-rabbit-b` with missing targets park dead letters in `omb.sh.dlq`, `sh-rabbit-b` with `retention: 1s`.
-- Set-up: a message without headers and one whose `ombDeadLetterRoute` names a removed route are put into the queue first, then `b1`, `a1`, `b2` are parked.
+- Set-up: the test first puts two messages into the queue: one without headers, and one with an `ombDeadLetterRoute` of a removed route. Then the bridge parks `b1`, `a1`, `b2`.
 - Expected: `a` lists only `a1`, `b` only `b1`, `b2` (in order; `list(b, 1)` gives `b1`); `a` is shared with `b`; 2 unassigned messages. Resending or deleting `b`'s dead letters or the removed route's message through `a` gives "not found" and leaves them in place. `a1` is resent to `a`'s target. The retention job deletes `b`'s two dead letters only; the two unassigned messages are still in the queue, in order.
 - Before the implementation: `b`'s list held the foreign messages, so the test timed out waiting for exactly `b`'s dead letters.
 
 ### T-99 Routes sharing an IBM MQ dead-letter queue, and the dead-letter page
 - Class: `deadletter.SharedDeadLetterIT#routesSharingAnIbmMqQueueOnlyTouchTheirOwnDeadLettersAndThePageSaysSo`; routes `sh-mq-a` and `sh-mq-b` share `DEV.OMB.SH.DLQ`.
-- Expected: each route lists only its own dead letter (message selector on `ombDeadLetterRoute`); a plain MQSTR message put by hand counts as 1 unassigned. The dead-letter page of `sh-mq-a` (operator) shows `a`'s message, "Shared with route `sh-mq-b`" and "1 message in this queue belongs to none of these routes", not `b`'s message. Deleting `b`'s dead letter through `a` in the web UI leaves it in place; `b`'s is resent to its target, `a`'s deleted; expiry for `a` deletes nothing else; the message put by hand is still in the queue.
+- Expected:
+  - Each route shows only its own dead letter (message selector on `ombDeadLetterRoute`).
+  - A plain MQSTR message that the test puts by hand counts as 1 unassigned.
+  - The dead-letter page of `sh-mq-a` (operator) shows the message of `a` and "Shared with route `sh-mq-b`". It also shows "1 message in this queue belongs to none of these routes". It does not show the message of `b`.
+  - A delete of the dead letter of `b` through `a` in the web UI leaves it in place.
+  - The bridge resends the message of `b` to its target and deletes the message of `a`.
+  - Expiry for `a` deletes nothing more. The message from the test is still in the queue.
 - Before the implementation: the test timed out, because both routes listed all three messages.
 
 ### T-100 A route with its own dead-letter queue is unchanged
@@ -450,27 +745,44 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-101 Routes sharing a Service Bus dead-letter queue
 - Class: `deadletter.SharedServiceBusDeadLetterIT`, emulator queue `sb.dlq.shared` (added to `src/test/resources/servicebus/emulator-config.json`); routes `sb-shared-a` and `sb-shared-b`.
-- Expected: after a message without route and the dead letters `b1`, `a1`, `b2`, `a2` (in this order), each route lists only its own two, 1 unassigned; deleting `b1` through `a` gives "not found". Deleting `a2` passes and defers the other messages; `b` still lists `b1`, `b2`, resends `b2` (taken by its sequence number) to its target and deletes `b1`; `a` deletes `a1`; both lists are empty, the unassigned message stays.
-- No clean red result: in the run before the implementation this class failed for an unrelated reason (the store classes were recompiled while it ran). The RabbitMQ and IBM MQ classes above show the missing filter.
+- Expected:
+  - The test adds a message without route and the dead letters `b1`, `a1`, `b2`, `a2`, in this order. Each route shows only its own two, and 1 is unassigned.
+  - A delete of `b1` through `a` gives "not found".
+  - A delete of `a2` passes and defers the other messages.
+  - `b` still shows `b1` and `b2`. It resends `b2` (taken by its sequence number) to its target and deletes `b1`.
+  - `a` deletes `a1`. The two lists are empty, and the unassigned message stays.
+- No clean red result: in the run before the implementation, this class failed for an unrelated cause. Maven compiled the store classes again while it ran. The RabbitMQ and IBM MQ classes above show the missing filter.
 
 ### T-102 Which failures are message errors (unit test)
 - Class: `bridge.MessageErrorsTest` (8 tests).
-- Expected: `MessageErrorException` (filter, transform, SMB file name), also wrapped several levels deep, counts; so do Camel type-conversion failures and character-coding errors; IBM MQ reasons 2030 and 2031 as `MQException` linked to a `JMSException` and as text (`MQRC_MSG_TOO_BIG_FOR_Q`); the RabbitMQ text `larger than configured max size` (the wording of `rabbit_channel.erl`); Service Bus `LINK_PAYLOAD_SIZE_EXCEEDED`. Not message errors: IBM MQ 2035 (not authorised) and 2009 (connection broken), RabbitMQ unroutable and confirm timeout, Service Bus timeout, connection refused, other exceptions, `null`. Own classes count with subclasses and when wrapped, in addition to the built-in ones; a cause cycle ends.
+- Expected message errors:
+  - `MessageErrorException` (filter, transform, SMB file name), also when wrapped several levels deep.
+  - Camel type-conversion failures and character-coding errors.
+  - IBM MQ reasons 2030 and 2031, as `MQException` linked to a `JMSException` and as text (`MQRC_MSG_TOO_BIG_FOR_Q`).
+  - The RabbitMQ text `larger than configured max size` (the words of `rabbit_channel.erl`).
+  - Service Bus `LINK_PAYLOAD_SIZE_EXCEEDED`.
+- Expected other errors: IBM MQ 2035 (not authorized) and 2009 (connection broken), RabbitMQ unroutable and confirm timeout, and Service Bus timeout. Also connection refused, other exceptions and `null`.
+- Own classes count with subclasses and when wrapped, together with the built-in classes. A cause cycle ends.
 - 6 of 8 tests failed against a classifier that recognised nothing; the outage and cause-cycle tests expect "no" and passed.
 
 ### T-103 Own message-error classes in the configuration and the editor (unit tests)
 - Classes: `config.MessageErrorConfigTest` (4 tests), `configstore.DraftEditorTest#ownMessageErrorClassesSurviveTheRouteForm`, `bridge.SmbFileNameValidationTest` (now expects `MessageErrorException`).
-- Expected: `redelivery.dead-letter-immediately-on` is read from YAML, written back and read again unchanged (YAML and JSON); without it nothing is written and the 3-argument policy equals the 4-argument one with an empty list; an unknown class, a class that is not a `Throwable` and an empty name are refused with the setting's name, also as a codec error; the JSON schema accepts the list and refuses a plain string. The route form shows the list comma-separated and saves it back as a list.
+- Expected:
+  - The codec reads `redelivery.dead-letter-immediately-on` from YAML, writes it back and reads it again with no change (YAML and JSON).
+  - Without the setting, the codec writes nothing. The 3-argument policy is equal to the 4-argument policy with an empty list.
+  - The rules refuse an unknown class, a class that is not a `Throwable` and an empty name. The error names the setting, also as a codec error.
+  - The JSON schema accepts the list and refuses a plain string.
+  - The route form shows the list with commas and saves it back as a list.
 - The configuration tests failed before the setting existed; the form test failed with `expected a list` until the form turned the field into a list.
 
 ### T-104 A failing transform is parked at once
 - Class: `bridge.MessageErrorIT#aFailingTransformParksTheOriginalMessageAtOnceAndTheNextOneGetsThrough` and `#theDeadLetterPageShowsTheKind`; route `me-transform` with `transform: ${body.substring(5)}`, retrying forever, with a dead-letter queue.
-- Expected: `abc` is parked unchanged with `ombDeadLetterAttempts: 1`, `ombDeadLetterKind: message-error` and a reason naming the transform, and `1234567` arrives as `67` within 10 s; the dead-letter page shows *Message error, not retried*.
+- Expected: the bridge parks `abc` with no change, with `ombDeadLetterAttempts: 1`, `ombDeadLetterKind: message-error` and a reason that names the transform. `1234567` arrives as `67` within 10 s. The dead-letter page shows *Message error, not retried*.
 - Before the change the route retried `abc` forever, so `1234567` never arrived.
 
 ### T-105 A file name SMB refuses is parked at once
 - Class: `bridge.MessageErrorIT#aFileNameSmbRefusesIsParkedWithoutWaitingForRetries`; route `me-smb` with `file-name: $simple{header.name}`, 5 retries from 10 s.
-- Expected: `bad:name.txt` is parked after one attempt, `good-name.txt` is written, all within 10 s (the first retry alone would wait 10 s).
+- Expected: the bridge parks `bad:name.txt` after one attempt and writes `good-name.txt`, all within 10 s. The first retry alone waits 10 s.
 
 ### T-106 A message too large for the IBM MQ queue is parked at once
 - Class: `bridge.MessageErrorIT#aMessageTooLargeForTheIbmMqQueueIsParkedAtOnce`; queue `DEV.OMB.ME.SMALL` with `MAXMSGL(1000)` (defined with `TestInfrastructure.runMqsc`), 5 retries from 10 s.
@@ -478,7 +790,10 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-107 Own error classes, outages and routes without dead-letter queue
 - Class: `bridge.MessageErrorIT#ownErrorClassesAreParkedAtOnceAndOtherFailuresStillRetried` and `#withoutDeadLetterQueueAMessageErrorIsRetriedAndTheLogSaysSo`.
-- Expected: with `dead-letter-immediately-on: [...ReliableRabbitSender$RabbitDeliveryException]` a message to a missing queue is parked after 1 attempt (`message-error`) within 10 s; the same failure on a route without that setting is retried (3 attempts, `retries-exhausted`). A route without dead-letter queue keeps the failing message in flight, retries it, and logs once "the message itself causes this failure, so retrying will not help; give the route a dead-letter endpoint".
+- Expected:
+  - With `dead-letter-immediately-on: [...ReliableRabbitSender$RabbitDeliveryException]`, the bridge parks a message to a missing queue after 1 attempt (`message-error`), within 10 s.
+  - On a route without that setting, the bridge retries the same failure (3 attempts, `retries-exhausted`).
+  - A route without dead-letter queue keeps the failing message in flight and retries it. It logs one time "the message itself causes this failure, so retrying will not help; give the route a dead-letter endpoint".
 
 ### T-108 A message too large for Service Bus is parked at once
 - Class: `bridge.MessageErrorServiceBusIT`, emulator queue `sb.me.out` (added to `src/test/resources/servicebus/emulator-config.json`), 5 retries from 10 s.
@@ -487,39 +802,68 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-109 Without branding settings the UI keeps its name
 - Class: `ui.branding.BrandingTest#withoutSettingsTheUiKeepsItsNameAndColorsAndOnlyTheFooterShowsTheVersion`.
-- Expected: title "Open Message Bridge", no logo, default favicon `/favicon.svg`, mode `auto`, no environment badge, footer text, links, "powered by" or welcome text; the footer shows the version; the theme style sheet sets no colors or fonts; no warnings.
+- Expected: title "Open Message Bridge", no logo, default favicon `/favicon.svg`, mode `auto`. There is no environment badge, footer text, links, "powered by" or welcome text. The footer shows the version. The theme style sheet sets no colors or fonts. There are no warnings.
 
 ### T-110 Colors become CSS variables; dark mode follows the system
 - Class: `ui.branding.BrandingTest#colorsBecomeCssVariablesWithAReadableTextColorAndDarkOverrides`.
-- Expected: `--primary`, `--nav-bg`, `--bg` carry the configured colors (lower case); button and navigation text become white on dark and black on light colors; the dark block (for `prefers-color-scheme: dark` unless `data-theme=light`, and for `data-theme=dark`) carries `colors-dark.primary` and keeps the light navigation colors but not the light page background; without `colors-dark` the light primary carries over; mode `DARK` becomes `dark`, mode `night` is refused naming `omb.branding.mode`.
+- Expected:
+  - `--primary`, `--nav-bg` and `--bg` have the configured colors (lower case).
+  - Button and navigation text become white on dark colors and black on light colors.
+  - The dark block applies for `prefers-color-scheme: dark` (when not `data-theme=light`) and for `data-theme=dark`. It has `colors-dark.primary`. It keeps the light navigation colors, but not the light page background.
+  - Without `colors-dark`, the dark block uses the light primary.
+  - Mode `DARK` becomes `dark`. The bridge refuses mode `night` and names `omb.branding.mode`.
 
 ### T-111 Invalid colors, texts and links stop the start
 - Class: `ui.branding.BrandingTest#invalidColorsTextsAndLinksAreRefused`.
-- Expected: refused with the setting named: a color that is not `#rrggbb` (also an attempt to inject CSS), a title over 80 characters, a font family with quotes or braces, a `javascript:` link, 4 footer links, an environment label over 16 characters and an invalid badge color.
+- Expected: the bridge refuses these and names the setting:
+  - A color that is not `#rrggbb`, also an attempt to inject CSS.
+  - A title of more than 80 characters.
+  - A font family with quotes or braces.
+  - A `javascript:` link.
+  - 4 footer links.
+  - An environment label of more than 16 characters, and a badge color that is not correct.
 
 ### T-112 Footer, login text, environment badge and "powered by"
 - Class: `ui.branding.BrandingTest#footerLoginTextEnvironmentBadgeAndPoweredBy`.
-- Expected: footer text, links (https and mailto), no version with `show-version: false`, "powered by" on; welcome text keeps its line break; tab title `[PROD] Overview · Open Message Bridge`; badge color with white text; without a color the badge is gray.
+- Expected: footer text, links (https and mailto), and "powered by" on. With `show-version: false`, there is no version. The welcome text keeps its line break. The tab title is `[PROD] Overview · Open Message Bridge`. The badge color has white text. Without a color, the badge is gray.
 
 ### T-113 Files are read from the assets folder and get versioned URLs
 - Class: `ui.branding.BrandingTest#filesAreReadFromTheAssetsFolderAndServedUnderVersionedUrls`.
-- Expected: logo, favicon and custom CSS URLs are `/branding/assets/<file>?v=<12 hex digits>`; content types `image/svg+xml`, `image/png`, `font/woff2`, `text/css;charset=UTF-8`; other files in the folder and `../` names are not served; `@font-face` rules for weights 400 and 700 and `--font:"Inter", system-ui, ...`; a changed logo gets a new URL.
+- Expected:
+  - Logo, favicon and custom CSS URLs are `/branding/assets/<file>?v=<12 hex digits>`.
+  - The content types are `image/svg+xml`, `image/png`, `font/woff2` and `text/css;charset=UTF-8`.
+  - The bridge does not serve other files in the folder or `../` names.
+  - There are `@font-face` rules for weights 400 and 700, and `--font:"Inter", system-ui, ...`.
+  - A changed logo gets a new URL.
 
 ### T-114 Bad files are refused; poor contrast is reported
 - Class: `ui.branding.BrandingTest#badFilesAreRefusedAndPoorContrastIsReported` and `#contrastRatioMatchesWcag`.
-- Expected: refused with the setting named: files without `assets-dir`, a missing folder, a missing file, `../logo.svg`, a `.txt` logo, an `.svg` as custom CSS, a 600 KB logo (limit 512 KB), an `.svg` as font. Gray on gray navigation and a dark page background start but are reported with "4.5", once and not again under `colors-dark`. Contrast 21:1 for black on white and 4.48:1 for `#777777` on white.
+- Expected: the bridge refuses these and names the setting: files without `assets-dir`, a missing folder, a missing file and `../logo.svg`. It also refuses a `.txt` logo, an `.svg` as custom CSS, a 600 KB logo (limit 512 KB) and an `.svg` as font.
+- Gray on gray navigation and a dark page background start, but the bridge reports them with "4.5". It reports them one time, and not again under `colors-dark`.
+- The contrast is 21:1 for black on white and 4.48:1 for `#777777` on white.
 
 ### T-115 Login page and pages after login carry the branding
 - Class: `ui.branding.BrandingIT#loginPageAndPagesAfterLoginShowTheCustomerBranding`; full branding with a temporary assets folder, mode `dark`.
-- Expected: login page with tab title `[PROD] Log in · ACME Message Hub`, `<html lang="en" data-theme="dark">`, favicon, theme and custom style sheet links, logo, title, badge and the welcome text escaped (`<b>` shown as text); the overview shows only the logo in the navigation bar (title hidden next to it), the badge and the footer with the escaped link and "Powered by Open Message Bridge"; `/branding/theme.css` holds the colors and the font.
+- Expected:
+  - The login page has the tab title `[PROD] Log in · ACME Message Hub` and `<html lang="en" data-theme="dark">`.
+  - It has the favicon, the theme and custom style sheet links, the logo, the title and the badge. The welcome text is escaped (`<b>` shows as text).
+  - The overview shows only the logo in the navigation bar, and the title next to it is hidden. It shows the badge, and the footer with the escaped link and "Powered by Open Message Bridge".
+  - `/branding/theme.css` has the colors and the font.
 
 ### T-116 Only configured files are served, also before login
 - Class: `ui.branding.BrandingIT#onlyConfiguredFilesAreServedAndSvgCannotRunScripts`.
-- Expected: without login the SVG logo is served with `image/svg+xml`, `nosniff`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` and one day of caching; PNG, WOFF2 and CSS with their types; a file in the folder that is not configured gives 404, an encoded `../` name a 4xx.
+- Expected:
+  - Without login, the bridge serves the SVG logo with `image/svg+xml`, `nosniff`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox` and one day of caching.
+  - It serves PNG, WOFF2 and CSS with their types.
+  - A file in the folder that is not configured gives 404. An encoded `../` name gives a 4xx.
 
 ### T-117 Without branding the UI keeps its name and shows the version
 - Class: `ui.WebUiIT#withoutBrandingTheUiKeepsItsNameAndShowsTheVersionInTheFooter`.
-- Expected: login page with `Log in · Open Message Bridge`, `<html lang="en">` without `data-theme`, heading "Open Message Bridge", favicon `/favicon.svg`, no logo or badge; overview with the name in the navigation bar and a footer "Version <version> (<short commit>)" with the version from `build-info.properties` and the commit from `git.properties`, no "Powered by"; `/favicon.svg` and `/branding/theme.css` are served; `/actuator/info` shows `build.version` and `git.commit.id` (the short commit).
+- Expected:
+  - The login page has `Log in · Open Message Bridge`, `<html lang="en">` without `data-theme`, the heading "Open Message Bridge" and favicon `/favicon.svg`. It has no logo or badge.
+  - The overview has the name in the navigation bar and a footer "Version <version> (<short commit>)". The version comes from `build-info.properties`, and the commit from `git.properties`. There is no "Powered by".
+  - The bridge serves `/favicon.svg` and `/branding/theme.css`.
+  - `/actuator/info` shows `build.version` and `git.commit.id` (the short commit).
 - Failed on `main` before the change (no favicon, no footer). The commit was added with the release process: the test did not start before (no `GitProperties` bean).
 
 ### T-119 An optional logo in the footer
@@ -529,31 +873,50 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-120 Optional dark-mode logos for the navigation bar and the footer
 - Class: `ui.branding.BrandingTest#darkModeLogosAreUsedInDarkModeAndFallBackToTheLightLogos`, `ui.branding.BrandingDarkLogoIT#inModeAutoTheBrowserPicksTheDarkLogosWhenTheSystemIsDark` and, for mode `dark`, `ui.branding.BrandingIT#loginPageAndPagesAfterLoginShowTheCustomerBranding`.
-- Expected: `logo-dark` and `footer.logo-dark` get versioned URLs and are served (SVG and PNG). Mode `auto`: the light logo is the image and the dark one a `<picture>` source with `media="(prefers-color-scheme: dark)"`, on the login page, in the navigation bar and in the footer (alt text and tooltip kept). Mode `dark`: the dark logo is the image, no `<picture>`; a footer logo without `logo-dark` stays the light one. Mode `light`: the dark logos are never used. Without dark logos the light logos are shown in every mode. Refused with the setting named: a dark logo without its light logo, without `assets-dir`, as a `.css` file, or a missing file.
+- Expected:
+  - `logo-dark` and `footer.logo-dark` get versioned URLs, and the bridge serves them (SVG and PNG).
+  - Mode `auto`: the light logo is the image, and the dark logo is a `<picture>` source with `media="(prefers-color-scheme: dark)"`. This applies on the login page, in the navigation bar and in the footer. Alt text and tooltip stay.
+  - Mode `dark`: the dark logo is the image, without `<picture>`. A footer logo without `logo-dark` stays the light logo.
+  - Mode `light`: the bridge never uses the dark logos.
+  - Without dark logos, the bridge shows the light logos in each mode.
+  - The bridge refuses these and names the setting: a dark logo without its light logo, and a dark logo without `assets-dir`. It also refuses a dark logo as a `.css` file, and a missing file.
 - Did not compile before the implementation.
 
 ### T-121 The environment badge can have its own color in dark mode
 - Class: `ui.branding.BrandingTest#theEnvironmentBadgeCanHaveItsOwnColorInDarkMode`.
-- Expected: `environment.color-dark` goes with a readable text color (black on `#ffb4ab`) into the dark block (system setting and `data-theme=dark`), while `environment.color` stays in `:root`; without `color-dark` no dark block is written, so the light badge color carries over; `color-dark` alone keeps the gray badge in light mode; `red` is refused naming `omb.branding.environment.color-dark`.
+- Expected:
+  - `environment.color-dark` goes into the dark block (system setting and `data-theme=dark`) with a readable text color (black on `#ffb4ab`). `environment.color` stays in `:root`.
+  - Without `color-dark`, the bridge writes no dark block, so the light badge color applies.
+  - `color-dark` alone keeps the gray badge in light mode.
+  - The bridge refuses `red` and names `omb.branding.environment.color-dark`.
 - Did not compile before the implementation.
 
 ### T-118 Helm chart: branding settings and files
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_branding_settings_become_omb_branding_and_files_come_from_a_configmap`.
-- Expected: by default no `branding.yml` and no `branding` volume; with `branding.settings` and `branding.existingConfigMap` the ConfigMap holds `branding.yml` with `omb.branding` and `assets-dir: /branding`, `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it, and the given ConfigMap is mounted read-only at `/branding`.
+- Expected:
+  - By default, there is no `branding.yml` and no `branding` volume.
+  - With `branding.settings` and `branding.existingConfigMap`, the ConfigMap has `branding.yml` with `omb.branding` and `assets-dir: /branding`. `SPRING_CONFIG_ADDITIONAL_LOCATION` loads it.
+  - The chart mounts the given ConfigMap read-only at `/branding`.
 - Failed before the chart change.
 
 ### T-124 Several claims and several roles or groups per bridge role
 - Class: `ui.OidcRoleMapperTest#readsSeveralClaimsAndSeveralGroupsPerRole`.
-- Expected: with `roles-claims: [roles, groups]` a viewer value in `roles` and an operator group in `groups` give both roles; a distinguished name with commas is matched as one value; two configured values give admin and viewer; configured lists replace the default names (`omb-viewer`, `omb-operator`, `omb-admin` give nothing); no case folding or partial matches; the single settings and the lists are combined, a claim named twice is read once.
+- Expected:
+  - With `roles-claims: [roles, groups]`, a viewer value in `roles` and an operator group in `groups` give the two roles.
+  - A distinguished name with commas matches as one value.
+  - Two configured values give admin and viewer.
+  - Configured lists replace the default names. Thus `omb-viewer`, `omb-operator` and `omb-admin` give nothing.
+  - There is no case folding and no partial match.
+  - The bridge combines the single settings and the lists. It reads a claim that is named twice one time.
 - Did not compile before the implementation.
 
 ### T-125 Keycloak group paths are matched safely
 - Class: `ui.OidcRoleMapperTest#matchesKeycloakGroupPathsSafely`.
-- Expected: the configured name `omb-viewers` matches the top-level path `/omb-viewers`; `/IT/omb-operators` matches only its full path, not `omb-operators`; `/Partners/omb-admins` does not match `omb-admins`, `/IT/omb-viewers` does not match `omb-viewers`.
+- Expected: the configured name `omb-viewers` matches the top-level path `/omb-viewers`. `/IT/omb-operators` matches only its full path, not `omb-operators`. `/Partners/omb-admins` does not match `omb-admins`, and `/IT/omb-viewers` does not match `omb-viewers`.
 
 ### T-126 The Entra ID groups overage is recognized
 - Class: `ui.OidcRoleMapperTest#recognizesTheEntraIdGroupsOverage`.
-- Expected: `_claim_names` with `groups` is an overage when the `groups` claim is read (the bridge logs a warning); a normal `groups` claim, a malformed `_claim_names` and a configuration that does not read groups are not.
+- Expected: `_claim_names` with `groups` is an overage when the bridge reads the `groups` claim. The bridge logs a warning. These are not an overage: a normal `groups` claim, an incorrect `_claim_names`, and a configuration that does not read groups.
 
 ### T-127 Helm chart: several claims and groups per role
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_web_ui_oidc_reads_several_claims_and_groups_per_role`.
@@ -565,127 +928,208 @@ No mocks are used: every test talks to a real broker or share.
 - Expected: `gus`, who has no realm role but is in `/IT/omb-operators`, sees the overview as operator with *Stop*; `pat`, only in `/Partners/omb-operators`, gets 403. `kate` (realm role) still logs in as operator.
 ### T-133 Dead-letter content is shown as text or hex
 - Class: `deadletter.DeadLetterContentTest` (2 tests).
-- Expected: UTF-8 text with umlauts, tabs and line breaks and an empty body are printable; a PDF (marked as text by the SMB store), a NUL byte, invalid UTF-8 and an escape character are not. The hex dump has offset, 16 bytes in two groups of 8 and the ASCII column, and the last line is padded. Pages show at most 64 KB of text (never half a multi-byte character) and 4 KB as hex and say so. Download names: the original SMB file name with unsafe characters and leading dots replaced (`..\x"y.pdf` becomes `___x_y.pdf`), an id with an extension as it is, otherwise the id with `.txt` or `.bin`.
+- Expected:
+  - Printable: UTF-8 text with umlauts, tabs and line breaks, and an empty body.
+  - Not printable: a PDF (the SMB store marks it as text), a NUL byte, UTF-8 that is not correct, and an escape character.
+  - The hex dump has the offset, 16 bytes in two groups of 8, and the ASCII column. The last line has padding.
+  - Pages show not more than 64 KB of text (never half a multi-byte character) and 4 KB as hex, and tell this.
+  - Download names: the original SMB file name, with unsafe characters and leading dots replaced (`..\x"y.pdf` becomes `___x_y.pdf`). An id with an extension stays as it is. Other ids get `.txt` or `.bin`.
 - Did not compile before the implementation.
 
 ### T-134 Hex view and download on the dead-letter page
 - Class: `deadletter.DeadLetterContentIT` (2 tests); route with an SMB dead-letter directory holding a 14-byte PDF and a JSON file.
-- Expected: the page shows "Binary content (14 bytes), shown as hex" with the hex line and `|%PDF-1.7......|`, the JSON as escaped text, and a download link for each. An operator's download returns exactly the PDF bytes as `application/octet-stream`, `attachment; filename="invoice-7.pdf"`, `nosniff` and `no-store`, and is audited as `dead-letter.download` with user, route and id; a viewer gets 403, an unknown id 404, an encoded `../` id 4xx.
+- Expected:
+  - The page shows "Binary content (14 bytes), shown as hex" with the hex line and `|%PDF-1.7......|`. It shows the JSON as escaped text. Each message has a download link.
+  - A download by an operator gives exactly the PDF bytes as `application/octet-stream`, `attachment; filename="invoice-7.pdf"`, `nosniff` and `no-store`. The audit log has `dead-letter.download` with user, route and id.
+  - A viewer gets 403, an unknown id 404, and an encoded `../` id 4xx.
 
 ### T-135 Endpoints on a switched-off default connection are refused
 - Class: `config.ConfigRulesTest#endpointsOnASwitchedOffDefaultConnectionAreRefused`.
-- Expected: with both default connections on, a configuration with an SMB-only route, a route on the default RabbitMQ connection and a route from a named RabbitMQ connection to the default IBM MQ connection passes. With `omb.rabbitmq.enabled=false` and `omb.ibmmq.enabled=false`, `check` and `checkDefaultConnections` report exactly `omb.routes[1].source` (default RabbitMQ) and `omb.routes[2].target` (default IBM MQ), each naming the setting and where to define a named connection; SMB endpoints and the named connection pass. With IBM MQ switched on again only the RabbitMQ error remains. Without the settings both default connections are on.
+- Expected:
+  - With the two default connections on, a configuration with three routes passes. The routes are SMB only, on the default RabbitMQ connection, and from a named RabbitMQ connection to the default IBM MQ connection.
+  - With `omb.rabbitmq.enabled=false` and `omb.ibmmq.enabled=false`, `check` and `checkDefaultConnections` report exactly `omb.routes[1].source` (default RabbitMQ) and `omb.routes[2].target` (default IBM MQ). Each error names the setting and where to define a named connection. SMB endpoints and the named connection pass.
+  - With IBM MQ on again, only the RabbitMQ error remains.
+  - Without the settings, the two default connections are on.
 - Did not compile before the implementation.
 
 ### T-136 An SMB-only bridge is ready and moves files without brokers
 - Class: `bridge.SmbOnlyIT#anSmbOnlyBridgeIsReadyAndMovesFilesWithoutBrokers`; PostgreSQL and Samba only, both default connections switched off and pointed at a closed port.
-- Expected: `/actuator/health/readiness` answers 200 `UP` with `db` and without `rabbit` or `jms`; no `ibmMqConnectionFactory` bean; a file in `smbonly-in` arrives unchanged in `smbonly-out`; the editor lists both default connections as `switched off (omb.<system>.enabled=false)`.
+- Expected: `/actuator/health/readiness` gives 200 `UP` with `db` and without `rabbit` or `jms`. There is no `ibmMqConnectionFactory` bean. A file in `smbonly-in` arrives with no change in `smbonly-out`. The editor shows the two default connections as `switched off (omb.<system>.enabled=false)`.
 - Failed before the implementation: the start stopped with "Health contributor 'jms' defined in 'management.endpoint.health.group.readiness.include' does not exist" (checked again by restoring the old `application.yml`).
 
 ### T-137 A route on a switched-off default connection stops the start
 - Class: `bridge.SmbOnlyIT#aRouteOnASwitchedOffDefaultConnectionStopsTheStart`.
-- Expected: a bridge started from configuration files with a RabbitMQ to IBM MQ route on the default connections and both switched off does not start; the cause names `omb.routes[0].source` (RabbitMQ) and `omb.routes[0].target` (IBM MQ).
+- Expected: the bridge starts from configuration files with a RabbitMQ to IBM MQ route on the default connections, and the two connections are off. The bridge does not start. The cause names `omb.routes[0].source` (RabbitMQ) and `omb.routes[0].target` (IBM MQ).
 
 ### T-138 Helm chart: default connections can be switched off
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_default_rabbitmq_and_ibmmq_connections_can_be_switched_off`.
 - Expected: by default `OMB_RABBITMQ_ENABLED` and `OMB_IBMMQ_ENABLED` are `true` and the host, queue manager and password variables are set. With `rabbitmq.enabled=false` and `ibmmq.enabled=false` both are `false`, and none of `RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `OMB_RABBITMQ_TLS_*`, `IBMMQ_QMGR`, `IBMMQ_CHANNEL`, `IBMMQ_CONN_NAME`, `IBMMQ_USER`, `IBMMQ_PASSWORD`, `OMB_IBMMQ_TLS_*` is set; `OMB_DB_PASSWORD` stays.
 ### T-170 Helm chart: built-in PostgreSQL with CloudNativePG
 - Script: `deploy/helm/omb/tests/test_postgresql.py` (14 tests), run with the other chart tests (`python3 -m unittest discover -s deploy/helm/omb/tests`, needs `helm`). Renders with `--api-versions postgresql.cnpg.io/v1/Cluster` (and `barmancloud.cnpg.io/v1/ObjectStore` for backups) as if the operator were installed.
-- Expected: off by default, no `Cluster`, `ScheduledBackup` or `PodMonitor`, and `OMB_DB_URL`, `OMB_DB_USER`, `OMB_DB_PASSWORD` come from `database.*` and the Secret as before. With `postgresql.enabled=true`: a `Cluster` `omb-db` (1 instance, `initdb` database and owner `omb`, 5Gi, operator's default image) annotated `helm.sh/resource-policy: keep` (not with `keepOnUninstall=false`); instances, image, storage size and class, resources and `postgresql.conf` parameters come from the values; with more than one instance `synchronous` is `{method: any, number: 1, dataDurability: required}` (`preferred` and off configurable, never with 1 instance); the bridge uses `jdbc:postgresql://omb-db-rw:5432/omb?sslmode=verify-full&sslrootcert=/etc/omb/postgresql/ca.crt` (also when `database.url` is set), user and password from Secret `omb-db-app`, and only `ca.crt` of Secret `omb-db-ca` mounted read-only at `/etc/omb/postgresql` (mode 0440); the created Secret has no `OMB_DB_PASSWORD`. Refused: no operator ("postgresql.enabled needs the CloudNativePG operator"), `instances=0`, backup without the Barman Cloud plugin, and a recovery whose backup would write into the archive it restores from (same object store and server name). `backup.objectStore` adds the Barman Cloud plugin as WAL archiver (server name = cluster name) and a `ScheduledBackup` (`0 0 2 * * *`, `immediate`, method `plugin`); `recovery.objectStore` bootstraps with `recovery` from external cluster `backup` and recreates database and owner `omb`; `podMonitor.enabled` adds a `PodMonitor` on port `metrics` of the instances.
-- First run before the implementation: 12 of 13 failed (only "off by default" passed); the synchronous replication test was added after the live run below showed the operator's warning, and failed before its implementation.
+- Expected, default (off): no `Cluster`, `ScheduledBackup` or `PodMonitor`. `OMB_DB_URL`, `OMB_DB_USER` and `OMB_DB_PASSWORD` come from `database.*` and the Secret, as before.
+- Expected with `postgresql.enabled=true`:
+  - A `Cluster` `omb-db`: 1 instance, `initdb` database and owner `omb`, 5Gi, default image of the operator. It has the annotation `helm.sh/resource-policy: keep` (not with `keepOnUninstall=false`).
+  - Instances, image, storage size and class, resources and `postgresql.conf` parameters come from the values.
+  - With more than one instance, `synchronous` is `{method: any, number: 1, dataDurability: required}`. You can set `preferred` or off. It is never set with 1 instance.
+  - The bridge uses `jdbc:postgresql://omb-db-rw:5432/omb?sslmode=verify-full&sslrootcert=/etc/omb/postgresql/ca.crt`, also when `database.url` is set. User and password come from Secret `omb-db-app`.
+  - The chart mounts only `ca.crt` of Secret `omb-db-ca`, read-only at `/etc/omb/postgresql` (mode 0440).
+  - The created Secret has no `OMB_DB_PASSWORD`.
+  - The chart refuses: no operator ("postgresql.enabled needs the CloudNativePG operator"), `instances=0`, and backup without the Barman Cloud plugin. It also refuses a recovery whose backup writes into the archive that it restores from (same object store and server name).
+  - `backup.objectStore` adds the Barman Cloud plugin as WAL archiver (server name = cluster name). It also adds a `ScheduledBackup` (`0 0 2 * * *`, `immediate`, method `plugin`).
+  - `recovery.objectStore` starts with `recovery` from external cluster `backup`. It creates database and owner `omb` again.
+  - `podMonitor.enabled` adds a `PodMonitor` on port `metrics` of the instances.
+- First run before the implementation: 12 of 13 tests failed. Only "off by default" passed. The synchronous replication test came after the live run below showed the warning of the operator. It failed before its implementation.
 
 ### T-171 to T-175 Built-in PostgreSQL end-to-end in kind
-- Script: `e2e/kind-e2e-postgresql.sh` (same kind cluster and infrastructure as T-26, without the external PostgreSQL; installs the CloudNativePG operator chart, then the bridge chart with `e2e/values-e2e.yaml` and `postgresql.enabled=true`).
-- T-171: the chart creates the database, the bridge pod becomes ready, and every database connection of user `omb` uses TLS (`pg_stat_ssl`); the bridge's Secret has no `OMB_DB_PASSWORD`.
-- T-172: a RabbitMQ message with id `pg-1` becomes file `inbox/e2e-pg-1.txt`; its id is stored in `CAMEL_MESSAGEPROCESSED` of `omb-db`; the same id sent again is consumed but not written.
+- Script: `e2e/kind-e2e-postgresql.sh`. It uses the same kind cluster and infrastructure as T-26, without the external PostgreSQL. It installs the CloudNativePG operator chart. Then it installs the bridge chart with `e2e/values-e2e.yaml` and `postgresql.enabled=true`.
+- T-171: the chart creates the database, and the bridge pod becomes ready. Each database connection of user `omb` uses TLS (`pg_stat_ssl`). The Secret of the bridge has no `OMB_DB_PASSWORD`.
+- T-172: a RabbitMQ message with id `pg-1` becomes the file `inbox/e2e-pg-1.txt`. Its id is in `CAMEL_MESSAGEPROCESSED` of `omb-db`. When the test sends the same id again, the bridge consumes it, but does not write it.
 - T-173: `helm uninstall` keeps the `Cluster`; after a new install the stored ids are still there and `pg-1` is still dropped as a duplicate.
-- T-174: with `postgresql.instances=3`, a standby is synchronous (`pg_stat_replication.sync_state` `quorum`); the primary pod is deleted while 20 messages are published; another instance becomes primary, all 20 files are written, `e2e.in` ends empty and the bridge is ready again.
+- T-174: with `postgresql.instances=3`, a standby is synchronous (`pg_stat_replication.sync_state` `quorum`). The test deletes the primary pod while it publishes 20 messages. Another instance becomes primary. The bridge writes all 20 files, `e2e.in` is empty at the end, and the bridge is ready again.
 - T-175: the rendered chart with 3 instances is accepted by the API server with the operator's CRDs (`kubectl apply --dry-run=server`).
-- Run in the cloud build environment with operator 1.31.0 built from source and `PG_IMAGE=omb-e2e/postgresql:18.7` (`e2e/postgresql/Dockerfile`: the official image with the postgres user moved to UID 26), because images on ghcr.io could not be downloaded there. First run: the official `postgres` image failed in `initdb` ("could not look up effective user ID 26"), hence that image.
-- Observed in T-174 (not caused by this change, same with an external database that fails over): the id of `failover-1` was not stored. Its file had been written and the RabbitMQ message acknowledged when the primary was terminated, so the bridge log shows `FATAL: terminating connection due to administrator command` from the idempotent repository's `add`. The message is neither lost nor delivered twice, but a later message with the same id would not be recognised as a duplicate.
+- Run in the cloud build environment with operator 1.31.0 built from source and `PG_IMAGE=omb-e2e/postgresql:18.7`. `e2e/postgresql/Dockerfile` is the official image with the postgres user moved to UID 26. The build environment cannot download images from ghcr.io.
+- First run: the official `postgres` image failed in `initdb` with the message `could not look up effective user ID 26`. This is the cause for the own image.
+- Found in T-174: the bridge did not store the id of `failover-1`. This change did not cause it. The same occurs with an external database that fails over.
+  - The bridge had written the file and acknowledged the RabbitMQ message when the primary stopped. The bridge log shows `FATAL: terminating connection due to administrator command` from the `add` of the idempotent repository.
+  - The message is not lost and not delivered twice. But the bridge does not see a later message with the same id as a duplicate.
 - Screenshots in the project files under `omb/built-in-postgresql/`.
-- Not run live: backups and recovery with the Barman Cloud plugin (its image and an S3 store were not reachable); they are covered by the render tests of T-170 only.
+- Not run live: backups and recovery with the Barman Cloud plugin. Its image and an S3 store were not available. Only the render tests of T-170 cover them.
 
 ### T-176 The image's Java runtime has every module the jar needs
 - Class: `dev.ImageJavaModulesIT` (integration test: runs after `mvn package`, on the packaged jar).
 - Steps: unpack `target/omb-<version>.jar`, run `jdeps --ignore-missing-deps --print-module-deps --multi-release 21 --recursive` of the JDK running the tests over `BOOT-INF/classes` with `BOOT-INF/lib/*`, read `ARG JAVA_MODULES` from the `Dockerfile`.
-- Expected: every module jdeps names is in the list (today `java.base`, `java.compiler`, `java.desktop`, `java.instrument`, `java.net.http`, `java.prefs`, `java.rmi`, `java.scripting`, `java.security.jgss`, `java.security.sasl`, `java.sql.rowset`, `java.xml.crypto`, `jdk.httpserver`, `jdk.jfr`, `jdk.management`, `jdk.unsupported`), and so are the modules loaded only at runtime: `jdk.charsets` (IBM MQ code pages), `jdk.crypto.ec` (elliptic-curve TLS), `jdk.localedata`, `jdk.naming.dns`, `jdk.security.auth`, `jdk.security.jgss`, `jdk.zipfs`.
+- Expected: the list contains each module that jdeps names. Today these are `java.base`, `java.compiler`, `java.desktop`, `java.instrument`, `java.net.http`, `java.prefs`, `java.rmi`, `java.scripting`, `java.security.jgss`, `java.security.sasl`, `java.sql.rowset`, `java.xml.crypto`, `jdk.httpserver`, `jdk.jfr`, `jdk.management` and `jdk.unsupported`.
+- The list also contains the modules that the JVM loads only at runtime: `jdk.charsets` (IBM MQ code pages), `jdk.crypto.ec` (elliptic-curve TLS) and `jdk.localedata`. Also `jdk.naming.dns`, `jdk.security.auth`, `jdk.security.jgss` and `jdk.zipfs`.
 - First run before the implementation: failed ("Dockerfile has ARG JAVA_MODULES").
 
 ### T-177 Helm chart: OpenShift's restricted-v2 security context constraint
 - Script: `deploy/helm/omb/tests/test_openshift.py` (5 tests), run with the other chart tests.
-- Expected: by default the pod runs as `65532:65532` with fsGroup `65532`, `runAsNonRoot` and seccomp `RuntimeDefault`; with the API `security.openshift.io/v1` present (`--api-versions`) or `openshift=true` the pod security context holds only `runAsNonRoot` and seccomp, so OpenShift assigns user, group and fsGroup; `openshift=false` keeps the ids even on OpenShift; the container keeps no privilege escalation, a read-only root filesystem and all capabilities dropped; an own `podSecurityContext.runAsUser` is kept.
+- Expected:
+  - By default, the pod runs as `65532:65532` with fsGroup `65532`, `runAsNonRoot` and seccomp `RuntimeDefault`.
+  - With the API `security.openshift.io/v1` (`--api-versions`) or `openshift=true`, the pod security context has only `runAsNonRoot` and seccomp. Thus OpenShift sets user, group and fsGroup.
+  - `openshift=false` keeps the ids, also on OpenShift.
+  - The container keeps no privilege escalation, a read-only root filesystem and all capabilities dropped.
+  - The chart keeps an own `podSecurityContext.runAsUser`.
 - First run before the implementation: 3 of 5 failed (the ids were 10001 and never left out).
 
 ### T-178 The health probe for container health checks
 - Class: `tools.HealthProbeTest` (5 tests), against a local `com.sun.net.httpserver.HttpServer`.
-- Expected: HTTP 200 gives exit code 0; 503 gives 1 with the status on stderr; an unreachable port gives 1; an endpoint that answers after 10 s gives 1 within 3 s (timeout 1 s); without argument the probe checks `http://127.0.0.1:8081/actuator/health/liveness`, with an argument that URI.
+- Expected: HTTP 200 gives exit code 0. 503 gives 1 with the status on stderr. A port that does not answer gives 1. An endpoint that answers after 10 s gives 1 within 3 s (timeout 1 s). Without argument, the probe checks `http://127.0.0.1:8081/actuator/health/liveness`. With an argument, it checks that URI.
 - Did not compile before the implementation.
 
 ### T-179 Ansible role omb_rhel: Quadlet units and lint
 - Script: `deploy/ansible/tests/test_omb_rhel.py` (11 tests), renders the role's templates with Jinja2 and the role's defaults; `python3 -m unittest discover -s deploy/ansible/tests`.
-- Expected: the collection version (`galaxy.yml`) and `omb_version` equal the version in `pom.xml`; `omb.container` runs the pinned image with `ReadOnly=true`, `DropCapability=ALL`, `NoNewPrivileges=true`, the configuration mounted `:ro,Z`, the management port published on `127.0.0.1` only; passwords appear only as `Secret=omb-<name>,type=env,target=<NAME>` lines, never as values; the health check is the probe of T-178 in exec form (`HealthCmd=["java",...]`, the image has no `/bin/sh`) with `HealthOnFailure=kill`, `Notify=healthy` and `AutoUpdate=registry`; with `omb_database: container` the bridge requires `omb-postgres.service` and points to `omb-postgres:5432`, the database is not published, runs read-only and has a `pg_isready` health check; the backup timer runs daily with `Persistent=true` and the service deletes dumps older than `omb_postgres_backup_days`; `omb_auto_update: false` leaves out `AutoUpdate`; `ansible-lint` with the production profile passes (skipped when not installed).
+- Expected:
+  - The collection version (`galaxy.yml`) and `omb_version` are equal to the version in `pom.xml`.
+  - `omb.container` runs the pinned image with `ReadOnly=true`, `DropCapability=ALL` and `NoNewPrivileges=true`. The configuration is mounted `:ro,Z`. The management port is published on `127.0.0.1` only.
+  - Passwords show only as `Secret=omb-<name>,type=env,target=<NAME>` lines, never as values.
+  - The health check is the probe of T-178 in exec form (`HealthCmd=["java",...]`), because the image has no `/bin/sh`. It has `HealthOnFailure=kill`, `Notify=healthy` and `AutoUpdate=registry`.
+  - With `omb_database: container`, the bridge requires `omb-postgres.service` and uses `omb-postgres:5432`. The database is not published, runs read-only and has a `pg_isready` health check.
+  - The backup timer runs daily with `Persistent=true`. The service deletes dumps older than `omb_postgres_backup_days`.
+  - `omb_auto_update: false` leaves out `AutoUpdate`.
+  - `ansible-lint` with the production profile passes. The test skips this when `ansible-lint` is not installed.
 - First run before the implementation: all failed (no role). The exec form was added after the live test (T-180) showed the plain string failing.
 
 ### T-180 to T-186 RHEL 9 with Podman Quadlet, end to end
-- Script: `e2e/rhel-quadlet-e2e.sh`. Target host: a systemd container with Podman 5.4 (`e2e/rhel/Dockerfile`, Ubuntu 25.10, because RHEL packages need a subscription), the images loaded into its Podman, a RabbitMQ test broker as a Quadlet unit of its own; the role is applied with `omb_database: container`, a RabbitMQ route `rhel.in` -> `rhel.out` with an upper-case transform and `RABBITMQ_PASSWORD` as Podman secret.
+- Script: `e2e/rhel-quadlet-e2e.sh`.
+  - Target host: a systemd container with Podman 5.4 (`e2e/rhel/Dockerfile`, Ubuntu 25.10, because RHEL packages need a subscription). The images are loaded into its Podman.
+  - A RabbitMQ test broker runs as its own Quadlet unit.
+  - The test applies the role with `omb_database: container`, a RabbitMQ route `rhel.in` -> `rhel.out` with an upper-case transform, and `RABBITMQ_PASSWORD` as Podman secret.
 - T-180: the playbook passes; `omb-postgres.service` and `omb.service` are active, the bridge is `healthy` and its readiness is `UP`.
 - T-181: a second run reports `changed=0`.
 - T-182: a message `hello from quadlet` with id `rhel-1` arrives in `rhel.out` as `HELLO FROM QUADLET`; the id is stored in `camel_messageprocessed` of `omb-postgres`.
-- T-183: the bridge runs as user 65532, read-only, without capabilities and with no-new-privileges; port 8081 is bound to `127.0.0.1`; neither password is in the role's unit files, `/etc/omb` or `podman inspect`; the image has no shell.
-- T-184: after `systemctl restart omb` the same id `rhel-1` is dropped as a duplicate; `omb-postgres-backup.service` writes `/var/lib/omb/backup/omb-<time>.dump`; the backup timer and `podman-auto-update.timer` are enabled; the container carries `io.containers.autoupdate=registry`.
-- T-185: the JVM is frozen with SIGSTOP; the health check times out, Podman kills the container and systemd restarts it (`NRestarts` rises), and it becomes healthy again.
-- T-186: with a local registry as image source the bridge runs and is healthy; a broken image (the JVM prints its version and exits) is pushed under the same tag; `podman auto-update` reports `rolled back`, and the bridge runs the previous image and is active.
+- T-183: the bridge runs as user 65532, read-only, without capabilities and with no-new-privileges. Port 8081 is bound to `127.0.0.1`. The two passwords are not in the unit files of the role, in `/etc/omb` or in `podman inspect`. The image has no shell.
+- T-184: after `systemctl restart omb`, the bridge drops the same id `rhel-1` as a duplicate. `omb-postgres-backup.service` writes `/var/lib/omb/backup/omb-<time>.dump`. The backup timer and `podman-auto-update.timer` are enabled. The container has `io.containers.autoupdate=registry`.
+- T-185: the test stops the JVM with SIGSTOP. The health check times out, Podman kills the container, and systemd starts it again (`NRestarts` increases). Then the container becomes healthy again.
+- T-186: with a local registry as image source, the bridge runs and is healthy. The test pushes a broken image under the same tag (the JVM shows its version and exits). `podman auto-update` reports `rolled back`. The bridge runs the previous image and is active.
 - Not covered (RHEL-specific): SELinux in enforcing mode, `dnf` and firewalld; see the manual checks.
 
 ### T-187 The Ansible collection carries the project's version
 - Class: `dev.ReleaseScriptTest#theAnsibleCollectionCarriesTheSameVersion`, on a small project as T-139.
-- Expected: with `deploy/ansible/galaxy.yml` version and `omb_version` of the role `omb_rhel` equal to the pom version, `check` passes; a different galaxy version fails naming `deploy/ansible/galaxy.yml`, a different `omb_version` fails naming `roles/omb_rhel/defaults/main.yml`, and `pr-check` fails too; a second role (`omb_kubernetes`) with a different `omb_version` fails naming its file; projects without a collection are not checked (T-139 to T-142).
+- Expected:
+  - When `deploy/ansible/galaxy.yml` version and `omb_version` of the role `omb_rhel` are equal to the pom version, `check` passes.
+  - A different galaxy version fails and names `deploy/ansible/galaxy.yml`. A different `omb_version` fails and names `roles/omb_rhel/defaults/main.yml`. `pr-check` also fails.
+  - A second role (`omb_kubernetes`) with a different `omb_version` fails and names its file.
+  - The script does not check projects without a collection (T-139 to T-142).
 - First run before the implementation: failed (`check` passed with differing versions).
 
 ### T-188 The project and every distributed form are Apache 2.0
 - Class: `dev.LicenseFilesTest`.
-- Expected: `LICENSE` holds the full Apache License 2.0 text (terms, end of terms, appendix), `NOTICE` names Open Message Bridge with its copyright; the `Dockerfile` copies both to `/licenses/` and sets the label `org.opencontainers.image.licenses="Apache-2.0"`, `.dockerignore` lets both files into the build context, the release workflow sets the same label; `galaxy.yml` says `license: [Apache-2.0]` and the collection carries an identical copy of `LICENSE`; `Chart.yaml` has `artifacthub.io/license: Apache-2.0`; the pom names `Apache-2.0`.
+- Expected:
+  - `LICENSE` has the full Apache License 2.0 text (terms, end of terms, appendix). `NOTICE` names Open Message Bridge with its copyright.
+  - The `Dockerfile` copies the two files to `/licenses/` and sets the label `org.opencontainers.image.licenses="Apache-2.0"`. `.dockerignore` lets the two files into the build context.
+  - The release workflow sets the same label.
+  - `galaxy.yml` has `license: [Apache-2.0]`, and the collection has an identical copy of `LICENSE`.
+  - `Chart.yaml` has `artifacthub.io/license: Apache-2.0`. The pom names `Apache-2.0`.
 - First run before the implementation: failed (no `LICENSE`). The live image build then failed because `.dockerignore` kept `LICENSE` out of the build context; the test checks that too now.
 
 ### T-189 A folder in place of a configuration file stops the start
 - Class: `config.ConfigLocationCheckTest` (6 tests).
-- Expected: a folder named in `spring.config.additional-location` or `spring.config.location` (with or without `file:`, also through the variable `SPRING_CONFIG_ADDITIONALLOCATION`) stops the start with a message that names the folder, says "is a folder, not a file" and mentions `docker run -v`; files, locations ending in `/`, `optional:` and `classpath:` locations pass; the check is registered in `META-INF/spring.factories` and stops a real `SpringApplication` start; a missing file already stops the start in Spring Boot ("cannot be found").
-- Did not compile before the implementation. Found when a `docker run -v` of a file that did not exist on the host made Docker create an empty folder, and the bridge started without users.
+- Expected:
+  - A folder in `spring.config.additional-location` or `spring.config.location` stops the start. This applies with or without `file:`, and also through the variable `SPRING_CONFIG_ADDITIONALLOCATION`. The message names the folder, says "is a folder, not a file" and mentions `docker run -v`.
+  - Files, locations that end in `/`, `optional:` and `classpath:` locations pass.
+  - The check is registered in `META-INF/spring.factories` and stops a real `SpringApplication` start.
+  - Spring Boot already stops the start for a missing file ("cannot be found").
+- The test did not compile before the implementation. Found when a `docker run -v` of a file that did not exist on the host made Docker create an empty folder. Then the bridge started without users.
 
 ### T-190 The workflows pull no image from Docker Hub
 - Class: `build.WorkflowRegistriesTest` (2 tests).
-- Expected: `ci.yml` and `release.yml` set `TRIVY_IMAGE` to `ghcr.io/aquasecurity/trivy@sha256:...` and never name `aquasec/trivy`; a step "Pull Trivy" pulls it with a loop of five attempts and pauses before the first `docker run` of Trivy; both workflows derive `JDK_IMAGE` from the `Dockerfile`'s `ARG JDK_IMAGE` with the prefix `mirror.gcr.io/library/`, pass it to every `docker build`, and the release passes it to `build-push-action` as a build argument.
+- Expected:
+  - `ci.yml` and `release.yml` set `TRIVY_IMAGE` to `ghcr.io/aquasecurity/trivy@sha256:...` and never name `aquasec/trivy`.
+  - A step "Pull Trivy" pulls it with a loop of five attempts and pauses, before the first `docker run` of Trivy.
+  - The two workflows get `JDK_IMAGE` from the `ARG JDK_IMAGE` of the `Dockerfile` with the prefix `mirror.gcr.io/library/`. They give it to each `docker build`.
+  - The release gives it to `build-push-action` as a build argument.
 - Failed before the change (Trivy came from Docker Hub). Found when the 0.2.1 release failed at the Trivy pull with "connection reset by peer".
 
 ### T-191 The web UI is set up for htmx 4
 - Class: `ui.HtmxSetupTest` (5 tests).
-- Expected: the pom uses htmx 4; the `htmx-config` meta element of `layout.html` sets `includeIndicatorCSS: false`, `noSwap: [204,304,"4xx","5xx"]` and `defaultTimeout: 0` and no htmx 2 names (`includeIndicatorStyles`, `allowEval`, `allowScriptTags`); `omb.js` listens to `htmx:after:settle`, not `htmx:afterSettle`; no container element without a request of its own sets `hx-target`, `hx-swap`, `hx-trigger`, `hx-confirm` or `hx-include` without `:inherited`, and the configuration form sets `hx-target:inherited="#workspace"` and `hx-swap:inherited="outerHTML"`; the eight Edit and Remove buttons with a `name` are `type="button"` and `omb.js` adds their name and value to the request in `htmx:config:request`.
-- Failed before the migration (4 of 4). The fifth test was added after the live check found that Edit opened an empty "New route" form and Remove answered 400 under htmx 4; it failed before the `omb.js` fix.
+- Expected:
+  - The pom uses htmx 4.
+  - The `htmx-config` meta element of `layout.html` sets `includeIndicatorCSS: false`, `noSwap: [204,304,"4xx","5xx"]` and `defaultTimeout: 0`. It has no htmx 2 names (`includeIndicatorStyles`, `allowEval`, `allowScriptTags`).
+  - `omb.js` listens to `htmx:after:settle`, not `htmx:afterSettle`.
+  - No container element without its own request sets `hx-target`, `hx-swap`, `hx-trigger`, `hx-confirm` or `hx-include` without `:inherited`.
+  - The configuration form sets `hx-target:inherited="#workspace"` and `hx-swap:inherited="outerHTML"`.
+  - The eight Edit and Remove buttons with a `name` are `type="button"`. `omb.js` adds their name and value to the request in `htmx:config:request`.
+- Before the migration, 4 of 4 tests failed. The fifth test came after the live check found two problems under htmx 4: Edit opened an empty "New route" form, and Remove gave 400. The fifth test failed before the `omb.js` fix.
 
 ### T-192 Ansible role omb_kubernetes: Helm values and tasks
 - Script: `deploy/ansible/tests/test_omb_kubernetes.py` (9 tests), renders `templates/helm-values.yml.j2` with the role's defaults and reads `tasks/main.yml`; runs with the other role tests.
-- Expected: `omb_version` equals the pom version and becomes `image.tag`, the chart is `oci://ghcr.io/tokitaari/charts/omb`; `omb_config` becomes `config`; with passwords for RabbitMQ, IBM MQ, the database, the migration user, OIDC and an SMB share, the values name only `existingSecret: omb-credentials` and `extraEnv: [OMB_SMB_NAS_PASSWORD]` (the keys the chart reads itself are not repeated) and hold no password; the credentials checksum is the pod annotation `omb.tokitaari.io/credentials-checksum`; `external` sets `database.url`/`username` and `postgresql.enabled: false`, `cloudnativepg` sets `postgresql.enabled: true` without `database`; every derived key exists in the chart's `values.yaml`; every task that handles the credentials has `no_log`; the Helm task installs `{{ omb_chart }}` in version `{{ omb_version }}` with `wait` and `atomic`.
+- Expected:
+  - `omb_version` is equal to the pom version and becomes `image.tag`. The chart is `oci://ghcr.io/tokitaari/charts/omb`. `omb_config` becomes `config`.
+  - The test sets passwords for RabbitMQ, IBM MQ, the database, the migration user, OIDC and an SMB share. The values name only `existingSecret: omb-credentials` and `extraEnv: [OMB_SMB_NAS_PASSWORD]`, and contain no password. The keys that the chart reads itself are not repeated.
+  - The credentials checksum is the pod annotation `omb.tokitaari.io/credentials-checksum`.
+  - `external` sets `database.url`/`username` and `postgresql.enabled: false`. `cloudnativepg` sets `postgresql.enabled: true` without `database`.
+  - Each derived key exists in the `values.yaml` of the chart.
+  - Each task that handles the credentials has `no_log`.
+  - The Helm task installs `{{ omb_chart }}` in version `{{ omb_version }}` with `wait` and `atomic`.
 - First run before the implementation: all 9 failed (no role).
 
 ### T-193 to T-198 Kubernetes with the Ansible role, end to end
-- Script: `e2e/kind-e2e-ansible.sh`, kind cluster `omb-e2e`, a local registry (`registry:3`) on `localhost:5001` instead of ghcr.io, RabbitMQ and PostgreSQL from `e2e/infra.yaml` in the namespace `omb-infra`, the bridge in `omb-ansible` with a RabbitMQ route `k8s.in` -> `k8s.out` (upper case) and IBM MQ switched off.
-- T-193: `helm package` and `dev/publish-chart.sh` push the chart and print `localhost:5001/charts/omb@sha256:...`; the role installs it from there: release `omb-<version>` `deployed`, pod ready, the Secret `omb-credentials` holds exactly `OMB_DB_PASSWORD` and `RABBITMQ_PASSWORD`, and `helm get values -a` shows no password.
+- Script: `e2e/kind-e2e-ansible.sh`, kind cluster `omb-e2e`.
+  - A local registry (`registry:3`) on `localhost:5001` replaces ghcr.io.
+  - RabbitMQ and PostgreSQL come from `e2e/infra.yaml` in the namespace `omb-infra`.
+  - The bridge runs in `omb-ansible` with a RabbitMQ route `k8s.in` -> `k8s.out` (upper case). IBM MQ is off.
+- T-193: `helm package` and `dev/publish-chart.sh` push the chart and show `localhost:5001/charts/omb@sha256:...`. The role installs it from there. The release `omb-<version>` is `deployed`, and the pod is ready. The Secret `omb-credentials` has exactly `OMB_DB_PASSWORD` and `RABBITMQ_PASSWORD`. `helm get values -a` shows no password.
 - T-194: a second run reports `changed=0` and makes no new revision.
 - T-195: a message `hello from ansible` arrives in `k8s.out` as `HELLO FROM ANSIBLE`.
 - T-196: adding `OMB_TEST_TOKEN` to `omb_secrets` replaces the pod; the new pod gets `OMB_TEST_TOKEN` from the Secret.
-- T-197: a run with an image tag that does not exist fails after `omb_kubernetes_wait_timeout` (90 s); Helm's last revision is `deployed`, "Rollback to <previous>", the deployment runs `omb:<version>` again and is ready.
+- T-197: a run with an image tag that does not exist fails after `omb_kubernetes_wait_timeout` (90 s). The last revision of Helm is `deployed`, "Rollback to <previous>". The deployment runs `omb:<version>` again and is ready.
 - T-198: `omb_kubernetes_state=absent` removes the release and the Secret and keeps the namespace.
 - Not covered: pushing to ghcr.io and the cosign signature of the chart (they need the release workflow's identity); see the manual checks.
 
 ### T-199 The Argo CD example installs the released chart
 - Script: `deploy/helm/omb/tests/test_gitops_examples.py` (class `ArgoCdExampleTest`, 3 tests), run with the chart tests.
-- Expected: `deploy/gitops/argocd/application.yaml` is an Argo CD `Application` for chart `omb` from `ghcr.io/tokitaari/charts` (the repository the release workflow pushes to) with `targetRevision` equal to the chart version; `repository.yaml` is a repository Secret of type `helm` for the same URL with `enableOCI: "true"`; the example's `valuesObject` uses `existingSecret: omb-credentials`, holds no password values and renders with the chart into ConfigMap, Deployment, NetworkPolicy and Service (no chart Secret).
+- Expected:
+  - `deploy/gitops/argocd/application.yaml` is an Argo CD `Application` for chart `omb` from `ghcr.io/tokitaari/charts`, the repository that the release workflow pushes to. Its `targetRevision` is equal to the chart version.
+  - `repository.yaml` is a repository Secret of type `helm` for the same URL with `enableOCI: "true"`.
+  - The `valuesObject` of the example uses `existingSecret: omb-credentials` and has no password values. With the chart, it renders into ConfigMap, Deployment, NetworkPolicy and Service (no chart Secret).
 
 
 ### T-200 RHEL role on Rocky Linux 9: dnf and firewalld
-- Script: `e2e/rhel-quadlet-e2e.sh` with `HOST_IMAGE=omb-e2e/rocky9` (`e2e/rhel/Dockerfile.rocky9`: Rocky Linux 9 with systemd, dnf, firewalld enabled and Podman with `container-selinux` from AppStream); runs right after T-180 when the target host has `/etc/redhat-release`, and T-180 to T-186 run on Rocky as well.
-- Expected: the role's dnf task runs (`ok`, packages present) and `podman` and `container-selinux` are installed; firewalld runs; `8080/tcp` is open at runtime and permanently, the management port `8081/tcp` is not.
+- Script: `e2e/rhel-quadlet-e2e.sh` with `HOST_IMAGE=omb-e2e/rocky9`.
+  - `e2e/rhel/Dockerfile.rocky9`: Rocky Linux 9 with systemd, dnf, firewalld enabled, and Podman with `container-selinux` from AppStream.
+  - The test runs directly after T-180 when the target host has `/etc/redhat-release`. T-180 to T-186 also run on Rocky.
+- Expected: the dnf task of the role runs (`ok`, packages present), and `podman` and `container-selinux` are installed. firewalld runs. `8080/tcp` is open at runtime and permanently. The management port `8081/tcp` is not open.
 - First run: passed together with T-180 to T-186 on Rocky Linux 9.9.
 
 
@@ -696,33 +1140,76 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-204 The kickstart file of the CIS Level 2 test VM
 - Script: `e2e/rhel/tests/test_kickstart.py` (class `RockyCisKickstartTest`, 16 tests, and class `GuideBootOptionTest`, 2 tests). Run it with `python3 -m unittest discover -s e2e/rhel/tests`. It needs pykickstart.
-- Expected: `e2e/rhel/rocky9-cis-l2.ks` is a valid RHEL 9 kickstart file. SELinux is enforcing. Firewalld is on and allows SSH. The file does not use the OpenSCAP add-on. It installs `openscap-scanner` and `scap-security-guide`, and its `%post` script applies `xccdf_org.ssgproject.content_profile_cis` from `ssg-rl9-ds.xml` with `oscap xccdf eval --remediate`. `/home`, `/tmp`, `/var`, `/var/tmp`, `/var/log` and `/var/log/audit` are separate logical volumes with the CIS mount options. `/boot` has `nodev,nosuid,noexec`. `/var/log/audit` has 10 GB or more (CIS Level 2 halts the system when the audit log is full). `/var` has 10 GB or more and gets the free space. The file contains no root password, no user and no boot loader password. The packages come from `dl.rockylinux.org` (BaseOS and AppStream of Rocky Linux 9). `git-core`, `python3.12` and `python3.12-pip` are installed. The installed system boots with `console=tty0`. After the remediation, `%post` masks `bluetooth.service`, `systemd-journal-remote.socket` and `rsyslog.service` (journald is the only logging service), adds a drop-in for `sshd-keygen@.service` that sets mode `0600` on each SSH host key, writes `AllowGroups wheel` to `/etc/ssh/sshd_config.d/`, and sets the date of the last password change of each user that has a password but no date. The guide makes the installer user an administrator. The boot options in `docs/testing/rhel-vm.md` contain `console=tty0` (on ARM64 VMs, Linux uses the serial port by default and the UTM window stays blank) and an `inst.ks=` URL whose path names the kickstart file in the repository.
-- First run: failed before the kickstart file existed (8 errors), passed after. The tests for `/boot` and the audit log size failed first and passed after the change. `ksvalidator -v RHEL9` of pykickstart 3.32.15 (the version of Rocky Linux 9.9) also accepts the file. In the first UTM run (0.3.3), the window stayed blank after Ctrl-X until `console=tty0` was added, and a mistyped URL (without `e2e/`) gave `404`. The tests for `console=tty0` in the guide and in the kickstart file failed first and passed after the fix. Then the installer stopped with "SCAP Security Guide not found on the system": the installer image of Rocky Linux has no SCAP Security Guide, so the OpenSCAP add-on cannot operate. The test for the `%post` remediation failed first and passed after the change. In a Rocky Linux 9.9 container, the `%post` script ran (`oscap` exit code 2, as expected). After the 0.3.4 VM run (all 10 checks passed, 9 CIS rules failed before and after the role), the 5 tests for the new `%post` lines failed first and passed after the change. In a Rocky Linux 9.9 container with systemd, the new `%post` lines turned the 6 rules of the kickstart from fail to pass (see the manual checks).
+- Expected for the kickstart file `e2e/rhel/rocky9-cis-l2.ks`:
+  - It is a valid RHEL 9 kickstart file. SELinux is enforcing. Firewalld is on and allows SSH.
+  - It does not use the OpenSCAP add-on. It installs `openscap-scanner` and `scap-security-guide`. Its `%post` script applies `xccdf_org.ssgproject.content_profile_cis` from `ssg-rl9-ds.xml` with `oscap xccdf eval --remediate`.
+  - `/home`, `/tmp`, `/var`, `/var/tmp`, `/var/log` and `/var/log/audit` are separate logical volumes with the CIS mount options. `/boot` has `nodev,nosuid,noexec`.
+  - `/var/log/audit` has 10 GB or more, because CIS Level 2 halts the system when the audit log is full. `/var` has 10 GB or more and gets the free space.
+  - The file contains no root password, no user and no boot loader password.
+  - The packages come from `dl.rockylinux.org` (BaseOS and AppStream of Rocky Linux 9). `git-core`, `python3.12` and `python3.12-pip` are installed.
+  - The installed system boots with `console=tty0`.
+  - After the remediation, `%post` masks `bluetooth.service`, `systemd-journal-remote.socket` and `rsyslog.service`. journald is the only logging service.
+  - `%post` adds a drop-in for `sshd-keygen@.service` that sets mode `0600` on each SSH host key. It writes `AllowGroups wheel` to `/etc/ssh/sshd_config.d/`.
+  - `%post` sets the date of the last password change for each user that has a password but no date.
+- Expected for the guide: the guide makes the installer user an administrator. The boot options in `docs/testing/rhel-vm.md` contain `console=tty0` and an `inst.ks=` URL whose path names the kickstart file in the repository. On ARM64 VMs, Linux uses the serial port by default, and without `console=tty0` the UTM window stays blank.
+- History of the test:
+  - First run: the test failed before the kickstart file existed (8 errors), and passed after.
+  - The tests for `/boot` and the audit log size failed first and passed after the change.
+  - `ksvalidator -v RHEL9` of pykickstart 3.32.15 (the version of Rocky Linux 9.9) also accepts the file.
+  - In the first UTM run (0.3.3), the window stayed blank after Ctrl-X until `console=tty0` was in the boot options. A mistyped URL (without `e2e/`) gave `404`. The tests for `console=tty0` in the guide and in the kickstart file failed first and passed after the fix.
+  - Then the installer stopped with "SCAP Security Guide not found on the system". The installer image of Rocky Linux has no SCAP Security Guide, so the OpenSCAP add-on cannot operate. The test for the `%post` remediation failed first and passed after the change.
+  - In a Rocky Linux 9.9 container, the `%post` script ran (`oscap` exit code 2, as expected).
+  - The 0.3.4 VM run: all 10 checks passed, and 9 CIS rules failed before and after the role. The 5 tests for the new `%post` lines failed first and passed after the change.
+  - In a Rocky Linux 9.9 container with systemd, the new `%post` lines changed the 6 rules of the kickstart from fail to pass. See the manual checks.
 
 ### T-205 The role breaks no CIS Level 2 rule
-- Scripts: `e2e/rhel/tests/test_cis_compare.py` (class `CisCompareTest`, 5 tests) `e2e/rhel/tests/test_cis_tailoring.py` (class `CisTailoringTest`, 5 tests) and `e2e/rhel/tests/test_cis_scan.py` (class `CisScanTest`, 3 tests, the function `cis_scan` of `e2e/rhel-quadlet-e2e.sh` with a fake `oscap`). The end-to-end check is in `e2e/rhel-quadlet-e2e.sh` with `TARGET=local` on a host with OpenSCAP and the SCAP Security Guide (`CIS_SCAN=1` makes them necessary).
-- Expected: `e2e/rhel/cis-compare.py` reads two OpenSCAP result files. It fails and names each rule that passed before and fails or gives an error after. A rule that failed before or was not applicable does not count. Unreadable files give exit code 2. `e2e/rhel/cis-tailoring.xml` extends the CIS Level 2 Server profile of `ssg-rl9-ds.xml`. It only turns rules off, each with a reason in the comment before it, and it waives `sysctl_net_ipv4_ip_forward` (the Podman bridge network needs forwarding) and `file_permissions_ungroupowned` (the container image layers keep the groups of the images), `ensure_root_password_configured` and `grub2_password` (the kickstart file contains no passwords; each customer sets them in its own installation process). The scan runs with the `PATH` of root, `/usr/sbin:/usr/bin`, not with the `PATH` of the user of `sudo`. Exit code 2 of `oscap` (failed rules) is a result; other exit codes stop the test. The end-to-end test scans with the tailored profile `xccdf_omb_profile_cis_podman` before the role and after all checks. It writes `cis-results/before.xml`, `cis-results/after.xml` and `cis-results/after.html`, and passes when no rule is broken.
+- Scripts:
+  - `e2e/rhel/tests/test_cis_compare.py` (class `CisCompareTest`, 5 tests).
+  - `e2e/rhel/tests/test_cis_tailoring.py` (class `CisTailoringTest`, 5 tests).
+  - `e2e/rhel/tests/test_cis_scan.py` (class `CisScanTest`, 3 tests): the function `cis_scan` of `e2e/rhel-quadlet-e2e.sh` with a fake `oscap`.
+  - The end-to-end check is in `e2e/rhel-quadlet-e2e.sh` with `TARGET=local`, on a host with OpenSCAP and the SCAP Security Guide. `CIS_SCAN=1` makes them necessary.
+- Expected:
+  - `e2e/rhel/cis-compare.py` reads two OpenSCAP result files. It fails and names each rule that passed before and fails or gives an error after. A rule that failed before or was not applicable does not count. Files that it cannot read give exit code 2.
+  - `e2e/rhel/cis-tailoring.xml` extends the CIS Level 2 Server profile of `ssg-rl9-ds.xml`. It only turns rules off, each with a reason in the comment before it. It waives these rules:
+    - `sysctl_net_ipv4_ip_forward`: the Podman bridge network needs forwarding.
+    - `file_permissions_ungroupowned`: the container image layers keep the groups of the images.
+    - `ensure_root_password_configured` and `grub2_password`: the kickstart file contains no passwords. Each customer sets them in its own installation process.
+  - The scan runs with the `PATH` of root, `/usr/sbin:/usr/bin`, not with the `PATH` of the user of `sudo`.
+  - Exit code 2 of `oscap` (failed rules) is a result. Other exit codes stop the test.
+  - The end-to-end test scans with the tailored profile `xccdf_omb_profile_cis_podman` before the role and after all checks. It writes `cis-results/before.xml`, `cis-results/after.xml` and `cis-results/after.html`. It passes when no rule is broken.
 - First runs: the unit tests failed before the script and the tailoring file existed, and passed after. `oscap info` accepts the tailoring file. With it, the IPv4 forwarding rule is `notselected`. After the 0.3.4 VM run, the tests for the password waivers and for the `PATH` of the scan failed first and passed after the change. In the Rocky Linux 9.9 test container, the scan before and after the role passed (see the manual checks). Most CIS rules are not applicable in a container, so the full test needs the CIS VM.
 
 ### T-206 One command starts the VM test
 - Script: `e2e/rhel/tests/test_vm_test_script.py` (class `VmTestScriptTest`, 8 tests). It runs `e2e/rhel-vm-test.sh` in a copy of the folder layout with fake `id`, `sudo`, `getent`, `chown`, `ansible-playbook` and a fake end-to-end script.
-- Expected: when the user is not root, the script starts itself again with `sudo`. As root, it uses the Ansible that the user of `sudo` installed with `python3.12 -m pip install ansible` (`~/.local/bin` first on `PATH`, `PYTHONUSERBASE=~/.local`), or else an `ansible-playbook` on the `PATH` of root. When there is no Ansible, it stops with exit code 1 and shows the install command. It runs `e2e/rhel-quadlet-e2e.sh` with `TARGET=local` and `CIS_SCAN=1`, writes the output to `e2e-cis.log`, gives `e2e-cis.log` and `cis-results` to `SUDO_USER` and returns the exit code of the end-to-end test. `docs/testing/rhel-vm.md` installs Ansible without `sudo`, uses `sudo e2e/rhel-vm-test.sh` and checks each CIS mount with its own `findmnt` command.
+- Expected:
+  - When the user is not root, the script starts itself again with `sudo`.
+  - As root, it uses the Ansible that the user of `sudo` installed with `python3.12 -m pip install ansible` (`~/.local/bin` first on `PATH`, `PYTHONUSERBASE=~/.local`). If there is none, it uses an `ansible-playbook` on the `PATH` of root.
+  - When there is no Ansible, it stops with exit code 1 and shows the install command.
+  - It runs `e2e/rhel-quadlet-e2e.sh` with `TARGET=local` and `CIS_SCAN=1` and writes the output to `e2e-cis.log`. It gives `e2e-cis.log` and `cis-results` to `SUDO_USER`. It returns the exit code of the end-to-end test.
+  - `docs/testing/rhel-vm.md` installs Ansible without `sudo` and uses `sudo e2e/rhel-vm-test.sh`. It checks each CIS mount with its own `findmnt` command.
 - First run: failed before the script existed, then the guide tests failed until procedure 2 used the script, then all passed. Cause: in the first UTM run (0.3.3), procedure 2 had three problems. `findmnt` with five paths printed nothing (with more than one path, `findmnt` reads them as source and target). The Ansible installation with `sudo` did not operate. The end-to-end test started in container mode ("build omb-e2e/systemd-podman first"), because it did not get `TARGET=local`. The product owner decided to install Ansible as the user with `python3.12 -m pip install ansible` (no virtual environment). Root can use this installation with `PYTHONUSERBASE`.
 
 ### T-207 The role audits the setuid programs that Podman installs
 - Script: `deploy/ansible/tests/test_omb_rhel.py` (`test_audit_rules_for_the_setuid_programs_that_podman_installs`, `test_audit_rules_only_where_auditd_is_configured`), run with the role tests. The CIS check of T-205 on the CIS Level 2 VM is the end-to-end check.
 - Expected: `omb_audit_privileged_commands` contains `/usr/bin/fusermount3`. `omb-privileged.rules.j2` writes `-a always,exit -F path=<program> -F perm=x -F auid>=1000 -F auid!=unset -F key=privileged` for each program that exists. The task writes `/etc/audit/rules.d/omb-privileged.rules` (mode `0600`) only when `/etc/audit/rules.d` exists, and notifies the handler `Load the audit rules` (`augenrules --load`, only when `auditd` runs).
-- Cause: in the first CIS Level 2 VM run, `audit_rules_privileged_commands` passed before the role and failed after it. Podman pulls in `fuse3`, which installs the setuid program `/usr/bin/fusermount3` without an audit rule (`find / -xdev -perm /6000` before and after `dnf install podman` in Rocky Linux 9.9 shows only this file).
+- Cause: in the first CIS Level 2 VM run, `audit_rules_privileged_commands` passed before the role and failed after it. Podman pulls in `fuse3`. This package installs the setuid program `/usr/bin/fusermount3` without an audit rule. `find / -xdev -perm /6000` before and after `dnf install podman` in Rocky Linux 9.9 shows only this file.
 - First run: both tests failed before the template and the task existed, and passed after. `ansible-lint` (production profile) passes.
 
 ### T-201 The Argo CD root application applies the examples from Git
 - Script: `deploy/helm/omb/tests/test_gitops_examples.py` (class `ArgoCdRootApplicationTest`, 3 tests), run with the chart tests.
-- Expected: `deploy/gitops/argocd/root-application.yaml` is an Argo CD `Application` in the namespace `argocd` with a Git source (`repoURL` ending in `.git`, `path`, `targetRevision`, no `chart`), destination namespace `argocd` and automated sync with `prune` and `selfHeal`; `application.yaml` and `repository.yaml` name the namespace `argocd`, so the root application can apply them as they are.
+- Expected:
+  - `deploy/gitops/argocd/root-application.yaml` is an Argo CD `Application` in the namespace `argocd`.
+  - It has a Git source: `repoURL` that ends in `.git`, `path`, `targetRevision`, and no `chart`.
+  - The destination namespace is `argocd`. The automated sync has `prune` and `selfHeal`.
+  - `application.yaml` and `repository.yaml` name the namespace `argocd`. Thus the root application can apply them with no change.
 - First run: failed before `root-application.yaml` existed (3 errors), passed after.
 
 ### T-202 The chart push is tried again when the registry refuses it
-- Class: `dev.PublishChartScriptTest` (3 tests). A fake `helm` first on the PATH fails a given number of pushes with the error ghcr.io gave in the first release run of 0.3.1 (`failed to perform "Tag" on destination: sha256:...: not found`) and counts its calls; `OMB_PUSH_RETRY_DELAY=0` keeps the tests fast.
-- Expected: two failures, then success: `dev/publish-chart.sh` exits 0, prints `ghcr.io/tokitaari/charts/omb@<digest>` on stdout, helm ran 3 times and stderr shows helm's error and "attempt 1 of 5", "attempt 2 of 5". Failing every time: exit 1 after 5 calls, nothing on stdout, "ERROR: helm push failed 5 times". Success at once: one call.
+- Class: `dev.PublishChartScriptTest` (3 tests). A fake `helm` is first on the PATH and counts its calls. It fails a given number of pushes with the error that ghcr.io gave in the first release run of 0.3.1 (`failed to perform "Tag" on destination: sha256:...: not found`). `OMB_PUSH_RETRY_DELAY=0` keeps the tests fast.
+- Expected:
+  - Two failures, then success: `dev/publish-chart.sh` exits 0 and shows `ghcr.io/tokitaari/charts/omb@<digest>` on stdout. The fake helm ran 3 times. The stderr output shows the error of helm and "attempt 1 of 5", "attempt 2 of 5".
+  - Failure each time: exit 1 after 5 calls, nothing on stdout, "ERROR: helm push failed 5 times".
+  - Immediate success: one call.
 - First run: 2 of 3 failed before the retry existed (exit 1 after the first call), all 3 passed after. The same script with a failing fake helm also retried and succeeded under bash 3.2.57 (`mirror.gcr.io/library/bash:3.2`).
 
 ### T-208 to T-211 Load-test checker (unit tests)
@@ -730,25 +1217,34 @@ No mocks are used: every test talks to a real broker or share.
 - T-208 Test messages: a message made by `checker.make_payload` gives back run, pair, sequence number, send time and size with `parse_payload`, and is intact. A changed byte or a cut body makes it not intact. A file without the `OMB-LOADTEST` line is not a test message. The body is printable ASCII in lines of 100 characters (IBM MQ MQSTR keeps it unchanged).
 - T-209 Analysis per pair: all messages in order give no loss, no duplicates and no order errors, and the latencies. A missing number is lost. Each extra copy is one duplicate. A late copy of an older message is a duplicate, not an order error. Arrival order 1, 3, 2, 4 gives one order error (2). The order comes from the arrival time, not from the list order. A damaged copy does not count as delivered. A number that was not sent is reported as unexpected.
 - T-210 Latency percentiles: nearest rank; none for an empty list.
-- T-211 Traffic plan: sorted send times inside the duration, a Poisson stream near the base rate and one burst of the given size at each burst time (not at the start); no bursts with `burst_every_s` 0. Message sizes are 200 bytes to 200 KB, with more than 0.5 % over 50 KB.
+- T-211 Traffic plan: sorted send times in the duration and a Poisson stream near the base rate. There is one burst of the given size at each burst time (not at the start). With `burst_every_s` 0, there are no bursts. Message sizes are 200 bytes to 200 KB, with more than 0.5 % over 50 KB.
 - First run: all 17 failed before `checker.py` had the functions (errors), and passed after.
 
 ### T-215 Listing Service Bus dead letters does not keep memory
-- Class: `deadletter.ServiceBusDeadLetterStoreMemoryIT` (Service Bus emulator). The test sends 2 messages to the queue `sb.dlq`. A `ServiceBusDeadLetterStore` on this queue lists the dead letters 20 times to warm up, then 300 times more (10 ms apart; when the emulator throttles, the list is tried again after 10 s). Before and after the 300 lists, the test runs the garbage collector three times and measures the heap in use. At the end it removes its 2 messages.
-- Expected: the heap grows by less than 10 MiB; the first and the last list both show the 2 messages (and the dead letters that other tests left). The store keeps one open receiver for listing and closes it in `close()`; `DeadLetterService` closes the stores of a configuration that it replaces, and all stores at shutdown.
-- First run: failed before the fix (the heap grew by 67,736,032 bytes; each list made a new client with its own AMQP connection, and these stayed in memory). Passed after the fix; the 300 lists then took 2.8 s instead of 47 s.
+- Class: `deadletter.ServiceBusDeadLetterStoreMemoryIT` (Service Bus emulator).
+  - The test sends 2 messages to the queue `sb.dlq`.
+  - A `ServiceBusDeadLetterStore` on this queue lists the dead letters 20 times to warm up. Then it lists them 300 times more, 10 ms apart. When the emulator throttles, the store tries the list again after 10 s.
+  - Before and after the 300 lists, the test runs the garbage collector three times and measures the heap in use.
+  - At the end, the test removes its 2 messages.
+- Expected: the heap grows by less than 10 MiB. The first and the last list show the 2 messages, and the dead letters that other tests left. The store keeps one open receiver for the list and closes it in `close()`. `DeadLetterService` closes the stores of a configuration that it replaces, and all stores at shutdown.
+- First run: the test failed before the fix. The heap grew by 67,736,032 bytes, because each list made a new client with its own AMQP connection, and these stayed in memory. The test passed after the fix. The 300 lists then took 2.8 s, not 47 s.
 
 ### T-216 SMB endpoints read the directory from the server at each poll
 - Classes: `bridge.SmbSourceUriTest` (2 tests: `usesTheSmbClientSettingsOfTheBridge`, `theSmbClientSettingsSwitchOffDirectoryLeasesAndKeepTheCamelTimeouts`) and `bridge.SmbDirectoryListingIT` (2 tests, Samba container).
-- Expected: the URI of each SMB endpoint has `smbConfig=#ombSmbConfig`. The bean `ombSmbConfig` switches off SMB 3 directory leases and keeps the timeouts of Camel (connect 5 s, read, write and transact 60 s). In a running bridge, the SMB source and target of a route use no directory leases, and eight files written one after the other each arrive in less than 6 s; the source directory is empty after that.
-- Why: with a directory lease, the SMB client (smbj 0.15) keeps the listing of a directory in memory until the server breaks the lease. In the load test of 2026-12-17 with Samba 4.23, the routes got old listings: they waited the read-lock timeout (11 s) for files that they had already moved, and did not see new files for up to 13 minutes (T-212, T-214, T-217).
+- Expected:
+  - The URI of each SMB endpoint has `smbConfig=#ombSmbConfig`.
+  - The bean `ombSmbConfig` switches off SMB 3 directory leases. It keeps the timeouts of Camel: connect 5 s, read, write and transact 60 s.
+  - In a running bridge, the SMB source and target of a route use no directory leases. The test writes eight files, one after the other. Each file arrives in less than 6 s, and then the source directory is empty.
+- Why: with a directory lease, the SMB client (smbj 0.15) keeps the listing of a directory in memory until the server breaks the lease. In the load test of 2026-12-17 with Samba 4.23, the routes got old listings. They waited the read-lock timeout (11 s) for files that they had already moved. They did not see new files for up to 13 minutes (T-212, T-214, T-217).
 - First run: the unit tests did not compile before `SmbClientSettings` existed. Without the bean and the URI option, `SmbDirectoryListingIT#theSourceAndTheTargetUseNoDirectoryLeases` failed (directory leases on for both endpoints); with them, all 4 tests passed. `SmbDirectoryListingIT#eachNewFileIsMovedSoonAfterTheFilesBeforeIt` passed also before the fix: the old listings need the load of T-217.
 
 ### T-218 A Service Bus message received during a stop goes back at once
 - Classes: `bridge.ServiceBusStopReleaseIT` (2 tests, Service Bus emulator, queues `sb.stop` and `sb.stop.session` with a lock of 60 s) and `bridge.ServiceBusBridgeIT#serviceBusSourcesUseTheReleasingComponent`.
 - Test: a Camel route with `ReleasingServiceBusComponent` reads the queue, one message at a time. The test sends `first` and `second`. While the route works on `first` (4 s), the test stops the route. Then a plain receiver reads the queue for up to 30 s. The second test does the same with sessions (session `s1`).
-- Expected: only `first` was routed and completed; `second` is available again less than 10 s after the stop (its lock is 60 s), and `first` does not come again. In the bridge, the component `azure-servicebus` is a `ReleasingServiceBusComponent` and all Service Bus sources use its consumer.
-- First run: with the original component of Camel, the test without sessions failed (`second` not available within 30 s after the stop). With `ReleasingServiceBusComponent` both tests pass, and the log shows "Gave back Service Bus message ... it arrived while the route stops". The test with sessions also passed with the original component: closing the client releases the session lock, so the message comes back at once (this is why the README recommends sessions for a strict order).
+- Expected: the bridge routes and completes only `first`. `second` is available again less than 10 s after the stop (its lock is 60 s). `first` does not come again. In the bridge, the component `azure-servicebus` is a `ReleasingServiceBusComponent`, and all Service Bus sources use its consumer.
+- First run: with the original component of Camel, the test without sessions failed. `second` was not available within 30 s after the stop.
+- With `ReleasingServiceBusComponent`, the two tests pass. The log shows "Gave back Service Bus message ... it arrived while the route stops".
+- The test with sessions also passed with the original component. When the client closes, the session lock is released, so the message comes back immediately. This is why the README recommends sessions for a strict order.
 
 ### T-219 An SMB source moves a delivered file to the folder of the day
 - Classes: `bridge.SmbSourceUriTest` (`movesDeliveredFilesToAFolderForEachDay`, `deletesDeliveredFilesWithAfterReadDelete`), `bridge.SmbDoneRetentionIT#aDeliveredFileGoesToTheFolderOfTheDay`, `bridge.SmbToRabbitMqBridgeIT` (T-17), `deadletter.DeadLetterResendIT` (T-37).
@@ -769,12 +1265,23 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-129 Bearer tokens become users with roles and a readable name
 - Class: `ui.ApiTokensTest#tokensBecomeUsersWithRolesAndAReadableName`.
-- Expected: a Keycloak token is named by `preferred_username` (`service-account-omb-deploy`) and gets `ROLE_ADMIN` from `realm_access.roles` (other roles ignored); Entra ID tokens are named by `azp`, else `appid`, else `client_id`, else `sub`; app roles in `roles` are mapped; a token without a role gets none.
+- Expected:
+  - The name for a Keycloak token comes from `preferred_username` (`service-account-omb-deploy`). The token gets `ROLE_ADMIN` from `realm_access.roles`. The bridge ignores other roles.
+  - The name for an Entra ID token comes from `azp`. If there is none, it comes from `appid`, then `client_id`, then `sub`.
+  - The bridge maps app roles in `roles`. A token without a role gets none.
 - Did not compile before the implementation.
 
 ### T-130 The API with bearer tokens from Keycloak
-- Class: `ui.ApiTokenIT` (5 tests); Keycloak 26.4 with the realm `omb-api` (`src/test/resources/keycloak/omb-api-realm.json`): clients `omb-deploy` (admin) and `omb-monitor` (viewer) with audience `omb-api`, `other-app` (admin, audience `other-api`); bridge with `audiences=omb-api`, `omb.api.basic-auth=false` and a local admin `ada`.
-- Expected: an admin token reads `/api/config` (200) and validates a configuration with `POST` without CSRF token (200, `valid`); stopping and starting a route with the token writes `route.stop` for `service-account-omb-deploy` to the audit log and no `login` entries; a viewer token gets 403 on `/api/config` and 200 on the overview; the `other-app` token (admin role, wrong audience), an invalid token and no token get 401, and refused tokens are audited as user `bearer token` without any token text; `ada` with HTTP Basic gets 401.
+- Class: `ui.ApiTokenIT` (5 tests).
+  - Keycloak 26.4 with the realm `omb-api` (`src/test/resources/keycloak/omb-api-realm.json`).
+  - Clients: `omb-deploy` (admin) and `omb-monitor` (viewer) with audience `omb-api`, and `other-app` (admin, audience `other-api`).
+  - The bridge has `audiences=omb-api`, `omb.api.basic-auth=false` and a local admin `ada`.
+- Expected:
+  - An admin token reads `/api/config` (200). It validates a configuration with `POST` without CSRF token (200, `valid`).
+  - Stop and start of a route with the token writes `route.stop` for `service-account-omb-deploy` to the audit log, and no `login` entries.
+  - A viewer token gets 403 on `/api/config` and 200 on the overview.
+  - These get 401: the `other-app` token (admin role, wrong audience), a token that is not valid, and no token. The audit log has refused tokens as user `bearer token`, without token text.
+  - `ada` with HTTP Basic gets 401.
 
 ### T-131 An issuer without audience is refused
 - Class: `ui.ApiTokensTest#anIssuerWithoutAudienceIsRefused`.
@@ -782,7 +1289,10 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-132 Helm chart: bearer tokens and the Basic switch
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_api_bearer_tokens_and_basic_auth_switch`.
-- Expected: by default `OMB_API_BASIC_AUTH=true` and no issuer; `api.basicAuth=false`, `api.jwt.issuerUri` and two audiences become `OMB_API_BASIC_AUTH=false`, `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI` and indexed `..._AUDIENCES_0_`, `..._AUDIENCES_1_`; an issuer without audiences is refused with "api.jwt.audiences is required with api.jwt.issuerUri".
+- Expected:
+  - By default, `OMB_API_BASIC_AUTH=true` and no issuer.
+  - `api.basicAuth=false`, `api.jwt.issuerUri` and two audiences become `OMB_API_BASIC_AUTH=false`, `SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI`, and the indexed `..._AUDIENCES_0_` and `..._AUDIENCES_1_`.
+  - The chart refuses an issuer without audiences with "api.jwt.audiences is required with api.jwt.issuerUri".
 
 ### T-139 A version that is not released yet passes the checks
 - Class: `dev.ReleaseScriptTest#anUnreleasedNextVersionPassesTheChecksAndIsNotReleased`; runs `dev/release.sh -C <temp folder>` on a small project (pom.xml, Chart.yaml, CHANGELOG.md, git repository).
@@ -791,16 +1301,25 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-140 Versions that do not fit together are refused
 - Class: `dev.ReleaseScriptTest#versionsThatDoNotFitTogetherAreRefused`.
-- Expected: `check` exits with 1 and a message naming the file for: `0.2.0-SNAPSHOT` in the pom ("MAJOR.MINOR.PATCH"), a chart `version` or `appVersion` that differs from the pom, `0.3.0` after release `0.1.0` ("0.1.1, 0.2.0 or 1.0.0"), a CHANGELOG release newer than the pom, entries left under `[Unreleased]` of a cut version, a released version without its link at the end, no `## [Unreleased]` section. `pr-check` fails as well.
+- Expected: `check` exits with 1 and a message that names the file for each of these:
+  - `0.2.0-SNAPSHOT` in the pom ("MAJOR.MINOR.PATCH").
+  - A chart `version` or `appVersion` that is different from the pom.
+  - `0.3.0` after release `0.1.0` ("0.1.1, 0.2.0 or 1.0.0").
+  - A CHANGELOG release that is newer than the pom.
+  - Entries left under `[Unreleased]` of a cut version.
+  - A released version without its link at the end.
+  - No `## [Unreleased]` section.
+- `pr-check` also fails.
 
 ### T-141 A cut version is released once; then the version must be raised
 - Class: `dev.ReleaseScriptTest#aCutVersionIsReleasedOnceAndThenTheVersionMustBeRaised`.
 - Steps: pom `0.2.0`, CHANGELOG with sections `0.2.0` and `0.1.0`, tag `0.1.0`; then tag `0.2.0`.
-- Expected: before the tag `plan` prints `release`, `notes 0.2.0` and `notes 0.1.0` print exactly their section, `notes 9.9.9` fails naming the version; after the tag `plan` prints `none`, `check` passes and `pr-check` fails with "0.2.0 is already released" and the files to change.
+- Expected before the tag: `plan` shows `release`. `notes 0.2.0` and `notes 0.1.0` show exactly their section. `notes 9.9.9` fails and names the version.
+- Expected after the tag: `plan` shows `none`, and `check` passes. `pr-check` fails with "0.2.0 is already released" and the files to change.
 
 ### T-142 This repository's versions fit together
 - Class: `dev.ReleaseScriptTest#thisRepositoryPassesTheChecks`.
-- Expected: the pom version is `MAJOR.MINOR.PATCH`, `check` passes without output, and if the version has a CHANGELOG section, its release notes have subsections and no other version's heading.
+- Expected: the pom version is `MAJOR.MINOR.PATCH`, and `check` passes without output. If the version has a CHANGELOG section, its release notes have subsections and no heading of another version.
 
 ### T-143 Helm chart: the default image is the released image of the chart version
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_image_defaults_to_the_released_image_of_the_chart_version`.
@@ -815,12 +1334,19 @@ No mocks are used: every test talks to a real broker or share.
 ### T-145 A file name from message data cannot write outside the directory
 - Class: `bridge.SmbFileNameIT#fileNameFromMessageDataCannotLeaveTheTargetDirectory`.
 - Setup: route `name-from-header` writes to `fn-header/inbox` with `file-name: $simple{header.orderFile}`; `fn-header/keep.txt` holds `original`.
-- Expected: a message with `orderFile=../keep.txt` goes to the dead-letter queue, `keep.txt` still holds `original` and no other file appears in `fn-header`; a message with `orderFile=day/order-1.txt` is written to `fn-header/inbox/day/order-1.txt`.
+- Expected: a message with `orderFile=../keep.txt` goes to the dead-letter queue. `keep.txt` still contains `original`, and no other file is in `fn-header`. The bridge writes a message with `orderFile=day/order-1.txt` to `fn-header/inbox/day/order-1.txt`.
 - Failed before the fix: the message was not parked (the file was written outside the target directory).
 
 ### T-146 Route expressions may only use message data (unit test)
 - Class: `config.ExpressionPolicyTest` (55 cases).
-- Expected: allowed are all expressions the repository's examples and tests use (`${body}`, `$simple{body.toUpperCase()}`, `${header.type} == 'order'`, `report-$simple{date:now:yyyy}-$simple{header.CamelSpringRabbitmqMessageId}.txt`, `${body.substring(0, 3)}`, `${body} regex '^[0-9]+$'`, ...). Refused with one error naming the token: `${env:...}`, `$simple{env:...}`, `${sysenv.*}`, `${sys.*}`, `${properties:*}`, `${bean:*}`, `${ref:*}`, `${camelContext.*}`, `${exchange.*}`, `${type:*}`, `getClass()`/`.class`, `${exchangeProperty.*}`, nested `${...}`, `${exception.*}`, `${bodyAs(java.io.File)}`, `${variable.*}`, `wait()`, `notify`. The error lists what is allowed. Filter, transform and target file name of every route are checked.
+- Expected:
+  - The rules allow all expressions that the examples and tests of the repository use: `${body}`, `$simple{body.toUpperCase()}`, `${header.type} == 'order'`, `report-$simple{date:now:yyyy}-$simple{header.CamelSpringRabbitmqMessageId}.txt`, `${body.substring(0, 3)}`, `${body} regex '^[0-9]+$'`, and more.
+  - The rules refuse each of these tokens with one error that names the token:
+    - `${env:...}`, `$simple{env:...}`, `${sysenv.*}`, `${sys.*}`, `${properties:*}`, `${bean:*}`, `${ref:*}`.
+    - `${camelContext.*}`, `${exchange.*}`, `${type:*}`, `getClass()`/`.class`, `${exchangeProperty.*}`.
+    - Nested `${...}`, `${exception.*}`, `${bodyAs(java.io.File)}`, `${variable.*}`, `wait()`, `notify`.
+  - The error shows what is allowed.
+  - The rules check the filter, the transform and the target file name of each route.
 - Background: checked live with Camel 4.24 before the fix: `${env:HOME}`, `${sysenv.HOME}`, `${properties:user.home}`, `${sys.user.home}`, `${camelContext.name}` and `${body.getClass().forName("java.lang.Runtime")}` all evaluate.
 - Did not compile before the implementation.
 
@@ -830,31 +1356,45 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-148 File mode checks expressions at start
 - Class: `configstore.ExpressionPolicyStartTest`.
-- Expected: file mode with `${sysenv.OMB_DB_PASSWORD}` does not start ("Cannot start with the route configuration: omb.routes[0].transform: ..."); with `omb.config.unrestricted-expressions=true` it starts; database mode with that setting refuses to start.
+- Expected: in file mode with `${sysenv.OMB_DB_PASSWORD}`, the bridge does not start ("Cannot start with the route configuration: omb.routes[0].transform: ..."). With `omb.config.unrestricted-expressions=true`, it starts. In database mode with that setting, the bridge refuses to start.
 
 ### T-149 Probes and metrics on the management port; health details for admins only
 - Class: `HealthEndpointIT` (3 tests); `ObservabilityIT`, `bridge.NamedConnectionsIT` and `tls.TlsBridgeIT` set `management.endpoint.health.show-details=always` because they read the components.
-- Expected: the web port answers 404 for `/actuator/health` (also for an admin); on the management port anonymous users and viewers see `status: UP` without `components`, admins see the components; `/actuator/health/readiness` is `{"status":"UP"}` without login.
+- Expected: the web port gives 404 for `/actuator/health`, also for an admin. On the management port, anonymous users and viewers see `status: UP` without `components`. Admins see the components. `/actuator/health/readiness` is `{"status":"UP"}` without login.
 
 ### T-150 Login throttling (unit test)
 - Class: `ui.LoginThrottleTest` (6 tests, clock under test control).
-- Expected: 5 failures lock the user name for that address only (any case), for 15 minutes, then the count starts again; a successful login resets the count; 20 failures from one address with different names lock the address; failures older than the lock duration are forgotten; `failed` reports when a lock starts.
+- Expected:
+  - 5 failures lock the user name (any case) for that address only, for 15 minutes. Then the count starts again.
+  - A successful login sets the count back to zero.
+  - 20 failures from one address with different names lock the address.
+  - The bridge forgets failures that are older than the lock duration.
+  - `failed` reports when a lock starts.
 
 ### T-151 Only slow password hashes for local users (unit test)
 - Class: `ui.UiPropertiesTest`.
-- Expected: `{bcrypt}`, `{argon2}`, `{pbkdf2}`, `{scrypt}` (also with `@SpringSecurity_v5_8`) are accepted; `{noop}`, `{sha256}`, `{MD5}`, `{SHA-1}`, `{ldap}`, no prefix and an empty hash are refused with a message that shows how to create a bcrypt hash.
+- Expected: the bridge accepts `{bcrypt}`, `{argon2}`, `{pbkdf2}` and `{scrypt}`, also with `@SpringSecurity_v5_8`. It refuses `{noop}`, `{sha256}`, `{MD5}`, `{SHA-1}`, `{ldap}`, no prefix and an empty hash. The message shows how to create a bcrypt hash.
 
 ### T-152 Failed logins are locked over real HTTP
-- Class: `ui.SecurityHardeningIT#repeatedFailedLoginsLockTheUserNameForThatClient`, `#aClientTryingManyUserNamesIsLocked` (with `max-failures=3`, `max-address-failures=6`; client addresses via `X-Forwarded-For` from the trusted local proxy).
-- Expected: after 3 wrong form logins from 203.0.113.5 the right password redirects to `/login?locked=15`; HTTP Basic gets 429 with `Retry-After` of about 900 s; the same user from 203.0.113.6 and another user from 203.0.113.5 still log in; the page shows "Too many failed logins. Try again in 15 minutes."; `?locked=<b>x` shows nothing; the audit log has `login.locked` with the address and failed logins carry "(from 203.0.113.5)". 6 Basic failures with different names lock 203.0.113.77 for everyone, not 203.0.113.78.
+- Class: `ui.SecurityHardeningIT#repeatedFailedLoginsLockTheUserNameForThatClient`, `#aClientTryingManyUserNamesIsLocked`. The settings are `max-failures=3` and `max-address-failures=6`. The client addresses come through `X-Forwarded-For` from the trusted local proxy.
+- Expected:
+  - After 3 wrong form logins from 203.0.113.5, the right password redirects to `/login?locked=15`.
+  - HTTP Basic gets 429 with a `Retry-After` of approximately 900 s.
+  - The same user from 203.0.113.6 and another user from 203.0.113.5 can still log in.
+  - The page shows "Too many failed logins. Try again in 15 minutes.". `?locked=<b>x` shows nothing.
+  - The audit log has `login.locked` with the address. Failed logins have "(from 203.0.113.5)".
+  - 6 Basic failures with different names lock 203.0.113.77 for all users, but not 203.0.113.78.
 
 ### T-153 Security headers and no inline code
 - Class: `ui.SecurityHardeningIT#pagesCarrySecurityHeadersAndNoInlineCode`.
-- Expected: the login page sends the Content-Security-Policy, `Referrer-Policy: same-origin`, a `Permissions-Policy`, `X-Frame-Options: DENY`, `nosniff`; `/js/omb.js` is served without login; `/login`, `/`, `/config` and `/audit` contain no inline `<script>`, no `on...=` handler, no `style="` and no `javascript:`.
+- Expected:
+  - The login page sends the Content-Security-Policy, `Referrer-Policy: same-origin`, a `Permissions-Policy`, `X-Frame-Options: DENY` and `nosniff`.
+  - The bridge serves `/js/omb.js` without login.
+  - `/login`, `/`, `/config` and `/audit` contain no inline `<script>`, no `on...=` handler, no `style="` and no `javascript:`.
 
 ### T-154 Session cookie behind a TLS proxy
 - Class: `ui.SecurityHardeningIT#behindATlsProxyTheSessionCookieIsSecure`.
-- Expected: over plain HTTP the cookie is `HttpOnly; SameSite=Lax` without `Secure`; with `X-Forwarded-Proto: https` it is also `Secure` and HSTS is sent; the login redirect is relative (`/login`).
+- Expected: over plain HTTP, the cookie is `HttpOnly; SameSite=Lax` without `Secure`. With `X-Forwarded-Proto: https`, it is also `Secure`, and the bridge sends HSTS. The login redirect is relative (`/login`).
 - T-152 to T-154 were written together with the implementation and not run against `main`.
 
 ### T-155 Opening a dead-letter page is audited
@@ -863,19 +1403,19 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-156 Dead-letter content can be hidden
 - Class: `ui.DeadLetterContentHiddenIT`.
-- Expected: with `omb.ui.hide-dead-letter-content=true` the page of a dead letter with body `IBAN DE89 ...` contains neither `IBAN` nor `DE89`, but "Content hidden", the header `ombDeadLetterReason` and the reason `unroutable`.
+- Expected: with `omb.ui.hide-dead-letter-content=true`, the page of a dead letter with body `IBAN DE89 ...` does not contain `IBAN` or `DE89`. It shows "Content hidden", the header `ombDeadLetterReason` and the reason `unroutable`.
 
 ### T-157 Audit entries are log lines too (unit test)
 - Class: `ui.AuditLogTest`.
-- Expected: each `record` writes one INFO line of logger `omb.audit`, e.g. `olga dead-letter.resend ok route=orders target=ID:42` and `eve login failed: Bad credentials (from 203.0.113.5)`, with key-value pairs `omb.audit.user`, `.action`, `.outcome`, `.route`, `.target`.
+- Expected: each `record` writes one INFO line of logger `omb.audit`. Examples: `olga dead-letter.resend ok route=orders target=ID:42` and `eve login failed: Bad credentials (from 203.0.113.5)`. The line has the key-value pairs `omb.audit.user`, `.action`, `.outcome`, `.route` and `.target`.
 
 ### T-158 No fallback passwords (unit test)
 - Class: `config.NoDefaultPasswordsTest`.
-- Expected: `application.yml` has `${OMB_DB_PASSWORD}`, `${RABBITMQ_PASSWORD:}`, `${IBMMQ_PASSWORD:}` (empty, for bridges with switched-off default connections) and no other default; `config/dev-local.yml` sets the three passwords of the compose stack.
+- Expected: `application.yml` has `${OMB_DB_PASSWORD}`, `${RABBITMQ_PASSWORD:}` and `${IBMMQ_PASSWORD:}`, and no other default. The two empty defaults are for bridges with default connections that are off. `config/dev-local.yml` sets the three passwords of the compose stack.
 
 ### T-159 TLS versions and a warning without host name check (unit test)
 - Class: `tls.TlsContextsTest#offersOnlyTls12And13`, `#warnsWhenHostNameVerificationIsOff`.
-- Expected: the SSL context offers only `TLSv1.3` and `TLSv1.2` (true before the change: the JDK default, now pinned by the test); `verify-hostname: false` logs one WARN, a normal context none. The warning test failed before the change.
+- Expected: the SSL context offers only `TLSv1.3` and `TLSv1.2`. This was also true before the change (the JDK default), and now the test makes sure of it. `verify-hostname: false` logs one WARN, and a normal context logs none. The warning test failed before the change.
 
 ### T-160 Overview names connections without host name check (unit test)
 - Class: `ui.WeakTlsOverviewTest`.
@@ -891,12 +1431,15 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-163 Helm chart: separate ports and login settings
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_web_ui_and_management_use_separate_ports`, `test_login_and_session_settings`, `test_metrics_are_scrapeable` (extended).
-- Expected: container ports `http` 8080 and `management` 8081; Service ports `http` 8080 and `management` 8081; all probes and the ServiceMonitor use `management`; scrape annotation port `8081`; env `OMB_SESSION_TIMEOUT` (`30m`), `OMB_UI_HIDEDEADLETTERCONTENT` (`false`), `OMB_UI_LOGIN_MAXFAILURES` (`5`), `OMB_UI_LOGIN_MAXADDRESSFAILURES` (`20`), `OMB_UI_LOGIN_LOCKDURATION` (`15m`), each settable.
+- Expected:
+  - Container ports `http` 8080 and `management` 8081. Service ports `http` 8080 and `management` 8081.
+  - All probes and the ServiceMonitor use `management`. The scrape annotation port is `8081`.
+  - Environment variables, each one settable: `OMB_SESSION_TIMEOUT` (`30m`), `OMB_UI_HIDEDEADLETTERCONTENT` (`false`), `OMB_UI_LOGIN_MAXFAILURES` (`5`), `OMB_UI_LOGIN_MAXADDRESSFAILURES` (`20`), `OMB_UI_LOGIN_LOCKDURATION` (`15m`).
 - Failed before the chart change.
 
 ### T-164 Hidden dead-letter content cannot be downloaded
 - Class: `ui.DeadLetterContentHiddenIT#theContentIsNotShown` (extended).
-- Expected: with `omb.ui.hide-dead-letter-content=true` the page has no *Download* link, `GET /routes/hidden-content/dead-letters/<id>/content` answers 403 without the content, and the audit log has `dead-letter.download` `failed` with detail `content hidden (omb.ui.hide-dead-letter-content)`.
+- Expected: with `omb.ui.hide-dead-letter-content=true`, the page has no *Download* link. `GET /routes/hidden-content/dead-letters/<id>/content` gives 403 without the content. The audit log has `dead-letter.download` `failed` with detail `content hidden (omb.ui.hide-dead-letter-content)`.
 - Failed before the fix (the page offered *Download*, from PR 34).
 
 ### T-165 Helm chart: no service account token
@@ -906,7 +1449,9 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-166 Helm chart: optional NetworkPolicy
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_network_policy_is_optional_and_limits_traffic`.
-- Expected: no NetworkPolicy by default; with `networkPolicy.enabled=true` ingress to port `http` only from `ingressFrom`, to port `management` only from `metricsFrom`, egress to DNS (53 UDP/TCP) and the `egressPorts`.
+- Expected: by default, there is no NetworkPolicy. With `networkPolicy.enabled=true`:
+  - Ingress to port `http` only from `ingressFrom`, and to port `management` only from `metricsFrom`.
+  - Egress to DNS (53 UDP/TCP) and to the `egressPorts`.
 - Failed before the chart change.
 
 ### T-167 Helm chart: warning for passwords in values
@@ -916,19 +1461,23 @@ No mocks are used: every test talks to a real broker or share.
 
 ### T-168 Database migrations with Flyway
 - Class: `idempotency.DatabaseMigrationIT` (PostgreSQL in Testcontainers).
-- Expected: a new database gets all tables; a database made by the earlier `schema.sql` (with rows) is marked as version 0 (`0 BASELINE`, `1 SQL`) and keeps its rows; a database with only some of the tables gets the missing ones; with a migration user owning the tables, the bridge's user can insert into `OMB_AUDIT_LOG` but `UPDATE` and `DELETE` fail with `permission denied`.
+- Expected:
+  - A new database gets all tables.
+  - A database from the earlier `schema.sql` (with rows) gets version 0 (`0 BASELINE`, `1 SQL`) and keeps its rows.
+  - A database with only some of the tables gets the missing tables.
+  - When a migration user owns the tables, the user of the bridge can insert into `OMB_AUDIT_LOG`. But `UPDATE` and `DELETE` fail with `permission denied`.
 - Failed before Flyway was added.
 
 ### T-169 Helm chart: optional migration user
 - Script: `deploy/helm/omb/tests/test_chart.py`, `test_optional_migration_user_owns_the_tables`.
-- Expected: no `OMB_DB_MIGRATION_*` env by default; with `database.migrationUsername` the user name as value and the password from key `OMB_DB_MIGRATION_PASSWORD` of the Secret, which the chart fills from `secrets.databaseMigrationPassword`.
+- Expected: by default, there is no `OMB_DB_MIGRATION_*` environment variable. With `database.migrationUsername`, the value is the user name. The password comes from key `OMB_DB_MIGRATION_PASSWORD` of the Secret. The chart fills it from `secrets.databaseMigrationPassword`.
 - Failed before the chart change.
 
 
 ### T-172 The build makes a CycloneDX SBOM
 - Class: `build.SbomTest`.
 - Expected: after a clean build, `META-INF/sbom/application.cdx.json` is on the classpath (and in the jar), with `bomFormat` `CycloneDX`, component `omb` and `proton-j` `0.35.0`.
-- Failed before the fix: Spring Boot's parent only manages the CycloneDX plugin, so no SBOM was built and the 0.2.0 release workflow stopped at copying it. Locally a leftover file from an earlier build had hidden this.
+- The test failed before the fix. The Spring Boot parent only manages the CycloneDX plugin, so the build made no SBOM. The 0.2.0 release workflow stopped when it copied the SBOM. Locally, an old file from an earlier build hid this problem.
 ## Manual live checks (step 1)
 
 Run against `docker compose up -d` and `java -jar target/omb-*.jar`:
@@ -982,7 +1531,12 @@ Run against `docker compose up -d` with `config/example-routes.yml` (`files-to-r
 
 ## Manual live checks (dead-letter details and alert)
 
-Local docker-compose stack, bridge jar started with two extra routes that always fail: `orders-to-mq` (RabbitMQ `omb.live.in` → IBM MQ `DEV.QUEUE.MISSING`, which does not exist; dead letter RabbitMQ `omb.live.dlq`) and `invoices-to-rabbit` (RabbitMQ `omb.live.in2` → undeclared RabbitMQ queue; dead letter IBM MQ `DEV.DEAD.LETTER.QUEUE`). Prometheus v3.8.0 in Docker scraped the bridge every 5 s with the rule rendered from the chart (`window=5m`).
+Local docker-compose stack. The bridge jar started with two more routes that always fail:
+
+- `orders-to-mq`: RabbitMQ `omb.live.in` → IBM MQ `DEV.QUEUE.MISSING`, which does not exist. Dead letter RabbitMQ `omb.live.dlq`.
+- `invoices-to-rabbit`: RabbitMQ `omb.live.in2` → RabbitMQ queue that is not declared. Dead letter IBM MQ `DEV.DEAD.LETTER.QUEUE`.
+
+Prometheus v3.8.0 in Docker scraped the bridge every 5 s, with the rule that the chart renders (`window=5m`).
 
 | Check | Result |
 |---|---|
@@ -997,7 +1551,7 @@ Screenshots: `omb/dead-letters/01` to `04` in the project files.
 
 ## Manual live checks (web UI)
 
-Local docker-compose stack, Keycloak 26.4 on port 8180 with realm `omb` (`src/test/resources/keycloak/omb-realm.json`), bridge jar with local users `ada` (admin) and `vera` (viewer, both bcrypt) and OIDC registration `sso`. Routes: `orders-to-mq` (RabbitMQ → missing IBM MQ queue, dead letter RabbitMQ) and `mq-to-rabbit`. Driven with Playwright in Chrome.
+Local docker-compose stack, Keycloak 26.4 on port 8180 with realm `omb` (`src/test/resources/keycloak/omb-realm.json`). The bridge jar has local users `ada` (admin) and `vera` (viewer, both bcrypt) and OIDC registration `sso`. Routes: `orders-to-mq` (RabbitMQ → missing IBM MQ queue, dead letter RabbitMQ) and `mq-to-rabbit`. Playwright in Chrome did the steps.
 
 | Check | Result |
 |---|---|
@@ -1014,12 +1568,20 @@ Screenshots: `omb/web-ui/05` to `11` in the project files.
 
 ## Manual live checks (configuration in the database)
 
-Local docker-compose stack, bridge jar with `omb.config.source=database`, seed `OMB_CONFIG_SEEDFILE=file:/tmp/live/cfg-app.yml` (the same file as the application configuration, like the Helm chart), `OMB_SMB_NAS_PASSWORD` set, local users `ada` (admin) and `olga` (operator). Routes `orders` (RabbitMQ → RabbitMQ) and `files` (RabbitMQ → SMB). Driven with curl and the RabbitMQ management API; screenshots with Playwright in Chrome.
+Local docker-compose stack. The bridge jar has these settings:
+
+- `omb.config.source=database`.
+- Seed `OMB_CONFIG_SEEDFILE=file:/tmp/live/cfg-app.yml`. This is the same file as the application configuration, as in the Helm chart.
+- `OMB_SMB_NAS_PASSWORD` is set.
+- Local users `ada` (admin) and `olga` (operator).
+- Routes `orders` (RabbitMQ → RabbitMQ) and `files` (RabbitMQ → SMB).
+
+curl and the RabbitMQ management API did the steps. Playwright in Chrome made the screenshots.
 
 | Check | Result |
 |---|---|
 | Seed `config/example-routes.yml` (password default `${OMB_SMB_PASSWORD:omb-secret}`): start refused with "Cannot start with the seed file ...: omb.smb.local.password: write a reference ..."; nothing stored | OK |
-| First version of this check stored the unsafe seed as version 1 before checking it, which would block every later start; fixed and covered by T-62 | fixed |
+| The first version of this check stored the unsafe seed as version 1 before the check. This blocked each later start. Fixed and covered by T-62 | fixed |
 | Start seeds version 1 (`system`); export shows `password: ${OMB_SMB_NAS_PASSWORD}`; `order 1` and `file 1` delivered | OK |
 | `PUT` with `transfrom` gives 400 `omb.routes[2].transfrom: unknown setting (allowed: ...)`; a plain password fails validation, the diff shows it as `'******'` | OK |
 | Validate shows the diff and `added: invoices`, `changed: orders`; `PUT` with comment gives version 2; `order 2` reaches `orders.out2` (nothing on `orders.out`), `invoice 7` arrives as `INVOICE 7`, `file 2` written to the share; log lists only `added: invoices, changed: orders` | OK |
@@ -1040,7 +1602,7 @@ Same set-up as the previous section, driven with Playwright in Chrome as `ada`.
 |---|---|
 | Editor shows mode, version, routes, SMB connections, draft, export links and versions | OK |
 | *Add route*: choosing type `ibmmq` hides the SMB and exchange fields; route `invoices` saved to the draft | OK |
-| First version sent every field of the form, so a RabbitMQ target got `message-format: mqstr` and was refused, and hidden fields stayed visible (CSS `display:block` beat `hidden`); fixed, covered by T-63 | fixed |
+| The first version sent each field of the form. Thus a RabbitMQ target got `message-format: mqstr`, and the rules refused it. Hidden fields stayed visible, because CSS `display:block` won over `hidden`. Fixed, covered by T-63 | fixed |
 | *Edit* on `orders`, new target queue saved; *Validate* shows `added: invoices`, `changed: orders` and the coloured diff | OK |
 | *Test connections*: all six endpoints OK, SMB share reachable | OK |
 | *Apply* with comment: "Version 2 is active: added: invoices, changed: orders"; log shows only these routes rebuilt | OK |
@@ -1078,9 +1640,12 @@ Screenshots: `omb/dead-letter-retention/01` and `02` in the project files.
 
 ## Manual live checks (Azure Service Bus)
 
-Local docker-compose stack with `--profile servicebus` (emulator on `localhost:5673`), bridge in database mode seeded with
-routes `sb-orders` (queue `omb.in` → RabbitMQ), `to-azure` (RabbitMQ → queue `omb.out`, duplicate detection) and
-`sb-events` (topic `omb.events`/`omb` → IBM MQ `DEV.QUEUE.2`), connection `local` as `${OMB_SERVICEBUS_LOCAL_CONNECTION_STRING}`.
+Local docker-compose stack with `--profile servicebus` (emulator on `localhost:5673`). The bridge is in database mode with this seed:
+
+- Route `sb-orders`: queue `omb.in` → RabbitMQ.
+- Route `to-azure`: RabbitMQ → queue `omb.out`, with duplicate detection.
+- Route `sb-events`: topic `omb.events`/`omb` → IBM MQ `DEV.QUEUE.2`.
+- Connection `local` as `${OMB_SERVICEBUS_LOCAL_CONNECTION_STRING}`.
 
 | Check | Result |
 |---|---|
@@ -1088,14 +1653,17 @@ routes `sb-orders` (queue `omb.in` → RabbitMQ), `to-azure` (RabbitMQ → queue
 | `invoice 7`, `invoice 8` published to RabbitMQ arrive in `omb.out` in order (RabbitMQ messages without id get `MessageId` `no-id:...`) | OK |
 | `event A`, `event B` published to the topic arrive in `DEV.QUEUE.2` | OK |
 | Editor: Service Bus connection `azure` (Entra ID) added with the form; route form with type `servicebus`, topic, subscription, sessions; the hidden SMB connection field is disabled and not sent | OK |
-| Connection test: all emulator endpoints OK; the session source on the unreachable `contoso.servicebus.windows.net` first showed OK ("no session waiting"), now fails with "no answer from Service Bus within 10 s" (fixed, see T-77) | Fixed |
+| Connection test: all emulator endpoints OK. The session source on `contoso.servicebus.windows.net`, which does not answer, first showed OK ("no session waiting"). Now it fails with "no answer from Service Bus within 10 s" (fixed, see T-77) | Fixed |
 | Applying route `sessions-demo` (session queue `omb.sessions` → RabbitMQ) through the API gives version 2 without restart; 6 messages in sessions `kunde-1` and `kunde-2` arrive, each session in order | OK |
 
 Screenshots: `omb/service-bus/01` to `05` in the project files.
 
 ## Manual live checks (Service Bus dead letters)
 
-Local docker-compose stack with `--profile servicebus`, database mode, route `orders` (RabbitMQ → missing queue, dead letters in Service Bus `omb.dlq` with `retention: 1h`) and `events` (topic `omb.events`/`omb` → missing queue, dead letters in `omb.dlq.events`).
+Local docker-compose stack with `--profile servicebus`, database mode, and these routes:
+
+- `orders`: RabbitMQ → missing queue, dead letters in Service Bus `omb.dlq` with `retention: 1h`.
+- `events`: topic `omb.events`/`omb` → missing queue, dead letters in `omb.dlq.events`.
 
 | Check | Result |
 |---|---|
@@ -1133,7 +1701,7 @@ Every command of `docs/start-dev.md` run as written on a stack reset with `docke
 | SMB upload to `outbox` arrives in `omb.files`, file moved to `outbox/.done` | OK |
 | RabbitMQ `omb.to.files` becomes `inbox/delivery-<timestamp>.txt` | OK |
 | `routes.local.yml` with the Service Bus route: five routes start; the Python snippet sends to `omb.in` and the message arrives in `omb.out` | OK |
-| Found while checking the first draft: a second file with `omb.routes` replaced the example routes instead of adding to them (guide now copies the example routes); `-Dspring-boot.run.arguments` splits the file list at commas (guide now uses the environment variable); `mkdir outbox` fails because the bridge already created it (removed) | fixed in the guide |
+| Found during the check of the first draft: a second file with `omb.routes` replaced the example routes, and did not add to them. The guide now copies the example routes. `-Dspring-boot.run.arguments` splits the file list at commas, so the guide now uses the environment variable. `mkdir outbox` fails, because the bridge already created it (removed) | fixed in the guide |
 
 ## Manual live checks (DPCU loopback test setup)
 
@@ -1149,9 +1717,9 @@ Run against `docker compose --profile servicebus up -d` with the commands of `do
 | Share `smb_from_DPCU2` made unusable: the message is parked in `rabbit_dlq_from_DPCU2` after 4 attempts and shown only for route `DPCU2-rabbit-to-smb`; after repairing the share and *Resend* it arrives in `smb_from_DPCU2` | OK |
 | Dead-letter page of `DPCU1-ibm-to-smb` browses `ibm_dlq_from_DPCU1` without an authority error | OK |
 | Bridge in database mode: `--api http://localhost:8080 --verify` stores version 2 with the six added routes, then PASS for all three pairs | OK |
-| macOS shell (2026-12-10): the script of PR #17 run with GNU bash 3.2.57 (container image `bash:3.2` with curl and docker compose) stops with `PAIRS: bad array subscript` and "Samba does not list the new shares", exit code 1 | reproduced |
+| macOS shell (2026-12-10): the script of PR #17 ran with GNU bash 3.2.57 (container image `bash:3.2` with curl and docker compose). It stops with `PAIRS: bad array subscript` and "Samba does not list the new shares", exit code 1 | reproduced |
 | zsh 5.9 (2026-12-10): `echo a # b` pasted into an interactive zsh prints `a # b`; the loopback command of the guide from PR #17 pasted with its comment fails with `unknown option: #` | reproduced |
-| Section 8 of `docs/start-dev.md` pasted block by block into an interactive zsh 5.9 after `docker compose --profile servicebus down`: `up -d --wait`, setup exit code 0, bridge with six routes, `--verify` PASS for all three pairs; `source dev/loopback-setup.sh` in zsh refuses with a message and leaves the shell running; `zsh dev/loopback-setup.sh --dry-run` runs with bash | OK |
+| Section 8 of `docs/start-dev.md`, pasted block by block into an interactive zsh 5.9 after `docker compose --profile servicebus down`. Result: `up -d --wait`, setup exit code 0, bridge with six routes, and `--verify` PASS for all three pairs. `source dev/loopback-setup.sh` in zsh refuses with a message, and the shell continues to run. `zsh dev/loopback-setup.sh --dry-run` runs with bash | OK |
 | First cold run from zsh: the script stopped with `curl: (56) Recv failure` because the RabbitMQ management API answered some seconds after the container was healthy; the script now waits for it (up to 60 s) | fixed |
 | The fixed script with bash 3.2.57: setup exit code 0, `--verify` PASS for all three pairs; with the bridge stopped and `VERIFY_TIMEOUT=5` FAIL for each pair, exit code 1; with the bash 5 of Linux still PASS | OK |
 
@@ -1165,7 +1733,7 @@ Screenshots in the project files under `omb/rhel-quadlet/`.
 | `e2e/rhel-quadlet-e2e.sh` | T-180 to T-186 pass | All 7 passed (01) |
 | Target host after the run: services, timers, backup, `podman auto-update` with a broken image | Both services active and healthy, two timers, one dump, `rolled back` | As expected (02) |
 | `/etc/containers/systemd/omb.container` as written by the role | No passwords, restrictions as in T-179 | As expected (03) |
-| First runs of the end-to-end test | | Found and fixed: the health check as plain string needs `/bin/sh`, which the image does not have, so the bridge never became healthy and systemd killed it after the start timeout; now exec form |
+| First runs of the end-to-end test | | Found and fixed: the health check as plain string needs `/bin/sh`, and the image does not have it. Thus the bridge never became healthy, and systemd killed it after the start timeout. Now it is in exec form |
 | Ubuntu 26.04 (systemd 259) as target host | | Does not boot in the build environment ("Failed to set RLIMIT_CORE"), hence Ubuntu 25.10 (systemd 257, Podman 5.4 as in RHEL 9.6) |
 | Image `omb:0.3.0` built with the license files | `/licenses/LICENSE` and `NOTICE`, label `org.opencontainers.image.licenses=Apache-2.0`, base and runtime license files kept | As expected: both files in `/licenses/`, the label set, 30 module folders in `/opt/java/legal`, `copyright` files of the Debian packages in `/usr/share/doc` (2026-12-12) |
 | Real RHEL 9 host with SELinux enforcing, `dnf`, firewalld | Role passes, no AVC denials | Not done: no RHEL host in the build environment; to be checked on a customer test host |
@@ -1183,13 +1751,12 @@ kind cluster in the cloud build environment, helm 4.3.3, ansible-core 2.22.1 wit
 
 ## Manual live checks (Argo CD)
 
-kind cluster in the cloud build environment, Argo CD v3.6.6 (upstream `install.yaml`), Gitea 1.25 as
-the Git server, RabbitMQ and PostgreSQL in the namespace `messaging`. The root application watched
-`apps/` of a Gitea repository holding `repository.yaml` and a copy of `application.yaml` (no IBM MQ or
-SMB share, local user `ada`, a branding title). Argo CD pulled the chart `0.3.0` from
-`ghcr.io/tokitaari/charts`; the images `ghcr.io/tokitaari/omb:0.3.0` and `0.2.1` were pulled from
-ghcr.io on the host and loaded into kind (the cluster nodes have no direct internet access there).
-Screenshots in the project files under `omb/argocd-sync/`.
+kind cluster in the cloud build environment, with Argo CD v3.6.6 (upstream `install.yaml`) and Gitea 1.25 as the Git server. RabbitMQ and PostgreSQL ran in the namespace `messaging`.
+
+- The root application watched `apps/` of a Gitea repository with `repository.yaml` and a copy of `application.yaml`. The copy had no IBM MQ or SMB share, the local user `ada` and a branding title.
+- Argo CD pulled the chart `0.3.0` from `ghcr.io/tokitaari/charts`.
+- The cluster nodes have no direct internet access there. Thus the host pulled the images `ghcr.io/tokitaari/omb:0.3.0` and `0.2.1` from ghcr.io and loaded them into kind.
+- Screenshots are in the project files under `omb/argocd-sync/`.
 
 | Check | Expected | Result 2026-12-13 |
 |---|---|---|
@@ -1228,11 +1795,11 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | SELinux commands of T-203 in the emulated Rocky Linux 9.9 VM | Labels read, `ausearch` start time accepted, a denial found with `dontaudit` off | As expected |
 | `ksvalidator -v RHEL9 e2e/rhel/rocky9-cis-l2.ks` in Rocky Linux 9.9 (pykickstart 3.32.15) | File valid | Valid |
 | `TARGET=local CIS_SCAN=1 e2e/rhel-quadlet-e2e.sh` in the Rocky Linux 9.9 test container, with `getenforce` hidden so that T-203 is not done | T-180 to T-186, T-200 and T-205 pass | All 9 passed (image 0.3.2; 0 rules broken, 71 pass and 6 fail after; most rules are not applicable in a container) |
-| `sudo e2e/rhel-vm-test.sh` as a sudo user in the Rocky Linux 9.9 test container (checkout of 0.3.3 with the new script, Ansible from `python3.12 -m pip install ansible` as the user, `getenforce` hidden) | Script finds the user's Ansible, T-180 to T-186, T-200 and T-205 pass, log and `cis-results` owned by the user | All 9 passed (0 CIS rules broken), files owned by the user |
-| `sudo e2e/rhel-vm-test.sh` in the Rocky Linux 9.9 test container with `audit` installed, after the audit rule and the second waiver (role files of this change on release 0.3.3) | T-180 to T-186, T-200 and T-205 pass; `/etc/audit/rules.d/omb-privileged.rules` holds the rule for `/usr/bin/fusermount3` | All 9 passed, rule file written (mode 0600), second run `changed=0` |
+| `sudo e2e/rhel-vm-test.sh` as a sudo user in the Rocky Linux 9.9 test container. Checkout of 0.3.3 with the new script, Ansible from `python3.12 -m pip install ansible` as the user, `getenforce` hidden | The script finds the Ansible of the user. T-180 to T-186, T-200 and T-205 pass. The user owns the log and `cis-results` | All 9 passed (0 CIS rules broken), the user owns the files |
+| `sudo e2e/rhel-vm-test.sh` in the Rocky Linux 9.9 test container with `audit` installed. This is after the audit rule and the second waiver (role files of this change on release 0.3.3) | T-180 to T-186, T-200 and T-205 pass. `/etc/audit/rules.d/omb-privileged.rules` has the rule for `/usr/bin/fusermount3` | All 9 passed, rule file written (mode 0600), second run `changed=0` |
 | `TARGET=local CIS_SCAN=1 e2e/rhel-quadlet-e2e.sh` on the CIS Level 2 Rocky Linux 9 VM from `e2e/rhel/rocky9-cis-l2.ks` | All 10 checks pass | 2026-12-14, Rocky Linux 9.9 aarch64 in UTM, release 0.3.3: T-180 to T-186, T-200 and T-203 passed (SELinux Enforcing, `container_t`, no AVC denials). T-205 failed: 2 rules broken, 362 pass and 12 fail or error after. `audit_rules_privileged_commands`: Podman installs `fuse3` with the setuid program `/usr/bin/fusermount3`, which has no audit rule. `file_permissions_ungroupowned`: files in the container image layers under `/var/lib/containers/storage/overlay` have groups 42 and 43 of the images. |
 | `sudo e2e/rhel-vm-test.sh` on a new CIS Level 2 Rocky Linux 9.9 aarch64 VM in UTM, installed with the 0.3.4 kickstart, release 0.3.4 | All 10 checks pass | 2026-12-15: all 10 passed. T-203: SELinux Enforcing, `container_t`, no AVC denials. T-205: 0 rules broken, 364 pass and 9 fail or error after (the rules that failed already failed before the role). |
-| The new `%post` lines of the 0.3.5 kickstart in a Rocky Linux 9.9 container with systemd (`bluez`, `rsyslog`, `systemd-journal-remote` active, user `admin` in `wheel` without a password change date, SSH host keys from `sshd-keygen@.service` with mode 0640), then `oscap xccdf eval --rule` with the tailored profile for the 10 rules of the 0.3.4 run | The rules of the kickstart pass | 2026-12-15: before, 5 rules failed (`service_bluetooth_disabled`, `socket_systemd-journal-remote_disabled`, `file_permissions_sshd_private_key`, `sshd_limit_user_access`, `accounts_password_last_change_is_in_past`; `ensure_journald_and_rsyslog_not_active_together` is not applicable in a container). After, all pass: keys `0600`, units masked, `sshd -T` shows `allowgroups wheel`, only journald active. With `~/.local/bin` in `PATH`, `root_path_all_dirs` fails; with `/usr/sbin:/usr/bin` it passes. A full scan with the tailoring file shows the two password rules as `notselected`. |
+| The new `%post` lines of the 0.3.5 kickstart in a Rocky Linux 9.9 container with systemd. `bluez`, `rsyslog` and `systemd-journal-remote` are active. User `admin` is in `wheel` without a password change date. SSH host keys from `sshd-keygen@.service` have mode 0640. Then `oscap xccdf eval --rule` with the tailored profile for the 10 rules of the 0.3.4 run | The rules of the kickstart pass | 2026-12-15: before, 5 rules failed: `service_bluetooth_disabled`, `socket_systemd-journal-remote_disabled`, `file_permissions_sshd_private_key`, `sshd_limit_user_access`, `accounts_password_last_change_is_in_past`. `ensure_journald_and_rsyslog_not_active_together` is not applicable in a container. After, all pass: keys `0600`, units masked, `sshd -T` shows `allowgroups wheel`, only journald active. With `~/.local/bin` in `PATH`, `root_path_all_dirs` fails. With `/usr/sbin:/usr/bin`, it passes. A full scan with the tailoring file shows the two password rules as `notselected`. |
 
 ## Results
 
@@ -1241,7 +1808,7 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-09 | eff554e | `mvn verify` | 4 run, 0 failures, 0 errors, 0 skipped |
 | 2026-12-09 | step 2 branch | `mvn verify` | 7 unit + 9 integration run, 0 failures, 0 errors, 0 skipped |
 | 2026-12-09 | MQSTR/dedup branch | `mvn verify` | 9 unit + 14 integration run, 0 failures, 0 errors, 0 skipped |
-| 2026-12-09 | SMB branch, before caching fix | `mvn verify` | 28 unit + 19 integration run, 1 failure, 1 error: `IbmMqToRabbitMqBridgeIT` hit a `NullPointerException` in the IBM MQ client (`JmsConnectionKeepAliveThread`) while connections were opened and closed per operation; the second failure was a consequence (leftover messages) |
+| 2026-12-09 | SMB branch, before caching fix | `mvn verify` | 28 unit + 19 integration run, 1 failure, 1 error. `IbmMqToRabbitMqBridgeIT` got a `NullPointerException` in the IBM MQ client (`JmsConnectionKeepAliveThread`). At that time, the bridge opened and closed connections for each operation. The second failure came from the first (messages left in the queue) |
 | 2026-12-09 | SMB branch, with cached IBM MQ connection | `mvn verify` twice | 28 unit + 19 integration run, 0 failures, 0 errors, 0 skipped (both runs) |
 | 2026-12-09 | Kubernetes branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 8 run, all passed (all 8 failed before the chart existed) |
 | 2026-12-09 | Kubernetes branch | `e2e/kind-e2e.sh` | first runs failed on test set-up (image loading, RabbitMQ cookie permissions, two timing checks in the script); after fixing the script: 5 of 5 passed, twice, the second from a clean state |
@@ -1254,13 +1821,13 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-09 | config-store branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 16 run, all passed (the 3 new T-61 tests failed before the chart changes) |
 | 2026-12-09 | config-editor branch | `mvn verify` | 64 unit + 54 integration run, 0 failures, 0 errors, 0 skipped (`DraftEditorTest` did not compile and the new integration tests failed before their implementation; the type-filter test of T-63 failed before the fix) |
 | 2026-12-09 | smb-stable-for branch | `mvn verify` | 67 unit + 55 integration run, 0 failures, 0 errors, 0 skipped (the new validation and URI tests failed before the implementation; T-73 fails when the minimum age is fixed at 1000 ms) |
-| 2026-12-09 | dead-letter retention branch, first run | `mvn verify` | 68 unit + 56 integration run, 3 errors: `WebUiIT` (2) hit a `NullPointerException` because the route's retention lookup mapped a missing retention to `null` before `findFirst()`; `SmbToRabbitMqBridgeIT` timed out once (passed alone afterwards) |
+| 2026-12-09 | dead-letter retention branch, first run | `mvn verify` | 68 unit + 56 integration run, 3 errors. `WebUiIT` (2) got a `NullPointerException`, because the retention lookup of the route mapped a missing retention to `null` before `findFirst()`. `SmbToRabbitMqBridgeIT` timed out one time (passed alone after that) |
 | 2026-12-09 | dead-letter retention branch, after the fix | `mvn verify` | 124 run (68 unit + 56 integration), 0 failures, 0 errors, 0 skipped |
 | 2026-12-09 | azure-service-bus branch | `mvn verify` | 148 run (84 unit + 64 integration), 0 failures, 0 errors, 0 skipped; afterwards `ServiceBusBridgeIT` (7) and `ConnectionTesterIT` again after the connection-test fix, all passed (the new unit tests did not compile before the implementation) |
 | 2026-12-09 | azure-service-bus branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 17 run, all passed (T-78 failed before the chart change) |
 | 2026-12-09 | service-bus-dead-letters branch | `mvn verify` | 152 run (84 unit + 68 integration), 0 failures, 0 errors, 0 skipped (T-79 did not compile before the store existed) |
 | 2026-12-09 | dev-quickstart branch | `mvn verify` | 163 run (86 unit + 77 integration), 0 failures, 0 errors, 0 skipped (T-81 failed before the files existed; T-80 fails when `ada` is not admin in `config/dev-local.yml`) |
-| 2026-12-10 | loopback-setup branch | `mvn verify` | 173 run (96 unit + 77 integration), 1 failure: `ServiceBusBridgeIT.queueMessagesAreForwardedInOrderAndCompleted` peeked `sb.in` right after the 30th message reached RabbitMQ and found it not yet completed (failed again in 2 of 2 single runs, passed once without the branch changes, which do not touch it). The bridge completes the Service Bus message after the exchange has finished, so the test now waits up to 10 s for the queue to be empty |
+| 2026-12-10 | loopback-setup branch | `mvn verify` | 173 run (96 unit + 77 integration), 1 failure. `ServiceBusBridgeIT.queueMessagesAreForwardedInOrderAndCompleted` peeked `sb.in` directly after the 30th message got to RabbitMQ. The message was not completed yet. The test failed again in 2 of 2 single runs. It passed one time without the branch changes, which do not touch it. The bridge completes the Service Bus message after the exchange is finished. Thus the test now waits up to 10 s for an empty queue |
 | 2026-12-10 | loopback-setup branch, after the test fix | `ServiceBusBridgeIT` alone | 7 run, 0 failures, 0 errors, 0 skipped |
 | 2026-12-10 | loopback-macos branch | `mvn test -Dtest=LoopbackSetupTest,DevSetupTest` | 14 run, 0 failures (the bash 3.2 test and the platform test failed before the fix); no other code changed |
 | 2026-12-10 | loopback-zsh branch | `mvn test -Dtest=LoopbackSetupTest,DevSetupTest` | 17 run, 0 failures (the zsh guide test, the sh restart test, the comment test and the RabbitMQ wait test failed before the fix); then again with bash 3.2.57: setup exit 0, `--verify` PASS for all three pairs |
@@ -1271,10 +1838,10 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-11 | tls branch | `python3 -m unittest discover -s deploy/helm/omb/tests` | 21 run, all passed (the 4 new T-92 tests failed before the chart changes) |
 | 2026-12-11 | tls branch | mutation: IBM MQ socket factory without host name verification | `TlsContextsTest.verifiesTheHostNameUnlessSwitchedOff` fails |
 | 2026-12-11 | tls-editor branch | `DraftEditorTest`, `TlsErrorsTest`, `ConnectionTesterTlsIT`, `ConfigEditorIT` | 12 + 7 + 10 + 9 run, 0 failures (`TlsErrorsTest` did not compile before `TlsErrors` existed; its server-without-TLS and client-certificate tests failed until the test server answered like RabbitMQ and stopped writing after the handshake; the IBM MQ client-certificate test failed until AMQ9503 was explained) |
-| 2026-12-11 | tls-editor branch, first full run | `mvn verify` | 159 unit tests passed; the integration run hung in `TlsConnectionsIT.ibmMqVerifiesHostNameAndPeerName`: `REFRESH SECURITY TYPE(SSL)` on QM3 did not return for over 10 minutes while the local compose stack ran as well (no channel was running). The same two TLS classes passed together afterwards, so this looks like a rare hang of the queue manager, not of the change |
+| 2026-12-11 | tls-editor branch, first full run | `mvn verify` | 159 unit tests passed. The integration run stopped in `TlsConnectionsIT.ibmMqVerifiesHostNameAndPeerName`. `REFRESH SECURITY TYPE(SSL)` on QM3 did not return for more than 10 minutes, while the local compose stack also ran (no channel was running). After that, the same two TLS classes passed together. It is possible that the cause is a rare hang of the queue manager, and not the change |
 | 2026-12-11 | tls-editor branch, second full run (compose stack stopped) | `mvn verify` | 270 run (159 unit + 111 integration), 0 failures, 0 errors, 0 skipped |
 | 2026-12-11 | shared-dead-letters branch | `mvn verify` | 279 run (164 unit + 115 integration), 0 failures, 0 errors, 0 skipped (T-97 to T-100 and the changed T-82 failed before the implementation; see T-101 for the Service Bus class) |
-| 2026-12-11 | message-errors branch | `mvn verify` | 299 run (177 unit + 122 integration), 2 failures: `DeadLetterDetailsIT` (T-31, T-32) used a failing transform to test retries, which is now a message error parked after one attempt. The test now uses a missing target queue; `DeadLetterDetailsIT` alone afterwards: 2 run, 0 failures. The new tests T-102 to T-108 failed before the implementation (T-102: 6 of 8) |
+| 2026-12-11 | message-errors branch | `mvn verify` | 299 run (177 unit + 122 integration), 2 failures. `DeadLetterDetailsIT` (T-31, T-32) used a failing transform to test retries. This is now a message error that the bridge parks after one attempt. The test now uses a missing target queue. `DeadLetterDetailsIT` alone after that: 2 run, 0 failures. The new tests T-102 to T-108 failed before the implementation (T-102: 6 of 8) |
 | 2026-12-11 | branding branch | `mvn verify` and `python3 -m unittest discover -s deploy/helm/omb/tests` | 309 run (184 unit + 125 integration), 0 failures, 0 errors, 0 skipped; chart: 22 run, 0 failures. T-109 to T-116 did not compile before the implementation; T-117 failed on `main`; T-118 failed before the chart change |
 | 2026-12-11 | branding branch, footer logo | `mvn verify -Dtest=BrandingTest -Dit.test=BrandingIT,WebUiIT` | BrandingTest 8, BrandingIT 2, WebUiIT 7 run, 0 failures (T-119 did not compile before the implementation) |
 | 2026-12-11 | dark-mode logos branch | `mvn verify` | 312 run (186 unit + 126 integration), 0 failures, 0 errors, 0 skipped. T-120 did not compile before the implementation; live check with `config/branding-example.yml`: the browser loads `logo.svg`/`group.svg` in light and `logo-dark.svg`/`group-dark.svg` in dark system mode |
@@ -1314,14 +1881,13 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-17 | Fixes of the memory leak and the SMB poll stop (0.3.6) | `mvn test -Dtest=SmbSourceUriTest,NamedConnectionRoutesTest,ServiceBusEndpointTest,BridgeRouteValidationTest`; `mvn verify` with `SmbDirectoryListingIT`, `ServiceBusDeadLetterStoreMemoryIT`, `ServiceBusDeadLetterIT`, `SharedServiceBusDeadLetterIT`, `SmbOnlyIT`, `SmbStableForIT`, `SmbRoundTripIT`, `SmbFileNameIT`, `RabbitMqToSmbBridgeIT`, `SmbToRabbitMqBridgeIT`, `ConfigReloadIT`; live run T-217 | All passed (27 unit tests, 25 integration tests). T-215 failed before the fix of the memory leak, T-216 before the SMB client settings; live run see T-217 |
 | 2026-12-17 | Service Bus message given back on stop (0.3.6) | `mvn verify` with `ServiceBusStopReleaseIT`, `ServiceBusBridgeIT`; the full `mvn verify` in CI | 2 + 8 integration tests passed. T-218 failed before `ReleasingServiceBusComponent` (test without sessions) |
 | 2026-12-18 | Daily `.done` folders and `done-retention` (0.3.7) | `mvn test -Dtest=SmbSourceUriTest,BridgeRouteValidationTest,ConfigCodecTest,DraftEditorTest,ConfigSchemaTest`; `mvn verify` with `SmbDoneRetentionIT`, `SmbToRabbitMqBridgeIT`, `DeadLetterResendIT`; live run T-222 | 52 unit tests and 9 integration tests passed (T-219 to T-221 new); live run T-222 passed |
-| 2026-12-18 | Documentation in Simplified Technical English (0.3.7) | `mvn test -Dtest=DocsStyleTest,DevSetupTest`; the full `mvn test`; a script that compares the code blocks, code spans and links of the old and new guides | 9 tests passed (T-223 to T-225 new; they failed before the rewrite). The script found no lost code block line, code span or link, except the duplicate Helm commands, the incorrect `IBMMQ_QUEUE_MANAGER` and the links to the removed `docs/kubernetes-deployment.md` |
+| 2026-12-18 | Documentation in Simplified Technical English (0.3.7) | `mvn test -Dtest=DocsStyleTest,DevSetupTest`. The full `mvn test`. A script that compares the code blocks, code spans and links of the old and new guides | 9 tests passed (T-223 to T-225 new; they failed before the rewrite). The script found no lost code block line, code span or link. The exceptions are the duplicate Helm commands, the incorrect `IBMMQ_QUEUE_MANAGER` and the links to the removed `docs/kubernetes-deployment.md` |
 | 2026-12-18 | CHANGELOG in Simplified Technical English (0.3.7) | `mvn test` (also `DocsStyleTest`, `ReleaseScriptTest`); `dev/release.sh check` and `notes`; the script that compares code spans and links | 342 run, 0 failures (T-224 and T-225 failed on `CHANGELOG.md` before the rewrite); release script check passed; no code span or link lost |
+| 2026-12-18 | Test catalog in Simplified Technical English (0.3.7) | `mvn test` (also `DocsStyleTest`, `DevSetupTest`); the script that compares code spans, code block lines and links | All tests passed (T-224 and T-225 failed on `docs/testing/test-catalog.md` before the rewrite: 246 long sentences, 30 words that STE does not approve); 0 of 2008 code spans, code block lines and links lost |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
-Run against `docker compose up -d`, a second RabbitMQ broker (`localhost:5682`, user `omb`) and a
-second IBM MQ queue manager `QM2` (`localhost(1424)`), bridge in database mode with
-`config/dev-local.yml` and `OMB_RABBITMQ_PARTNER_PASSWORD` / `OMB_IBMMQ_CENTRAL_PASSWORD` set:
+Run against `docker compose up -d`, with a second RabbitMQ broker (`localhost:5682`, user `omb`) and a second IBM MQ queue manager `QM2` (`localhost(1424)`). The bridge ran in database mode with `config/dev-local.yml`, and `OMB_RABBITMQ_PARTNER_PASSWORD` / `OMB_IBMMQ_CENTRAL_PASSWORD` were set:
 
 | Check | Expected | Result 2026-12-10 |
 |---|---|---|
@@ -1359,7 +1925,7 @@ signed in as `ada`. Screenshots in the project files under `omb/tls-editor/`.
 | *Configuration* page | RabbitMQ and IBM MQ lists have a TLS column: `secure` shows `mutual TLS` / `TLS`, `default` shows `off` | Passed (01) |
 | Edit RabbitMQ `secure` | TLS *on*, CA, client certificate and key filled, *Verify the host name* ticked, no cipher suite field | Passed (02) |
 | Edit IBM MQ `secure`, then choose TLS *off* | Cipher suite `TLS_AES_256_GCM_SHA384` and peer name `CN=ibmmq-tls` shown; with *off* only the TLS selector stays visible | Passed (03, 04) |
-| *Test connections* with a draft of broken connections (another CA, host `127.0.0.2`, no client certificate, TLS on port 5672, IBM MQ peer name `CN=other-qm`, IBM MQ with another CA) | The working route is OK; each broken endpoint shows its readable sentence (untrusted, host name, client certificate, no TLS on the port, reason 2398, untrusted) | Passed (05) |
+| *Test connections* with a draft of broken connections: another CA, host `127.0.0.2`, no client certificate, TLS on port 5672, IBM MQ peer name `CN=other-qm`, IBM MQ with another CA | The working route is OK. Each broken endpoint shows its readable sentence: untrusted, host name, client certificate, no TLS on the port, reason 2398, untrusted | Passed (05) |
 
 ## Manual live checks (shared dead-letter queues)
 
@@ -1376,7 +1942,12 @@ Run with `docker compose --profile servicebus up -d --wait`, `dev/loopback-setup
 
 ## Manual live checks (message errors)
 
-Run with `docker compose up -d --wait`, queue `DEV.LIVE.SMALL` with `MAXMSGL(1000)` on QM1, and the bridge in database mode seeded with two routes: `live-transform` (RabbitMQ `live.in` → `live.out`, transform `$simple{body.substring(5)}`, retry forever) and `live-mq-size` (RabbitMQ `live.mq.in` → IBM MQ `DEV.LIVE.SMALL`, 5 retries from 10 s); both park dead letters in the shared RabbitMQ queue `live.dlq`. Signed in as `ada`. Screenshots in the project files under `omb/message-errors/`.
+Run with `docker compose up -d --wait`, and queue `DEV.LIVE.SMALL` with `MAXMSGL(1000)` on QM1. The bridge ran in database mode with two routes:
+
+- `live-transform`: RabbitMQ `live.in` → `live.out`, transform `$simple{body.substring(5)}`, retry forever.
+- `live-mq-size`: RabbitMQ `live.mq.in` → IBM MQ `DEV.LIVE.SMALL`, 5 retries from 10 s.
+
+The two routes park dead letters in the shared RabbitMQ queue `live.dlq`. Signed in as `ada`. Screenshots are in the project files under `omb/message-errors/`.
 
 | Check | Expected | Result 2026-12-11 |
 |---|---|---|
@@ -1388,33 +1959,33 @@ Run with `docker compose up -d --wait`, queue `DEV.LIVE.SMALL` with `MAXMSGL(100
 
 ## Manual live checks (web UI branding)
 
-Run with `docker compose up -d --wait` and two bridges with `config/example-routes.yml` and
-`config/dev-local.yml`: one without branding on port 8080, one on port 8081 with
-`config/branding-example.yml`, the files of `dev/branding-example` and the Inter font
-(`@fontsource/inter`, regular and bold WOFF2, not part of the repository) as `font.family`,
-`font.regular` and `font.bold`. Chromium (Playwright) at 1280x800, light and dark color scheme,
-signed in as `ada`. Screenshots in the project files under `omb/branding/`.
+Run with `docker compose up -d --wait` and two bridges with `config/example-routes.yml` and `config/dev-local.yml`:
+
+- One bridge without branding on port 8080.
+- One bridge on port 8081 with `config/branding-example.yml` and the files of `dev/branding-example`. Its `font.family`, `font.regular` and `font.bold` use the Inter font (`@fontsource/inter`, regular and bold WOFF2, not part of the repository).
+
+Chromium (Playwright) at 1280x800, light and dark color scheme, signed in as `ada`. Screenshots are in the project files under `omb/branding/`.
 
 | Check | Expected | Result 2026-12-11 |
 |---|---|---|
 | Default login and overview | Look as before; footer "Version 0.1.0-SNAPSHOT"; favicon `/favicon.svg`; outlined *Stop* buttons | Passed (01, 02) |
-| ACME login page | Logo on the navigation color, PROD badge, title, welcome text in two lines, red *Log in* button, footer with text, 2 links, version and "Powered by" | Passed (03) |
+| ACME login page | Logo on the navigation color, PROD badge, title, and welcome text in two lines. Red *Log in* button. Footer with text, 2 links, version and "Powered by" | Passed (03) |
 | ACME overview and configuration | Logo only, PROD badge, `#1a1a1a` navigation bar with the red line from `custom.css`, page `#f7f7f7`, font Inter 400 and 700 loaded, tab title `[PROD] Overview · ACME Message Hub` | Passed (04, 08) |
 | ACME and default in dark mode | Dark page; ACME keeps its navigation bar `#1a1a1a`, primary `#ff6b81`; default uses the built-in dark palette | Passed (05, 06, 07) |
 | Browser console and network on all 8 pages | No errors, no failed requests | Passed |
 | Start with `colors.primary=red` | Start fails: "omb.branding.colors.primary must be a color like #rrggbb, not 'red'" | Passed |
 | Start with navigation `#999999` on `#777777` | Starts; one warning "Branding: omb.branding.colors.nav-text #999999 on omb.branding.colors.nav-background #777777 has a contrast of 1.6:1 ..." | Passed |
-| Footer logo `group.svg` with alt text and link (added later the same day) | Logo right after "ACME Corp · IT Operations", loaded, alt and tooltip "Member of the Example Group", link `https://group.example/`, readable in light and dark mode, no console errors | Passed (09) |
+| Footer logo `group.svg` with alt text and link (added later the same day) | Logo directly after "ACME Corp · IT Operations", loaded. Alt and tooltip "Member of the Example Group", link `https://group.example/`. Readable in light and dark mode, no console errors | Passed (09) |
 | Found during the check | In dark mode the built-in palette replaced the brand's navigation color; a white logo was invisible on the white login card; with a red brand color *Edit* and *Remove* looked alike; the contrast warning was repeated under `colors-dark` | Fixed (T-110, T-114 extended; login logo on the navigation color; outlined destructive buttons) |
 
 ## Manual live checks (security hardening)
 
-Run with `docker compose up -d --wait` and the bridge in database mode
-(`config/dev-local.yml` plus `omb.config.source: database`, `omb.ui.hide-dead-letter-content: true`),
-seeded with route `live-orders` (RabbitMQ `live.in` to the missing queue `live.missing`, transform
-`${body.trim()}`, dead letters in `live.dlq`) and a named RabbitMQ connection `partner` with
-`verify-hostname: false`. Chromium (Playwright) at 1280x800. Screenshots in the project files under
-`omb/security-hardening/`.
+Run with `docker compose up -d --wait` and the bridge in database mode (`config/dev-local.yml` plus `omb.config.source: database`, `omb.ui.hide-dead-letter-content: true`). The seed has:
+
+- Route `live-orders`: RabbitMQ `live.in` to the missing queue `live.missing`, transform `${body.trim()}`, dead letters in `live.dlq`.
+- A named RabbitMQ connection `partner` with `verify-hostname: false`.
+
+Chromium (Playwright) at 1280x800. Screenshots are in the project files under `omb/security-hardening/`.
 
 | Check | Expected | Result 2026-12-11 |
 |---|---|---|
@@ -1431,12 +2002,9 @@ seeded with route `live-orders` (RabbitMQ `live.in` to the missing queue `live.m
 
 ## Manual live checks (OIDC groups)
 
-Run with `docker compose --profile keycloak up -d --wait postgres rabbitmq samba keycloak` (dev realm with the new
-groups and users) and the bridge with `config/dev-local.yml` and `config/dev-oidc.yml` without its `omb.ui.oidc`
-block; the role settings came from indexed environment variables as the Helm chart sets them
-(`OMB_UI_OIDC_ROLESCLAIMS_0_=roles`, `..._1_=groups`, `OMB_UI_OIDC_OPERATORROLES_0_=omb-operator`,
-`..._1_=/IT/omb-operators`, `OMB_UI_OIDC_ADMINROLES_0_=omb-admin`, `OMB_UI_OIDC_VIEWERROLES_0_=omb-viewer`).
-Chromium (Playwright). Screenshots in the project files under `omb/oidc-groups/`.
+Run with `docker compose --profile keycloak up -d --wait postgres rabbitmq samba keycloak` (dev realm with the new groups and users). The bridge ran with `config/dev-local.yml` and `config/dev-oidc.yml` without its `omb.ui.oidc` block. The role settings came from indexed environment variables, as the Helm chart sets them: `OMB_UI_OIDC_ROLESCLAIMS_0_=roles`, `..._1_=groups`, `OMB_UI_OIDC_OPERATORROLES_0_=omb-operator`, `..._1_=/IT/omb-operators`, `OMB_UI_OIDC_ADMINROLES_0_=omb-admin` and `OMB_UI_OIDC_VIEWERROLES_0_=omb-viewer`.
+
+Chromium (Playwright). Screenshots are in the project files under `omb/oidc-groups/`.
 
 | Check | Expected | Result 2026-12-11 |
 |---|---|---|
@@ -1474,10 +2042,7 @@ Run with `docker compose up -d --wait postgres rabbitmq samba`, a Keycloak 26.4 
 | Found during the check | A refused token also wrote a second entry "No AuthenticationProvider found for BearerTokenAuthenticationToken" from the login form's provider manager | Fixed (T-130 extended: such entries are skipped) |
 ## Manual live checks (dead-letter content)
 
-Run with `docker compose up -d --wait postgres rabbitmq samba` and the bridge with `config/dev-local.yml` and a
-route whose dead-letter endpoint is the SMB directory `dlq-live`, holding a 131-byte PDF and a JSON file with
-umlauts (uploaded with `smbclient`). Chromium (Playwright), signed in as `otto` (operator), then `ada`.
-Screenshots in the project files under `omb/dead-letter-content/`.
+Run with `docker compose up -d --wait postgres rabbitmq samba` and the bridge with `config/dev-local.yml`. The dead-letter endpoint of the route is the SMB directory `dlq-live`, with a 131-byte PDF and a JSON file with umlauts (uploaded with `smbclient`). Chromium (Playwright), signed in as `otto` (operator), then `ada`. Screenshots are in the project files under `omb/dead-letter-content/`.
 
 | Check | Expected | Result 2026-12-11 |
 |---|---|---|
@@ -1489,10 +2054,12 @@ Screenshots in the project files under `omb/dead-letter-content/`.
 ## Manual live checks (releases)
 
 Run on the releases branch with the steps of `.github/workflows/release.yml` that do not publish:
-the packaging step as a script with `VERSION=0.1.0`, then `docker build` (linux/amd64 only; the
-arm64 build needs QEMU, which this environment cannot install) and the image started with
-`docker compose up -d --wait`, `config/example-routes.yml` and `config/dev-local.yml`, signed in as
-`ada`. Screenshots in the project files under `omb/releases/`.
+
+1. The packaging step as a script with `VERSION=0.1.0`.
+2. `docker build` (linux/amd64 only). The arm64 build needs QEMU, and this environment cannot install it.
+3. The image started with `docker compose up -d --wait`, `config/example-routes.yml` and `config/dev-local.yml`, signed in as `ada`.
+
+Screenshots are in the project files under `omb/releases/`.
 
 | Check | Expected | Result |
 |---|---|---|
@@ -1530,13 +2097,11 @@ digests, because Docker Hub answered 429). Screenshots in the project files unde
 | Same container with `config/dev-tls.yml` | IBM MQ with TLS 1.3 (`TLS_AES_256_GCM_SHA384`) and RabbitMQ with mutual TLS work | A message to `tls.in` arrived in `DEV.QUEUE.2` of QM3, a message put to QM3 `DEV.QUEUE.1` arrived in `tls.out` |
 | Docker Hardened Images (`dhi/eclipse-temurin`) for comparison | Scan with Trivy | Not done: the registry `dhi.io` is not reachable from the build environment |
 | After merging release 0.2.0 (PR 36: Flyway, proton-j 0.35.0), image `omb:0.3.0` | Trivy gate of the workflows (`--severity HIGH,CRITICAL --ignore-unfixed`) finds nothing; loopback passes | 0 findings; Flyway applied `v1`; DPCU1, DPCU2, DPCU3 passed (2026-12-12) |
-| Seen during the check (also with the old image) | | The IBM MQ client cannot create its log file `mqjms.log` in the read-only `/app` and says so once at start; messages are not affected |
+| Seen during the check (also with the old image) | | The IBM MQ client cannot create its log file `mqjms.log` in the read-only `/app`, and tells this one time at the start. The messages are not affected |
 
 ## Manual live checks (htmx 4 migration)
 
-Script `ui-check.js` (Playwright, in the project files under `omb/htmx4/`), run against the bridge
-with `config/example-routes.yml` and `config/dev-local.yml` and the compose stack (PostgreSQL,
-RabbitMQ, IBM MQ), once with htmx 2.0.11 (main) and once with htmx 4.0.2.
+Script `ui-check.js` (Playwright, in the project files under `omb/htmx4/`). It ran against the bridge with `config/example-routes.yml`, `config/dev-local.yml` and the compose stack (PostgreSQL, RabbitMQ, IBM MQ). It ran one time with htmx 2.0.11 (main) and one time with htmx 4.0.2.
 
 | Check | Expected | htmx 2.0.11 | htmx 4.0.2 |
 |---|---|---|---|
@@ -1560,35 +2125,57 @@ project files under `omb/load-test/`.
 ### T-212 Soak test
 - Command: `python3 dev/loadtest/loadtest.py --name soak --duration 60m` (1.16 messages per second for all pairs, a burst of 300 messages for each pair every 15 minutes, routes of `config/loopback-test.yml`).
 - Expected: each message arrives one time, complete and in order; no dead letters; the memory of the bridge does not grow.
-- 2026-12-17: passed. 6,695 messages, 0 lost, 0 duplicates, 0 out of order, 0 damaged, 0 dead letters. Heap in use below 82 MiB, RSS flat at about 438 MiB after 15 minutes. Peak 20 to 40 messages per second for each pair. Finding: the SMB source of DPCU2 did not read new files for 577 s and 806 s after two bursts, without a log line (p95 latency of DPCU2: 579 s).
+- 2026-12-17: passed. 6,695 messages, 0 lost, 0 duplicates, 0 out of order, 0 damaged, 0 dead letters. Heap in use below 82 MiB. RSS flat at approximately 438 MiB after 15 minutes. Peak 20 to 40 messages per second for each pair.
+- Finding: the SMB source of DPCU2 did not read new files for 577 s and 806 s after two bursts, without a log line. The p95 latency of DPCU2 was 579 s.
 
 ### T-213 Failure test
 - Command: `python3 dev/loadtest/loadtest.py --name failures --duration 47m --failures dev/loadtest/failures-all.txt --config file:config/loopback-test.yml,file:dev/loadtest/routes-retry-forever.yml,file:config/dev-local.yml`.
-- Expected: after each kill, pause or restart of RabbitMQ, IBM MQ, the Service Bus emulator, PostgreSQL, Samba and the bridge, all messages arrive one time, complete and in order; no dead letters.
-- 2026-12-17: 5,847 messages, 0 lost, 0 duplicates, 0 damaged, 0 dead letters. 1 out of order: Service Bus message 871 was received by the bridge when it stopped (SIGTERM); its lock held it back for 60 s while the new bridge delivered 872 to 886. Fixed in 0.3.6 (T-218).
+- Expected: the test kills, pauses or restarts RabbitMQ, IBM MQ, the Service Bus emulator, PostgreSQL, Samba and the bridge. After each step, all messages arrive one time, complete and in order. There are no dead letters.
+- 2026-12-17: 5,847 messages, 0 lost, 0 duplicates, 0 damaged, 0 dead letters. 1 message out of order: the bridge received Service Bus message 871 while it stopped (SIGTERM). The lock held the message back for 60 s, while the new bridge delivered 872 to 886. 0.3.6 has the fix (T-218).
 
 ### T-214 API and web UI under load
-- Commands: `loadtest.py --name api --duration 20m --burst-every 5m` with `dev/loadtest/api-load.yml` (database mode, bearer tokens from Keycloak), and at the same time `python3 dev/loadtest/apiload.py --duration 900` (20 web UI users, 5 bearer-token clients, a configuration change every 60 s, IBM MQ refuses puts for 30 s and an operator resends the dead letters).
+- Commands, at the same time:
+  - `loadtest.py --name api --duration 20m --burst-every 5m` with `dev/loadtest/api-load.yml` (database mode, bearer tokens from Keycloak).
+  - `python3 dev/loadtest/apiload.py --duration 900`: 20 web UI users, 5 bearer-token clients, and a configuration change every 60 s. IBM MQ refuses puts for 30 s, and an operator resends the dead letters.
 - Expected: no request fails; the configuration changes and the resends lose and duplicate no message; only the resent messages arrive out of order.
-- 2026-12-17: passed. 27,557 requests (30.6 per second), 0 errors; p95 below 0.4 s for all pages, p99 of `GET /` 5.2 s (max 10.4 s). 11 configuration changes applied (one `PUT` took 11 s). 3 dead letters resent; they were the only 3 messages out of order. 4,045 messages, 0 lost, 0 duplicates. Heap in use up to 376 MiB, RSS up to 904 MiB. Finding: a memory leak. In a second run with the same web load, the heap after a full garbage collection grew from 71 MiB to 352 MiB in 16 minutes; a class histogram showed 1,249 AMQP connections (`TransportImpl`) in memory, one for each dead-letter page view of a Service Bus route (`ServiceBusDeadLetterStore` makes a new client for each call). In the same run, the poll of the SMB route of DPCU1 stopped for more than 10 minutes: all thread dumps show its scheduler thread idle while `smbclient` lists the waiting files.
+- 2026-12-17: passed.
+  - 27,557 requests (30.6 per second), 0 errors. p95 below 0.4 s for all pages. p99 of `GET /` 5.2 s (max 10.4 s).
+  - 11 configuration changes applied. One `PUT` took 11 s.
+  - 3 dead letters resent. They were the only 3 messages out of order.
+  - 4,045 messages, 0 lost, 0 duplicates. Heap in use up to 376 MiB, RSS up to 904 MiB.
+- Finding: a memory leak. A second run had the same web load. In this run, the heap after a full garbage collection grew from 71 MiB to 352 MiB in 16 minutes. A class histogram showed 1,249 AMQP connections (`TransportImpl`) in memory. There was one for each view of the dead-letter page of a Service Bus route. `ServiceBusDeadLetterStore` made a new client for each call.
+- Finding: in the same run, the poll of the SMB route of DPCU1 stopped for more than 10 minutes. All thread dumps show its scheduler thread idle, while `smbclient` shows the waiting files.
 
 ### T-217 Verification run of the fixes for the memory leak and the SMB poll stop
 - Commands: `loadtest.py --name fix2 --duration 30m --burst-every 5m --drain-idle 2m` with `dev/loadtest/api-load.yml` and Camel poll logging at TRACE, and at the same time `apiload.py --duration 1680 --apply-every 0 --dlq-after -1`. The run `fix1` before it had the same settings and only the fix of the memory leak (T-215).
-- Expected: each message arrives one time, complete and in order; no SMB source processes a file that it has already moved; the heap does not grow.
-- 2026-12-17, run `fix1` (memory leak fixed, directory leases on): heap after a full garbage collection 97 MiB after 25 minutes (was 352 MiB), 4 AMQP connections in memory (was 1,249). The SMB sources processed files that they had already moved 181 times (each time a read-lock timeout of 11 s; 180 timeouts). DPCU2: max latency 649 s. DPCU3: from the 21st minute on, the source only cycled through old entries, and 512 files stayed in `smb_to_DPCU3` at the end of the run (not lost: the next run moved them).
+- Expected: each message arrives one time, complete and in order. No SMB source processes a file that it already moved. The heap does not grow.
+- 2026-12-17, run `fix1` (memory leak fixed, directory leases on):
+  - Heap after a full garbage collection: 97 MiB after 25 minutes (was 352 MiB). 4 AMQP connections in memory (was 1,249).
+  - The SMB sources processed files that they had already moved 181 times. Each time, there was a read-lock timeout of 11 s (180 timeouts).
+  - DPCU2: max latency 649 s.
+  - DPCU3: from the 21st minute, the source only went through old entries. 512 files stayed in `smb_to_DPCU3` at the end of the run. They were not lost: the next run moved them.
 - 2026-12-17, run `fix2` (both fixes): passed. 6,514 messages, 0 lost, 0 duplicates, 0 out of order, 0 damaged, 0 dead letters; the 512 files of `fix1` also arrived. 0 files processed after they were moved, 0 read-lock timeouts. Max latency 47 to 50 s for all pairs (in the bursts of 300 files every 5 minutes). Heap in use below 103 MiB, RSS flat at about 585 MiB. 52,157 web and API requests, 0 errors; p99 of `GET /` 841 ms (5.2 s in T-214).
 
 
 ### T-222 Burst test with folders for each day in .done
 - Command: `loadtest.py --name daily --duration 40m --burst-every 5m --drain-idle 2m --jar target/omb-0.3.7.jar --java-opts=-Xmx512m` (bursts of 300 files for each pair, no API load). Each source `.done` had about 27,000 files from the runs before, directly in `.done`.
-- Expected: no loss, duplicates or order errors; the time for a burst stays far below the 42 to 88 s of the long soak test of 0.3.6 (T-219).
-- 2026-12-18: passed. 9,003 messages, 0 lost, 0 duplicates, 0 out of order, 0 damaged, 0 dead letters, 0 read-lock timeouts, 0 errors. Slowest file of each burst: 4 to 16 s (fix2 of T-217, same bursts with 0.3.6: 47 to 50 s). p50 3.6 to 5.9 s, p95 11.6 to 13.9 s. The burst time still grows with the files in the folder of the day (2,500 to 3,000 for each source after 40 minutes; at this rate, one pair moves about 108,000 files in a day, 10 times the expected volume of 10,000 messages a day).
+- Expected: no loss, duplicates or order errors. The time for a burst stays far below the 42 to 88 s of the long soak test of 0.3.6 (T-219).
+- 2026-12-18: passed.
+  - 9,003 messages, 0 lost, 0 duplicates, 0 out of order, 0 damaged, 0 dead letters, 0 read-lock timeouts, 0 errors.
+  - Slowest file of each burst: 4 to 16 s. With 0.3.6, the same bursts took 47 to 50 s (fix2 of T-217).
+  - p50 3.6 to 5.9 s, p95 11.6 to 13.9 s.
+  - The burst time still grows with the files in the folder of the day: 2,500 to 3,000 for each source after 40 minutes. At this rate, one pair moves approximately 108,000 files in a day. This is 10 times the expected volume of 10,000 messages a day.
 
 ### T-223 to T-225 Style and links of the guides
-- Class: `dev.DocsStyleTest` (4 tests). The guides are the files in `STE_GUIDES`: `README.md`, `docs/start-dev.md`, `docs/installation-guide.md`, `docs/administration-guide.md`, `docs/configuration-reference.md`, `docs/releasing.md`, the two ADRs, `docs/testing/rhel-vm.md`, `docs/testing/load-test.md`, `deploy/ansible/README.md` and, from 0.3.7, `deploy/ansible/CHANGELOG.md` and `CHANGELOG.md`. The checks look only at prose: fenced code blocks, table rows, headings and HTML comments are not checked, and an inline code span counts as one word.
-- T-223: each relative link in each Markdown file of the repository goes to a file that exists, and each `#anchor` goes to a heading of the target file (GitHub anchor rules).
+- Class: `dev.DocsStyleTest` (4 tests). The guides are the files in `STE_GUIDES`:
+  - `README.md`, `docs/start-dev.md`, `docs/installation-guide.md`, `docs/administration-guide.md`, `docs/configuration-reference.md` and `docs/releasing.md`.
+  - The two ADRs, `docs/testing/rhel-vm.md`, `docs/testing/load-test.md` and `deploy/ansible/README.md`.
+  - From 0.3.7: `deploy/ansible/CHANGELOG.md`, `CHANGELOG.md` and `docs/testing/test-catalog.md`.
+- The checks look only at prose. They do not check fenced code blocks, table rows, headings and HTML comments. An inline code span counts as one word.
+- T-223: each relative link in each Markdown file of the repository goes to a file that exists. Each `#anchor` goes to a heading of the target file (GitHub anchor rules).
 - T-224: no sentence of a guide has more than 25 words (the STE limit for descriptive sentences).
-- T-225: the guides do not use the words `e.g.`, `i.e.`, `etc.`, `once`, `would`, `should`, `could`, `may`, `might`, `just`, `simply`, `please`, `via`, `utilize` and `in order to`, which STE does not approve or replaces with simpler words. Parts of words with a hyphen, such as `at-least-once`, do not count.
-- A fourth test makes sure that the sentence splitter finds a long sentence and ignores code blocks, table rows, headings and code spans, and that the word check finds `e.g.` and `once`.
-- CHANGELOG (2026-12-18): with `CHANGELOG.md` in the list, the tests failed on 115 sentences with more than 25 words and 24 words that STE does not approve. After the rewrite, they passed.
-- First run (2026-12-18): failed, because the new guides did not exist. With the README of 0.3.6, the tests found 88 sentences with more than 25 words, 45 words that STE does not approve and one broken link.
+- T-225: the guides do not use the words `e.g.`, `i.e.`, `etc.`, `once`, `would`, `should`, `could`, `may`, `might`, `just`, `simply`, `please`, `via`, `utilize` and `in order to`. STE does not approve these words, or replaces them with simpler words. Parts of words with a hyphen, such as `at-least-once`, do not count.
+- A fourth test makes sure that the sentence splitter finds a long sentence. It also makes sure that the splitter ignores code blocks, table rows, headings and code spans, and that the word check finds `e.g.` and `once`.
+- CHANGELOG (2026-12-18): with `CHANGELOG.md` in the list, the tests failed. They found 115 sentences with more than 25 words and 24 words that STE does not approve. After the rewrite, they passed.
+- Test catalog (2026-12-18): with `docs/testing/test-catalog.md` in the list, the tests failed. They found 246 sentences with more than 25 words and 30 words that STE does not approve. After the rewrite, they passed.
+- First run (2026-12-18): the tests failed, because the new guides did not exist. With the README of 0.3.6, the tests found 88 sentences with more than 25 words. They also found 45 words that STE does not approve and one broken link.
