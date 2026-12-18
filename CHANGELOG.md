@@ -20,6 +20,8 @@ change.
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-18
+
 ### Added
 - `done-retention` for SMB sources (#61). With this setting, a job deletes moved files from `.done`
   when they are older than the retention. By default, the job runs each hour
@@ -764,7 +766,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.6...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.7...HEAD
+[0.3.7]: https://github.com/tokitaari/omb/compare/0.3.6...0.3.7
 [0.3.6]: https://github.com/tokitaari/omb/compare/0.3.5...0.3.6
 [0.3.5]: https://github.com/tokitaari/omb/compare/0.3.4...0.3.5
 [0.3.4]: https://github.com/tokitaari/omb/compare/0.3.3...0.3.4
