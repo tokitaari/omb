@@ -90,7 +90,7 @@ public final class TlsErrors {
         for (Throwable t = error; t != null; t = t.getCause()) {
             if (t instanceof javax.net.ssl.SSLHandshakeException && t.getMessage() != null
                     && t.getMessage().contains("terminated the handshake")) {
-                return "TLS: the server closed the connection during the TLS handshake. It may not answer with TLS on"
+                return "TLS: the server closed the connection during the TLS handshake. Possibly it does not use TLS on"
                         + " this port, or it refused the client certificate.";
             }
         }
@@ -114,10 +114,10 @@ public final class TlsErrors {
             Matcher reason = MQ_REASON.matcher(t.getMessage() == null ? "" : t.getMessage());
             while (reason.find()) {
                 String text = switch (reason.group(1)) {
-                    case "2393" -> "TLS could not start. Check the cipher-suite (its Java name, e.g."
+                    case "2393" -> "TLS did not start. Check the cipher-suite (its Java name, for example"
                             + " TLS_AES_256_GCM_SHA384) and the certificate files.";
-                    case "2397" -> "the TLS handshake failed. The channel may need TLS while the connection has none,"
-                            + " the cipher-suite may not match the channel's CipherSpec, or the queue manager does not"
+                    case "2397" -> "the TLS handshake failed. Possible causes: the channel needs TLS and the connection has none."
+                            + " Or the cipher-suite does not match the channel's CipherSpec. Or the queue manager does not"
                             + " trust the client certificate. The queue manager's error log names the cause.";
                     case "2398" -> "the queue manager's certificate does not match peer-name.";
                     case "2399" -> "peer-name is not a valid distinguished name.";

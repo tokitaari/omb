@@ -34,10 +34,9 @@ public class ConfigLocationCheck implements EnvironmentPostProcessor, Ordered {
                 Path folder = folderInPlaceOfFile(location.trim());
                 if (folder != null) {
                     throw new IllegalStateException(property + " names " + folder
-                            + ", which is a folder, not a file. With docker run -v, Docker creates an empty"
-                            + " folder when the mounted file does not exist on the host: check the path of"
-                            + " the file (run the command from the folder that holds it, or give its full"
-                            + " path).");
+                            + ", which is a folder, not a file. When a mounted file does not exist on the host,"
+                            + " docker run -v creates an empty folder. Check the path of the file. Run the"
+                            + " command from the folder that holds the file, or give its full path.");
                 }
             }
         }

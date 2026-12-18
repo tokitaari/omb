@@ -31,7 +31,7 @@ public class OidcRoleMapper {
         grant(authorities, values, settings.viewerValues(), Role.VIEWER);
         if (groupsOverage(claims)) {
             LOG.warn("The identity provider left out the groups of user {} because there are too many (Entra ID"
-                    + " groups overage); only roles in the token are used. Let the app registration emit only the"
+                    + " groups overage). The bridge uses only the roles in the token. Let the app registration emit only the"
                     + " groups assigned to the application, or use app roles.", claims.get("sub"));
         }
         return authorities;

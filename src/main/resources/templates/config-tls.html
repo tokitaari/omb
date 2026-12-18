@@ -37,9 +37,9 @@
     <label data-tls-field class="check"><input type="checkbox" th:name="${sys} + '.tls.verify-hostname'" value="true"
            th:checked="${fields['tls'] == null or fields['tls.verify-hostname'] == 'true'}"> Verify the host name</label>
   </div>
-  <p class="hint" data-tls-field>Give the CA as PEM file or PKCS12 truststore. For mutual TLS add a client certificate
-    and key, or a keystore. Paths are files in the container: mount them from a Kubernetes Secret
-    (<code>tls.secrets</code> in the Helm chart). Passwords are references such as <code>${OMB_…}</code>.
+  <p class="hint" data-tls-field>Give the CA as a PEM file or a PKCS12 truststore. For mutual TLS, add a client
+    certificate and key, or a keystore. The paths are files in the container. Mount them from a Kubernetes Secret
+    (<code>tls.secrets</code> in the Helm chart). Passwords are references, for example <code>${OMB_…}</code>.
     <th:block th:if="${sys == 'ibmmq'}">IBM MQ needs the cipher suite that matches the channel's CipherSpec.</th:block></p>
 </fieldset>
 </body>

@@ -53,7 +53,7 @@ public record RedeliveryPolicy(Integer maxRedeliveries, Duration initialDelay, D
             type = Class.forName(name, false, RedeliveryPolicy.class.getClassLoader());
         } catch (ClassNotFoundException | LinkageError e) {
             throw new IllegalArgumentException("redelivery.dead-letter-immediately-on: class '" + name
-                    + "' not found (write the full name, e.g. java.lang.NumberFormatException)");
+                    + "' not found (write the full name, for example java.lang.NumberFormatException)");
         }
         if (!Throwable.class.isAssignableFrom(type)) {
             throw new IllegalArgumentException("redelivery.dead-letter-immediately-on: '" + name

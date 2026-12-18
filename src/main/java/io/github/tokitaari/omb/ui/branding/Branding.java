@@ -137,7 +137,7 @@ public final class Branding {
                 b.footerLogoAlt = text(footer.logoAlt(), "omb.branding.footer.logo-alt", 100);
                 if (b.footerLogoAlt == null) {
                     throw new IllegalArgumentException("omb.branding.footer.logo-alt is required with "
-                            + "omb.branding.footer.logo, e.g. \"Member of the Example Group\"");
+                            + "omb.branding.footer.logo, for example \"Member of the Example Group\"");
                 }
                 if (!blank(footer.logoUrl())) {
                     b.footerLogoLink = url(footer.logoUrl(), "omb.branding.footer.logo-url");
@@ -306,7 +306,7 @@ public final class Branding {
         }
         String family = font.family().trim();
         if (!FONT_FAMILY.matcher(family).matches()) {
-            throw new IllegalArgumentException("omb.branding.font.family may only hold letters, digits, spaces, "
+            throw new IllegalArgumentException("omb.branding.font.family can hold only letters, digits, spaces, "
                     + "dashes and underscores, at most 64, not '" + font.family() + "'");
         }
         fontFace(b, family, b.asset("font.regular", font.regular(), FONTS, 1024), 400, css);
@@ -329,7 +329,7 @@ public final class Branding {
             return List.of();
         }
         if (links.size() > 3) {
-            throw new IllegalArgumentException("omb.branding.footer.links may hold at most 3 links, not "
+            throw new IllegalArgumentException("omb.branding.footer.links can hold at most 3 links, not "
                     + links.size());
         }
         List<Link> result = new ArrayList<>();
@@ -360,7 +360,7 @@ public final class Branding {
         }
         String text = value.strip();
         if (text.length() > max) {
-            throw new IllegalArgumentException(key + " may be at most " + max + " characters long, not "
+            throw new IllegalArgumentException(key + " can have at most " + max + " characters, not "
                     + text.length());
         }
         return text;

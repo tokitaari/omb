@@ -1886,6 +1886,7 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-18 | Test catalog in Simplified Technical English (0.3.7) | `mvn test` (also `DocsStyleTest`, `DevSetupTest`); the script that compares code spans, code block lines and links | All tests passed (T-224 and T-225 failed on `docs/testing/test-catalog.md` before the rewrite: 246 long sentences, 30 words that STE does not approve); 0 of 2008 code spans, code block lines and links lost |
 | 2026-12-18 | Workflow *Release notes* (0.3.7) | `mvn test` (also `UpdateReleaseNotesScriptTest`, `DocsStyleTest`); `dev/update-release-notes.sh --dry-run` against the real release pages | All tests passed (T-226 new; the script tests failed before the script existed); the dry run gives for each of the 10 pages the text that was prepared by hand |
 | 2026-12-18 | Comments in STE (0.3.7) | `mvn test` (also `CommentStyleTest`, `DocsStyleTest`) | All 352 tests passed (T-227 to T-229 new; before the rewrite, the comment tests found 165 long sentences, 168 words that STE does not approve and 68 types or public methods without Javadoc) |
+| 2026-12-18 | UI texts and messages in STE (0.3.7) | `mvn test` (also `UiTextStyleTest`); the web UI integration tests; the *Release notes* workflow on main | All tests passed (T-230 to T-232 new; before the rewrite, the test found 32 problems: 28 in messages of the code, 4 in the web UI); after the workflow run, the 10 release pages 0.1.0 to 0.3.6 are equal to the prepared texts |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -2202,3 +2203,12 @@ project files under `omb/load-test/`.
   - T-229: each type and each public or protected method of the main code has a Javadoc comment. Methods with `@Override` and constructors are not included.
   - A self-test makes sure that the test finds the text of line comments, block comments, Javadoc and HTML comments.
 - First run (2026-12-18): the test found 165 long sentences, 168 words that STE does not approve and 68 types or public methods without Javadoc. After the rewrite, all 4 tests passed.
+
+### T-230 to T-232 The texts for users and operators are in Simplified Technical English
+- Class: `dev.UiTextStyleTest` (4 tests). The rules are the same as in `DocsStyleTest`: 25 words or fewer in each sentence, and no words that STE does not approve.
+- Expected:
+  - T-230: the visible texts of the templates in `src/main/resources/templates` follow the rules. This includes the texts in `title`, `placeholder`, `aria-label`, `alt` and the confirm attributes, and the quoted texts in Thymeleaf attributes.
+  - T-231: the messages in the main code follow the rules. These are the string literals with prose, for example errors, log messages and metric descriptions. The test joins literals that the code joins with `+`. SQL is not included.
+  - T-232: the notes of the Helm chart (`deploy/helm/omb/templates/NOTES.txt`) follow the rules.
+  - A self-test makes sure that the readers find the texts, and that a `//` in a string is not read as a comment.
+- First run (2026-12-18): the test found 32 problems, 28 in messages of the code and 4 in the web UI. The first version of the test removed `//omb)` from a string as a comment, and thus did not see one more message. After the fix of the test and the rewrite, all 4 tests passed.

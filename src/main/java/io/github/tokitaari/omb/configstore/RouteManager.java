@@ -48,17 +48,17 @@ public class RouteManager {
             start(after, changes.toStart());
         } catch (Exception e) {
             String failed = failedRoute(e, changes.toStart());
-            LOG.error("Could not start route(s) {}, restoring the previous configuration", changes.toStart(), e);
+            LOG.error("Cannot start route(s) {}. The bridge restores the previous configuration", changes.toStart(), e);
             try {
                 remove(changes.toStart());
                 start(before, changes.toStop());
             } catch (Exception restore) {
                 e.addSuppressed(restore);
                 LOG.error("Restoring the previous routes {} failed", changes.toStop(), restore);
-                throw new ConfigApplyException("route '" + failed + "' could not be started (" + rootMessage(e)
+                throw new ConfigApplyException("route '" + failed + "' did not start (" + rootMessage(e)
                         + ") and restoring the previous routes failed (" + rootMessage(restore) + ")", e);
             }
-            throw new ConfigApplyException("route '" + failed + "' could not be started: " + rootMessage(e)
+            throw new ConfigApplyException("route '" + failed + "' did not start: " + rootMessage(e)
                     + ". The previous configuration is active again.", e);
         }
         LOG.info("Configuration applied: {}", changes.describe());
@@ -86,7 +86,7 @@ public class RouteManager {
                     camel.getRouteController().stopRoute(routeId);
                     camel.removeRoute(routeId);
                 } catch (Exception e) {
-                    throw new ConfigApplyException("route '" + routeId + "' could not be stopped: " + rootMessage(e), e);
+                    throw new ConfigApplyException("route '" + routeId + "' did not stop: " + rootMessage(e), e);
                 }
             }
         }

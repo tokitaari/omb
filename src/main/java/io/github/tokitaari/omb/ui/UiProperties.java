@@ -39,7 +39,7 @@ public record UiProperties(List<LocalUser> users, Oidc oidc, Login login, boolea
             // Slow hashes only: {noop} keeps the password in plain text, and it is easy to guess SHA and MD5.
             if (password == null || !password.matches("\\{(bcrypt|argon2|pbkdf2|scrypt)(@SpringSecurity_v5_8)?}.+")) {
                 throw new IllegalArgumentException("omb.ui.users: password of " + username
-                        + " must be a bcrypt, argon2, pbkdf2 or scrypt hash with its prefix, e.g. {bcrypt}$2a$10$..."
+                        + " must be a bcrypt, argon2, pbkdf2 or scrypt hash with its prefix, for example {bcrypt}$2a$10$..."
                         + " (create one with htpasswd -bnBC 10 \"\" <password> | tr -d ':\\n')");
             }
             if (roles == null || roles.isEmpty()) {

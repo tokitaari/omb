@@ -62,7 +62,7 @@ public final class ExpressionPolicy {
         for (String token : tokens(expression)) {
             String inner = token.substring(token.indexOf('{') + 1, token.length() - 1).trim();
             if (!allowed(inner)) {
-                return List.of(path + ": " + token + " is not allowed. Expressions may only use body,"
+                return List.of(path + ": " + token + " is not allowed. Expressions can use only body,"
                         + " header.<name>, headers.<name>, date:, messageId, exchangeId, routeId, uuid,"
                         + " messageTimestamp and the string methods " + METHODS_TEXT + ".");
             }

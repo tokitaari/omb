@@ -228,7 +228,7 @@ public class MessagingConnections implements AutoCloseable {
                 removed.stop();
             }
         } catch (RuntimeException e) {
-            LOG.warn("Could not remove Camel component {}", component, e);
+            LOG.warn("Cannot remove Camel component {}", component, e);
         }
     }
 

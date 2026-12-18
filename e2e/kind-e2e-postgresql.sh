@@ -9,7 +9,7 @@
 #   CNPG_VERSION   chart version when CNPG_CHART is the repository chart (default 0.30.0, operator 1.31.0)
 #   PG_IMAGE       PostgreSQL image of the database cluster; empty for the operator's default.
 #                  Images listed in LOAD_IMAGES are loaded into kind from the local Docker daemon.
-#   LOAD_IMAGES    extra local images to load, separated by spaces (e.g. a locally built operator)
+#   LOAD_IMAGES    extra local images to load, separated by spaces (for example a locally built operator)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
