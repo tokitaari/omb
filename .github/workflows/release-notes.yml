@@ -1,0 +1,40 @@
+# Puts the current CHANGELOG.md section of each released version on its GitHub release page, and
+# keeps the "### Installation" block of the page. Start it by hand in Actions after a change to the
+# text of released versions in CHANGELOG.md. See docs/releasing.md.
+name: Release notes
+
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: Versions to update, separated by spaces. Empty means all released versions.
+        required: false
+        default: ""
+      dry-run:
+        description: Show the changes and change no page.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Update release notes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # edit the release pages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Update the release pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSIONS: ${{ inputs.versions }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          read -r -a versions <<< "$VERSIONS"
+          dev/update-release-notes.sh "${args[@]}" "${versions[@]}"

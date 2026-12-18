@@ -112,3 +112,22 @@ workflow*). If the workflow pushed only the image, the next run pushes it again 
 The first release makes the image package. If the package is not public, change it to public one
 time (*Packages > omb > Package settings > Change visibility*). Then clusters can pull the image
 without a token.
+
+## Update the release notes of released versions
+
+The release workflow writes the release notes one time, when it creates the release. If you
+change the CHANGELOG text of a released version later, the release page keeps the old text. To
+put the current text on the release pages:
+
+1. Merge the CHANGELOG change to `main`.
+2. Open *Actions > Release notes > Run workflow*.
+3. Optional: in *Versions*, type the versions to update, separated by spaces. Leave it empty to
+   update all released versions.
+4. Optional: select *Show the changes and change no page* to see the changes first.
+5. Click *Run workflow*.
+
+The workflow runs `dev/update-release-notes.sh`. The script replaces the notes part of each page
+with the current CHANGELOG section. It keeps the *Installation* block that the release workflow
+added. A page that already has the current text does not change. The files, the tag and the
+image of a release do not change. `UpdateReleaseNotesScriptTest` (T-226) tests the script.
+

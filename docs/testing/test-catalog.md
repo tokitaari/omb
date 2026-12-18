@@ -1884,6 +1884,7 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-18 | Documentation in Simplified Technical English (0.3.7) | `mvn test -Dtest=DocsStyleTest,DevSetupTest`. The full `mvn test`. A script that compares the code blocks, code spans and links of the old and new guides | 9 tests passed (T-223 to T-225 new; they failed before the rewrite). The script found no lost code block line, code span or link. The exceptions are the duplicate Helm commands, the incorrect `IBMMQ_QUEUE_MANAGER` and the links to the removed `docs/kubernetes-deployment.md` |
 | 2026-12-18 | CHANGELOG in Simplified Technical English (0.3.7) | `mvn test` (also `DocsStyleTest`, `ReleaseScriptTest`); `dev/release.sh check` and `notes`; the script that compares code spans and links | 342 run, 0 failures (T-224 and T-225 failed on `CHANGELOG.md` before the rewrite); release script check passed; no code span or link lost |
 | 2026-12-18 | Test catalog in Simplified Technical English (0.3.7) | `mvn test` (also `DocsStyleTest`, `DevSetupTest`); the script that compares code spans, code block lines and links | All tests passed (T-224 and T-225 failed on `docs/testing/test-catalog.md` before the rewrite: 246 long sentences, 30 words that STE does not approve); 0 of 2008 code spans, code block lines and links lost |
+| 2026-12-18 | Workflow *Release notes* (0.3.7) | `mvn test` (also `UpdateReleaseNotesScriptTest`, `DocsStyleTest`); `dev/update-release-notes.sh --dry-run` against the real release pages | All tests passed (T-226 new; the script tests failed before the script existed); the dry run gives for each of the 10 pages the text that was prepared by hand |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -2179,3 +2180,15 @@ project files under `omb/load-test/`.
 - CHANGELOG (2026-12-18): with `CHANGELOG.md` in the list, the tests failed. They found 115 sentences with more than 25 words and 24 words that STE does not approve. After the rewrite, they passed.
 - Test catalog (2026-12-18): with `docs/testing/test-catalog.md` in the list, the tests failed. They found 246 sentences with more than 25 words and 30 words that STE does not approve. After the rewrite, they passed.
 - First run (2026-12-18): the tests failed, because the new guides did not exist. With the README of 0.3.6, the tests found 88 sentences with more than 25 words. They also found 45 words that STE does not approve and one broken link.
+
+### T-226 The release pages get the current CHANGELOG text
+- Class: `dev.UpdateReleaseNotesScriptTest` (6 tests). A fake `gh` is first on the PATH. It gives the release bodies from files and records each PATCH.
+- Expected:
+  - The page of 0.3.6 gets the current output of `dev/release.sh notes 0.3.6`, then a blank line and the old `### Installation` block. The old notes are gone. The script shows `0.3.6: updated`.
+  - A page that already has the current text gets no PATCH. The script shows `0.3.6: no change`.
+  - `--dry-run` shows the differences (`diff -u`) and sends no PATCH.
+  - Without versions, the script uses each released version of `CHANGELOG.md`. A page without an Installation block gets only the notes. A version without a page shows `0.3.5: no release page`.
+  - A version without a CHANGELOG section (`9.9.9`) stops the script with exit code 1, before any PATCH.
+  - `.github/workflows/release-notes.yml` runs only by hand (`workflow_dispatch`), has `contents: write`, and gives `GH_TOKEN` and `--dry-run` to the script. Each action is pinned to a commit SHA.
+- First run (2026-12-18): the 5 script tests failed, because the script did not exist. After the implementation, all 6 tests passed.
+- Live check (2026-12-18, read only): a dry run against the real release pages. It showed a change for each of the 10 versions 0.1.0 to 0.3.6. The new text of each page is equal to the text that was prepared by hand from the old pages.
