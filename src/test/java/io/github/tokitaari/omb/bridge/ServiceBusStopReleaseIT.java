@@ -20,12 +20,12 @@ import org.apache.camel.impl.DefaultCamelContext;
 import org.junit.jupiter.api.Test;
 
 /**
- * A Service Bus message that a route receives while it stops goes back to the queue at once.
+ * A Service Bus message that a route receives while it stops goes back to the queue immediately.
  * <p>
- * Camel holds a message that arrives during the graceful stop without routing it, and does not
- * settle it, so Service Bus gives it again only when its lock expires (60 s in the load test).
+ * Camel holds a message that arrives during the graceful stop. It does not route it and does not
+ * settle it. Thus Service Bus gives it again only when its lock expires (60 s in the load test).
  * Newer messages then passed it (T-213). The bridge gives such a message back (abandon) before the
- * client closes. Also with sessions. See docs/testing/test-catalog.md (T-218).
+ * client closes. This also applies with sessions. See docs/testing/test-catalog.md (T-218).
  */
 class ServiceBusStopReleaseIT {
 
@@ -83,7 +83,7 @@ class ServiceBusStopReleaseIT {
                 assertThat(routed).as("messages routed").containsExactly("first");
                 assertThat(again).as("message available again within 30 s after the stop").isNotNull();
                 assertThat(again.getBody().toString()).isEqualTo("second");
-                // The lock of the queue is 60 s; given back, the message is there at once.
+                // The lock of the queue is 60 s. When the bridge gives the message back, it is there immediately.
                 assertThat(waited).as("milliseconds from the stop until the message was received again")
                         .isLessThan(10_000);
                 // The first message was completed and does not come again.

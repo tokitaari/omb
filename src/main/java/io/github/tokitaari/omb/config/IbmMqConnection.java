@@ -3,16 +3,16 @@ package io.github.tokitaari.omb.config;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
- * A named IBM MQ queue manager (client mode), configured under {@code omb.ibmmq.connections.<name>} and
- * referenced by IBM MQ endpoints via {@code connection}. Endpoints without a connection use the queue
+ * A named IBM MQ queue manager (client mode), configured under {@code omb.ibmmq.connections.<name>}.
+ * IBM MQ endpoints refer to it with {@code connection}. Endpoints without a connection use the queue
  * manager from the deployment settings ({@code omb.ibmmq.*}), named {@code default}.
  *
- * @param queueManager queue manager name, e.g. {@code QM2}
- * @param channel      server-connection channel, e.g. {@code DEV.APP.SVRCONN}
- * @param connName     connection name list in MQ syntax, e.g. {@code mq-host(1414)}
- * @param user         user id for authentication; may be empty
+ * @param queueManager queue manager name, for example {@code QM2}
+ * @param channel      server-connection channel, for example {@code DEV.APP.SVRCONN}
+ * @param connName     connection name list in MQ syntax, for example {@code mq-host(1414)}
+ * @param user         user id for authentication; can be empty
  * @param password     password; a reference such as {@code ${OMB_IBMMQ_CENTRAL_PASSWORD}} to the Secret
- * @param tls          TLS settings; {@code null} for an unencrypted connection
+ * @param tls          TLS settings; {@code null} for a connection without encryption
  */
 public record IbmMqConnection(String queueManager, String channel, String connName, String user, String password,
         TlsSettings tls) {
@@ -45,7 +45,7 @@ public record IbmMqConnection(String queueManager, String channel, String connNa
         }
     }
 
-    /** The connection with another password, e.g. resolved or masked; TLS passwords are changed alike. */
+    /** The connection with another password, for example resolved or masked. TLS passwords change the same way. */
     public IbmMqConnection withPasswords(java.util.function.UnaryOperator<String> change) {
         return new IbmMqConnection(queueManager, channel, connName, user, change.apply(password),
                 tls == null ? null : tls.withPasswords(change));

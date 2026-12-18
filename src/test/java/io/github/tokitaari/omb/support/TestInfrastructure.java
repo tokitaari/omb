@@ -11,8 +11,8 @@ import org.testcontainers.rabbitmq.RabbitMQContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Starts the same broker and share images as docker-compose.yml once per JVM
- * and exposes their coordinates as Spring properties.
+ * Starts the same broker and share images as docker-compose.yml one time for each JVM,
+ * and gives their coordinates as Spring properties.
  */
 public final class TestInfrastructure {
 
@@ -86,7 +86,7 @@ public final class TestInfrastructure {
         }
     }
 
-    /** Runs MQSC commands on the test queue manager QM1, e.g. to define a queue with special settings. */
+    /** Runs MQSC commands on the test queue manager QM1, for example to define a queue with special settings. */
     public static void runMqsc(String commands) {
         try {
             var result = IBM_MQ.execInContainer("bash", "-c", "printf '" + commands + "\\n' | runmqsc QM1");

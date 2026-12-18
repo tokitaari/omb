@@ -1,6 +1,6 @@
-# Checks every pull request: versions fit together and are not released yet, all tests pass, and
-# the jar and the image have no fixable HIGH or CRITICAL vulnerabilities. See docs/releasing.md.
-# Actions and the Trivy image are pinned by commit or digest; Dependabot proposes updates.
+# Checks each pull request. The versions must agree and must not be released. All tests must pass.
+# The jar and the image must have no HIGH or CRITICAL vulnerabilities that have a fix. See docs/releasing.md.
+# Actions and the Trivy image are pinned by commit or digest. Dependabot proposes updates.
 name: CI
 
 on:
@@ -15,8 +15,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Trivy 0.77.0 from ghcr.io (same digest as the Docker Hub image): the workflows pull nothing
-  # from Docker Hub, whose connection reset once during a release.
+  # Trivy 0.77.0 from ghcr.io (same digest as the Docker Hub image). The workflows pull nothing
+  # from Docker Hub, because its connection was reset one time during a release.
   TRIVY_IMAGE: ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:

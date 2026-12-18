@@ -14,11 +14,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * The gauge {@value #NAME} (Prometheus: {@code omb_tls_certificate_expiry_seconds}): seconds until
- * the earliest certificate a connection has loaded expires, labelled with {@code system}
- * ({@code rabbitmq}, {@code ibmmq}), {@code connection} and {@code certificate} ({@code ca} or
- * {@code client}). Negative once expired. Renewed files take effect when the connection is opened
- * again (after a restart or a changed configuration), so the gauge shows what is in use.
+ * The gauge {@value #NAME} (Prometheus: {@code omb_tls_certificate_expiry_seconds}). It shows the
+ * seconds until the first certificate that a connection loaded expires. The labels are
+ * {@code system} ({@code rabbitmq}, {@code ibmmq}), {@code connection} and {@code certificate}
+ * ({@code ca} or {@code client}). After the expiry, the value is negative. Renewed files apply when
+ * the connection opens again (after a restart or a changed configuration). Thus the gauge shows
+ * what is in use.
  */
 public class TlsCertificateMetrics {
 

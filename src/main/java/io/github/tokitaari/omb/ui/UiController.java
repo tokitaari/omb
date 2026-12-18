@@ -98,7 +98,7 @@ public class UiController {
         List<io.github.tokitaari.omb.deadletter.DeadLetter> shown = deadLetters.list(routeId, DEAD_LETTER_PAGE_SIZE);
         model.addAttribute("deadLetters", shown);
         model.addAttribute("hideContent", hideDeadLetterContent);
-        // Dead letters may hold personal data: who looked at them is recorded like a change.
+        // Dead letters can contain personal data. Thus the audit log records who looked at them, as for a change.
         auditLog.record(user.getName(), "dead-letter.view", routeId, null, true,
                 shown.size() + (shown.size() == 1 ? " dead letter shown" : " dead letters shown")
                         + (hideDeadLetterContent ? ", content hidden" : ""));
@@ -113,14 +113,14 @@ public class UiController {
         return "dead-letters";
     }
 
-    /** The original bytes of a dead letter as a file; every download is audited, since content may be confidential. */
+    /** The original bytes of a dead letter as a file. The content can be confidential, so the audit log records each download. */
     @GetMapping("/routes/{routeId}/dead-letters/{id}/content")
     ResponseEntity<byte[]> download(@PathVariable String routeId, @PathVariable String id, Principal user) {
         if (!deadLetters.hasDeadLetters(routeId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "route has no dead-letter endpoint");
         }
         if (hideDeadLetterContent) {
-            // A download would show the content that the page hides.
+            // A download shows the content that the page hides.
             auditLog.record(user.getName(), "dead-letter.download", routeId, id, false,
                     "content hidden (omb.ui.hide-dead-letter-content)");
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "dead-letter content is hidden");

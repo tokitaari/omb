@@ -27,10 +27,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The DPCU loopback test setup fits together: {@code config/loopback-test.yml} defines the six
- * routes of the three loopback pairs, each with its own dead-letter queue on the messaging system
- * of its pair, and {@code dev/loopback-setup.sh} (checked through its {@code --dry-run} output) plus
- * {@code dev/servicebus-emulator.json} create every share, queue, alias, exchange, topic and
+ * The DPCU loopback test setup agrees. {@code config/loopback-test.yml} defines the six routes of
+ * the three loopback pairs. Each route has its own dead-letter queue on the messaging system of its
+ * pair. {@code dev/loopback-setup.sh} (checked through its {@code --dry-run} output) and
+ * {@code dev/servicebus-emulator.json} create each share, queue, alias, exchange, topic and
  * subscription that the routes use. See docs/testing/test-catalog.md (T-82).
  */
 class LoopbackSetupTest {

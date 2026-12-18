@@ -258,8 +258,8 @@ load_config_through_api() {
     echo "applied: $(cat /tmp/omb-loopback-api.out)"
 }
 
-# Drops one file per pair into smb_to_DPCUn and waits until a file with the same content shows up
-# in smb_from_DPCUn. The file name may change on the way, so the content is compared.
+# Puts one file for each pair into smb_to_DPCUn and waits until a file with the same content is in
+# smb_from_DPCUn. The file name can change on the way, so the check compares the content.
 verify_loopback() {
     step "Verify: smb_to_DPCUn -> smb_from_DPCUn"
     # Indexed arrays only: macOS ships bash 3.2, which has no associative arrays.

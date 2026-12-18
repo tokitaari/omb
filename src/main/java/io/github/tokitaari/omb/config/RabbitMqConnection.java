@@ -3,16 +3,16 @@ package io.github.tokitaari.omb.config;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
- * A named RabbitMQ broker, configured under {@code omb.rabbitmq.connections.<name>} and referenced by
- * RabbitMQ endpoints via {@code connection}. Endpoints without a connection use the broker from the
- * deployment settings ({@code spring.rabbitmq.*}), named {@code default}.
+ * A named RabbitMQ broker, configured under {@code omb.rabbitmq.connections.<name>}. RabbitMQ
+ * endpoints refer to it with {@code connection}. Endpoints without a connection use the broker from
+ * the deployment settings ({@code spring.rabbitmq.*}), named {@code default}.
  *
  * @param host        broker host name
  * @param port        AMQP port, default 5672
  * @param virtualHost virtual host, default {@code /}
  * @param username    user name
  * @param password    password; a reference such as {@code ${OMB_RABBITMQ_PARTNER_PASSWORD}} to the Secret
- * @param tls         TLS settings; {@code null} for an unencrypted connection
+ * @param tls         TLS settings; {@code null} for a connection without encryption
  */
 public record RabbitMqConnection(String host, Integer port, String virtualHost, String username, String password,
         TlsSettings tls) {
@@ -41,7 +41,7 @@ public record RabbitMqConnection(String host, Integer port, String virtualHost, 
         }
     }
 
-    /** The connection with another password, e.g. resolved or masked; TLS passwords are changed alike. */
+    /** The connection with another password, for example resolved or masked. TLS passwords change the same way. */
     public RabbitMqConnection withPasswords(java.util.function.UnaryOperator<String> change) {
         return new RabbitMqConnection(host, port, virtualHost, username, change.apply(password),
                 tls == null ? null : tls.withPasswords(change));

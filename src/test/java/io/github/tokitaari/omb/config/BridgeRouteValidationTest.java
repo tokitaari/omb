@@ -109,7 +109,7 @@ class BridgeRouteValidationTest {
 
     @Test
     void finiteRedeliveryWithoutDeadLetterIsRejected() {
-        // Otherwise messages would be dropped after the last attempt.
+        // If not, the bridge drops messages after the last attempt.
         RedeliveryPolicy finite = new RedeliveryPolicy(3, null, null);
         assertThatThrownBy(() -> new BridgeRouteDefinition("r1", MQ, RABBIT, null, null, finite, null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("dead-letter");

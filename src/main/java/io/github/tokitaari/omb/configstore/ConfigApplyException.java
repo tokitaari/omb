@@ -1,6 +1,6 @@
 package io.github.tokitaari.omb.configstore;
 
-/** A new configuration could not be put into operation; the previous one is active again. */
+/** The bridge was not able to put a new configuration into operation. The previous configuration is active again. */
 public class ConfigApplyException extends RuntimeException {
 
     public ConfigApplyException(String message, Throwable cause) {

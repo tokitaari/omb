@@ -65,7 +65,7 @@ class IbmMqToRabbitMqBridgeIT {
         brokers.putToMq("DEV.OMB.IN", "drop-me");
         brokers.putToMq("DEV.OMB.IN", "keep-marker");
 
-        // Order is preserved, so once the marker arrived the dropped message would have arrived before it.
+        // The order stays the same. Thus, when the marker is there, a message that was not dropped is there before it.
         assertThat(brokers.receiveFromRabbit("omb.out", 2, 5_000)).containsExactly("KEEP-MARKER");
         assertThat(brokers.receiveFromMq("DEV.OMB.IN", 1, 500)).isEmpty();
     }

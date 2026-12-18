@@ -27,6 +27,7 @@ public class BridgeRoutesFactory {
         this.routeStates = routeStates;
     }
 
+    /** Makes the Camel routes for the routes of this configuration. */
     public BridgeRoutes create(OmbProperties properties) {
         return new BridgeRoutes(properties, connections, serviceBusSender, dataSource, meterRegistry, clock, routeStates);
     }

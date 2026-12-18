@@ -15,8 +15,8 @@ import io.github.tokitaari.omb.ui.AuditLog;
 /**
  * Validates, applies, versions and restores the route configuration.
  *
- * <p>In file mode the configuration can be exported and validated, but changes are refused: it
- * belongs to the files it was read from (Git, Helm values).
+ * <p>In file mode, you can export and validate the configuration, but the service refuses changes.
+ * The configuration belongs to the files that it came from (Git, Helm values).
  */
 public class ConfigService {
 
@@ -52,10 +52,12 @@ public class ConfigService {
         this.audit = audit;
     }
 
+    /** Where the configuration comes from: files or the database. */
     public ConfigSource source() {
         return source;
     }
 
+    /** Whether the configuration can be changed at runtime (database mode). */
     public boolean editable() {
         return source == ConfigSource.DATABASE;
     }
@@ -65,10 +67,12 @@ public class ConfigService {
         return codec.write(ConfigRules.maskPasswords(active.snapshot().raw()), format);
     }
 
+    /** The version of the active configuration; 0 in file mode. */
     public long activeVersion() {
         return active.snapshot().version();
     }
 
+    /** Reads and checks a configuration, and finds the route changes. Changes nothing. */
     public Validation validate(String text, ConfigFormat format) {
         ConfigCodec.Result read = codec.read(text, format);
         if (!read.valid()) {
@@ -85,7 +89,7 @@ public class ConfigService {
      *
      * @throws ConfigReadOnlyException in file mode
      * @throws ConfigInvalidException  if the configuration has errors
-     * @throws ConfigApplyException    if a route could not be started (nothing changed)
+     * @throws ConfigApplyException    if a route did not start (nothing changed)
      */
     public synchronized Applied apply(String text, ConfigFormat format, String user, String comment) {
         return apply(text, format, user, comment, "config.apply");
@@ -163,10 +167,12 @@ public class ConfigService {
         return checks;
     }
 
+    /** The stored versions, newest first. */
     public List<ConfigStore.VersionInfo> versions() {
         return store.list();
     }
 
+    /** One stored version. */
     public ConfigStore.Version version(long version) {
         return store.find(version)
                 .orElseThrow(() -> new ConfigVersionNotFoundException("version " + version + " does not exist"));

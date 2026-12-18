@@ -32,9 +32,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
- * Database mode: the configuration is seeded from a file, edited through the API, validated,
- * applied without restart (only changed routes are rebuilt), versioned, rolled back when a
- * route cannot start, and restored from an earlier version.
+ * Database mode: the configuration comes from a seed file. The tests edit it through the API and
+ * validate it. The bridge applies it without restart and builds only the changed routes again. It
+ * stores versions, rolls back when a route cannot start, and restores an earlier version.
  * See docs/testing/test-catalog.md (T-53 to T-59).
  */
 @SpringBootTest(properties = {

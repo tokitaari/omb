@@ -31,11 +31,12 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
 
 /**
- * Routes between two RabbitMQ brokers and two IBM MQ queue managers: the default connections from
- * the deployment settings and the named connections {@code partner} (second RabbitMQ broker) and
- * {@code central} (queue manager QM2). Messages reach the broker the endpoint names, dead letters
- * are parked on and resent through the named connection, the connection test uses the named
- * connections, and readiness reports them. See docs/testing/test-catalog.md (T-85).
+ * Routes between two RabbitMQ brokers and two IBM MQ queue managers. They use the default
+ * connections from the deployment settings, and the named connections {@code partner} (second
+ * RabbitMQ broker) and {@code central} (queue manager QM2). Messages go to the broker that the
+ * endpoint names. The bridge parks and resends dead letters through the named connection. The
+ * connection test uses the named connections, and readiness reports them.
+ * See docs/testing/test-catalog.md (T-85).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         // This test reads the health components; by default only admins see them (T-149).

@@ -29,7 +29,7 @@ public final class BrokerClient implements AutoCloseable {
         this("QM1", TestInfrastructure.IBM_MQ, TestInfrastructure.RABBITMQ);
     }
 
-    /** A client for another queue manager and RabbitMQ broker, e.g. those of {@link SecondBrokers}. */
+    /** A client for another queue manager and RabbitMQ broker, for example those of {@link SecondBrokers}. */
     public BrokerClient(String queueManager, org.testcontainers.containers.GenericContainer<?> ibmMq,
             org.testcontainers.rabbitmq.RabbitMQContainer rabbitMq) {
         try {
@@ -243,7 +243,7 @@ public final class BrokerClient implements AutoCloseable {
         rabbit.convertAndSend("", queue, body);
     }
 
-    /** Publishes a text message with these headers, e.g. a dead letter of a route that no longer exists. */
+    /** Publishes a text message with these headers, for example a dead letter of a route that does not exist now. */
     public void publishToRabbitWithHeaders(String queue, String body, java.util.Map<String, Object> headers) {
         rabbit.convertAndSend("", queue, body, message -> {
             message.getMessageProperties().getHeaders().putAll(headers);

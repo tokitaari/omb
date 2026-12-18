@@ -9,7 +9,7 @@ import org.springframework.boot.info.GitProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** Loads the customer branding once at start-up; invalid settings stop the start. */
+/** Loads the customer branding one time at the start. Incorrect settings stop the start. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(BrandingProperties.class)
 public class BrandingConfiguration {

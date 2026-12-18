@@ -21,9 +21,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 /**
- * The database tables come from versioned Flyway migrations: a new database gets them, a database
- * that the earlier schema.sql created is taken over as version 1, and with a separate migration user
- * the bridge's own user may not change the audit log. See docs/testing/test-catalog.md (T-168).
+ * The database tables come from versioned Flyway migrations. A new database gets them. A database
+ * that the earlier schema.sql created becomes version 1. With a separate migration user, the own
+ * user of the bridge cannot change the audit log. See docs/testing/test-catalog.md (T-168).
  */
 class DatabaseMigrationIT {
 

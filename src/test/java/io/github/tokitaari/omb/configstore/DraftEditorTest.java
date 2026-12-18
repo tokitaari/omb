@@ -12,8 +12,9 @@ import io.github.tokitaari.omb.config.ConfigFormat;
 import org.junit.jupiter.api.Test;
 
 /**
- * Form editing in the web UI changes the draft text: add, change and remove routes, SMB,
- * Service Bus, RabbitMQ and IBM MQ connections, also with TLS. See docs/testing/test-catalog.md (T-63, T-84, T-94, T-220).
+ * Form editing in the web UI changes the draft text. The tests add, change and remove routes, and
+ * SMB, Service Bus, RabbitMQ and IBM MQ connections, also with TLS.
+ * See docs/testing/test-catalog.md (T-63, T-84, T-94, T-220).
  */
 class DraftEditorTest {
 
@@ -187,7 +188,7 @@ class DraftEditorTest {
 
     @Test
     void dropsFieldsThatDoNotBelongToTheEndpointType() {
-        // The form always sends every field, e.g. the message format of a RabbitMQ target.
+        // The form always sends each field, for example the message format of a RabbitMQ target.
         DraftEditor.Edit edit = editor.putRoute(DRAFT, ConfigFormat.YAML, "", fields(
                 "id", "third", "source.type", "rabbitmq", "source.queue", "q", "source.after-read", "move",
                 "source.connection", "", "target.type", "rabbitmq", "target.queue", "x",

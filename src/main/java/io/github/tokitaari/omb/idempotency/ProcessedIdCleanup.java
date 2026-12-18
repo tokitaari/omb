@@ -21,6 +21,7 @@ public class ProcessedIdCleanup {
         this.properties = properties;
     }
 
+    /** Deletes processed message ids that are older than the retention. Returns the number of deleted ids. */
     @Scheduled(fixedDelayString = "${omb.idempotency.cleanup-interval:1h}",
             initialDelayString = "${omb.idempotency.cleanup-interval:1h}")
     public int deleteExpired() {

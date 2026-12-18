@@ -1885,6 +1885,7 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-18 | CHANGELOG in Simplified Technical English (0.3.7) | `mvn test` (also `DocsStyleTest`, `ReleaseScriptTest`); `dev/release.sh check` and `notes`; the script that compares code spans and links | 342 run, 0 failures (T-224 and T-225 failed on `CHANGELOG.md` before the rewrite); release script check passed; no code span or link lost |
 | 2026-12-18 | Test catalog in Simplified Technical English (0.3.7) | `mvn test` (also `DocsStyleTest`, `DevSetupTest`); the script that compares code spans, code block lines and links | All tests passed (T-224 and T-225 failed on `docs/testing/test-catalog.md` before the rewrite: 246 long sentences, 30 words that STE does not approve); 0 of 2008 code spans, code block lines and links lost |
 | 2026-12-18 | Workflow *Release notes* (0.3.7) | `mvn test` (also `UpdateReleaseNotesScriptTest`, `DocsStyleTest`); `dev/update-release-notes.sh --dry-run` against the real release pages | All tests passed (T-226 new; the script tests failed before the script existed); the dry run gives for each of the 10 pages the text that was prepared by hand |
+| 2026-12-18 | Comments in STE (0.3.7) | `mvn test` (also `CommentStyleTest`, `DocsStyleTest`) | All 352 tests passed (T-227 to T-229 new; before the rewrite, the comment tests found 165 long sentences, 168 words that STE does not approve and 68 types or public methods without Javadoc) |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -2192,3 +2193,12 @@ project files under `omb/load-test/`.
   - `.github/workflows/release-notes.yml` runs only by hand (`workflow_dispatch`), has `contents: write`, and gives `GH_TOKEN` and `--dry-run` to the script. Each action is pinned to a commit SHA.
 - First run (2026-12-18): the 5 script tests failed, because the script did not exist. After the implementation, all 6 tests passed.
 - Live check (2026-12-18, read only): a dry run against the real release pages. It showed a change for each of the 10 versions 0.1.0 to 0.3.6. The new text of each page is equal to the text that was prepared by hand from the old pages.
+
+### T-227 to T-229 The comments are in Simplified Technical English
+- Class: `dev.CommentStyleTest` (4 tests). The test reads the comments in `src`, `dev`, `e2e`, `deploy`, `config`, `.github`, the Dockerfile and `docker-compose.yml`. It ignores code spans, code examples and Javadoc tags such as `@see`.
+- Expected:
+  - T-227: each sentence of a comment has 25 words or fewer.
+  - T-228: the comments do not use the words that STE does not approve. The list is the same as in `DocsStyleTest`.
+  - T-229: each type and each public or protected method of the main code has a Javadoc comment. Methods with `@Override` and constructors are not included.
+  - A self-test makes sure that the test finds the text of line comments, block comments, Javadoc and HTML comments.
+- First run (2026-12-18): the test found 165 long sentences, 168 words that STE does not approve and 68 types or public methods without Javadoc. After the rewrite, all 4 tests passed.

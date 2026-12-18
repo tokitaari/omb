@@ -23,10 +23,10 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Reads and writes the route configuration ({@code omb.routes} and the named connections under
- * {@code omb.smb}, {@code omb.servicebus}, {@code omb.rabbitmq.connections} and {@code omb.ibmmq.connections}) as
- * YAML or JSON. Reading binds with the same rules as the configuration files at start-up, and also
- * reports keys that do not exist, which Spring would silently ignore.
+ * Reads and writes the route configuration as YAML or JSON. This is {@code omb.routes} and the named
+ * connections under {@code omb.smb}, {@code omb.servicebus}, {@code omb.rabbitmq.connections} and
+ * {@code omb.ibmmq.connections}. The read uses the same binding rules as the configuration files at
+ * the start. It also reports keys that do not exist. Spring ignores them without a message.
  */
 public class ConfigCodec {
 
@@ -40,6 +40,7 @@ public class ConfigCodec {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** Reads a configuration and returns it with the errors that the read found. */
     public Result read(String text, ConfigFormat format) {
         Object document;
         try {
@@ -56,8 +57,8 @@ public class ConfigCodec {
     }
 
     /**
-     * Reads the routes and SMB connections from a Spring configuration file (such as the
-     * application.yml rendered by the Helm chart); all other settings in it are ignored.
+     * Reads the routes and SMB connections from a Spring configuration file, such as the
+     * application.yml that the Helm chart renders. It ignores all other settings in the file.
      */
     public Result readSeed(String yaml) {
         Object document;
@@ -113,6 +114,7 @@ public class ConfigCodec {
         }
     }
 
+    /** Writes the configuration in canonical form, without defaults. */
     public String write(OmbProperties config, ConfigFormat format) {
         Map<String, Object> document = Map.of("omb", toTree(config));
         if (format == ConfigFormat.JSON) {

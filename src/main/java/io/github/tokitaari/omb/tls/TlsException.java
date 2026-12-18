@@ -1,6 +1,6 @@
 package io.github.tokitaari.omb.tls;
 
-/** TLS settings that cannot be used, e.g. a missing file or a wrong password; the message names the setting. */
+/** TLS settings that the bridge cannot use, for example a missing file or a wrong password. The message names the setting. */
 public class TlsException extends IllegalStateException {
 
     public TlsException(String message, Throwable cause) {

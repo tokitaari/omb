@@ -18,15 +18,16 @@ import org.apache.camel.NoTypeConversionAvailableException;
 import org.apache.camel.TypeConversionException;
 
 /**
- * Tells failures caused by the message itself (<em>message errors</em>) from failures of the
- * surroundings. A message error fails again on every retry, so the message is parked at once; a
- * broker that is down, a timeout, a missing queue or missing access is retried as configured.
+ * Separates failures that the message itself causes (<em>message errors</em>) from failures of the
+ * surroundings. A message error fails again on each retry, so the bridge parks the message
+ * immediately. The bridge retries a broker that is down, a timeout, a missing queue or missing
+ * access as configured.
  *
  * <p>Built in: {@link MessageErrorException} (filter, transform, SMB file name), failed body
- * conversions, and messages too large for the target (IBM MQ reasons 2030 and 2031, RabbitMQ
- * {@code larger than configured max size}, Service Bus {@code MESSAGE_SIZE_EXCEEDED}). A route adds
- * its own classes with {@code redelivery.dead-letter-immediately-on}. The whole cause chain counts,
- * including the linked exception of a JMS exception.
+ * conversions, and messages that are too large for the target. These are IBM MQ reasons 2030 and
+ * 2031, RabbitMQ {@code larger than configured max size} and Service Bus {@code MESSAGE_SIZE_EXCEEDED}.
+ * A route adds its own classes with {@code redelivery.dead-letter-immediately-on}. The full cause
+ * chain counts, also the linked exception of a JMS exception.
  */
 public final class MessageErrors {
 
@@ -37,7 +38,7 @@ public final class MessageErrors {
     /** IBM MQ: the message is larger than the queue's or the queue manager's MAXMSGL. */
     private static final Set<Integer> MQ_TOO_LARGE = Set.of(2030, 2031);
 
-    /** Texts of too-large failures that only arrive as text (MQ via the JMS client, RabbitMQ channel close). */
+    /** Texts of too-large failures that arrive only as text (MQ through the JMS client, RabbitMQ channel close). */
     private static final List<String> TOO_LARGE_TEXTS = List.of("MQRC_MSG_TOO_BIG_FOR_Q",
             "larger than configured max size");
 
@@ -47,6 +48,7 @@ public final class MessageErrors {
         this.own = own;
     }
 
+    /** The built-in message errors, without the classes of a route. */
     public static MessageErrors builtIn() {
         return new MessageErrors(List.of());
     }
@@ -64,6 +66,7 @@ public final class MessageErrors {
         return new MessageErrors(List.copyOf(classes));
     }
 
+    /** Whether the failure or one of its causes is a message error. */
     public boolean isMessageError(Throwable failure) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         List<Throwable> pending = new ArrayList<>();

@@ -18,16 +18,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Lists, resends and deletes dead letters per route.
+ * Lists, resends and deletes dead letters for each route.
  *
- * <p>Routes may share a dead-letter queue. Each route then only sees, resends, deletes and expires
- * the messages whose header {@code ombDeadLetterRoute} names it; messages that name none of the
- * sharing routes are left alone and only counted ({@link #unassigned}).
+ * <p>Routes can share a dead-letter queue. Then each route sees, resends, deletes and expires only
+ * the messages whose header {@code ombDeadLetterRoute} names it. The service does not touch
+ * messages that name none of the sharing routes. It only counts them ({@link #unassigned}).
  *
- * <p>Resending writes the message back to the route's source, where it is processed again like a
- * new message (at the end of the queue, so after messages that arrived meanwhile). The message
- * is only removed from the dead-letter endpoint once the source accepted it; if the process dies
- * in between, it is in both places and may be delivered twice.
+ * <p>A resend writes the message back to the source of the route. There, the bridge processes it
+ * again like a new message, at the end of the queue (after messages that arrived in the meantime).
+ * The service removes the message from the dead-letter endpoint only after the source accepted it.
+ * If the process stops between the two steps, the message is in the two places. Then the bridge
+ * can deliver it twice.
  */
 public class DeadLetterService {
 
@@ -112,8 +113,8 @@ public class DeadLetterService {
     }
 
     /**
-     * Whether dead letters of the route can be resent: not to a Service Bus topic, which would deliver
-     * the message to every subscription instead of only the route's.
+     * Whether you can resend dead letters of the route. Not to a Service Bus topic: the topic
+     * delivers the message to each subscription, not only to the subscription of the route.
      */
     public boolean canResend(String routeId) {
         return configuration.get().routes().stream().filter(r -> r.id().equals(routeId)).findFirst()
@@ -207,9 +208,9 @@ public class DeadLetterService {
     }
 
     /**
-     * Messages in the route's shared dead-letter queue that belong to none of the sharing routes
-     * (no or an unknown {@code ombDeadLetterRoute}); 0 if the queue is the route's own. Counts at
-     * most {@value DeadLetterStore#MAX_SCAN} messages.
+     * The messages in the shared dead-letter queue of the route that belong to none of the sharing
+     * routes (no or an unknown {@code ombDeadLetterRoute}). 0 if the queue is only for this route.
+     * Counts not more than {@value DeadLetterStore#MAX_SCAN} messages.
      */
     public int unassigned(String routeId) {
         return store(routeId).countUnassigned();

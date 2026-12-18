@@ -29,13 +29,14 @@ import org.apache.camel.model.errorhandler.DefaultErrorHandlerDefinition;
  * Turns each configured {@link BridgeRouteDefinition} into a Camel route:
  * source → filter → transform → target.
  *
- * <p>Delivery is at-least-once: the source message is only acknowledged (RabbitMQ) or committed
- * (IBM MQ, transacted session) or completed (Service Bus, peek-lock) after the target accepted it or it was moved to the dead-letter
- * endpoint. Each route uses a single consumer and retries in place, so message order is kept.
+ * <p>Delivery is at-least-once. The bridge settles the source message only after the target
+ * accepted it, or after the bridge moved it to the dead-letter endpoint. To settle is to acknowledge
+ * (RabbitMQ), commit (IBM MQ, transacted session) or complete (Service Bus, peek-lock). Each route
+ * uses a single consumer and retries in place, so the message order stays the same.
  *
- * <p>Duplicates are filtered by source message id, stored in the database once the message is done
- * and before the source is acknowledged. A duplicate can only occur if the process dies after the
- * target accepted the message but before the id was stored.
+ * <p>The bridge filters duplicates by source message id. It stores the id in the database when the
+ * message is done, before it acknowledges the source. A duplicate can occur only if the process
+ * stops after the target accepted the message, but before the bridge stored the id.
  */
 public class BridgeRoutes extends RouteBuilder {
 
@@ -73,7 +74,7 @@ public class BridgeRoutes extends RouteBuilder {
                 .errorHandler(errorHandler(route));
         MessageErrors messageErrors = MessageErrors.of(route.redelivery().deadLetterImmediatelyOn());
         if (route.deadLetter() != null) {
-            // Message errors go to the dead-letter endpoint at once, as they arrived.
+            // Message errors go to the dead-letter endpoint immediately, as they arrived.
             definition.onException(Throwable.class)
                     .onWhen(exchange -> messageErrors.isMessageError(failure(exchange)))
                     .maximumRedeliveries(0)
@@ -163,7 +164,7 @@ public class BridgeRoutes extends RouteBuilder {
         return failure != null ? failure : exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Throwable.class);
     }
 
-    /** Without a dead-letter endpoint a message error is retried like any failure; say once per message why that is futile. */
+    /** Without a dead-letter endpoint, a message error gets retries like each failure. Log one time for each message that this does not help. */
     private static void warnAboutMessageErrorWithoutDeadLetter(BridgeRouteDefinition route, Exchange exchange) {
         if (route.deadLetter() != null || exchange.getProperty(WARNED_PROPERTY) != null) {
             return;
@@ -246,7 +247,7 @@ public class BridgeRoutes extends RouteBuilder {
         }
     }
 
-    /** Characters SMB does not allow in names; a colon would silently write an alternate data stream. */
+    /** Characters that SMB does not allow in names. A colon writes an alternate data stream without a warning. */
     private static final java.util.regex.Pattern INVALID_SMB_NAME = java.util.regex.Pattern.compile("[:*?\"<>|\\\\\\p{Cntrl}]");
 
     static void validateSmbFileName(String fileName) {
@@ -258,7 +259,7 @@ public class BridgeRoutes extends RouteBuilder {
                     + "' contains a character SMB does not allow (: * ? \" < > | \\ or control characters)."
                     + " In Spring configuration write Camel expressions as $simple{...} instead of ${...}.", null);
         }
-        // The name may come from message data: it must stay inside the target directory.
+        // The name can come from message data. It must stay in the target directory.
         if (fileName.startsWith("/")) {
             throw new MessageErrorException("SMB target file name '" + fileName
                     + "' starts with '/'; it must be relative to the target directory", null);
@@ -328,7 +329,7 @@ public class BridgeRoutes extends RouteBuilder {
                 if (id == null) {
                     return "no-id:" + exchange.getExchangeId();
                 }
-                // The id column holds 100 characters; long ids (e.g. file paths) are stored as a hash.
+                // The id column has 100 characters. The bridge stores long ids (for example file paths) as a hash.
                 return id.length() <= 100 ? id : "sha256:" + sha256(id);
             }
         };
@@ -354,13 +355,13 @@ public class BridgeRoutes extends RouteBuilder {
             case RABBITMQ -> connections.rabbit(source, properties).component() + ":default?queues=" + source.queue()
                     + "&autoDeclare=false&concurrentConsumers=1&prefetchCount=1"
                     + "&acknowledgeMode=AUTO&rejectAndDontRequeue=false";
-            // Only files unchanged for stable-for (default 1 s) are read (others may still be uploading);
-            // hidden files are skipped.
-            // Oldest first, then by name, keeps order. Delivered files are moved to .done/<day> or deleted.
-            // A folder for each day stays small: Samba renames into a folder of many files slowly.
+            // The bridge reads only files that did not change for stable-for (default 1 s). Other files
+            // can still be in upload. The bridge skips hidden files.
+            // Oldest first, then by name, keeps the order. The bridge moves delivered files to .done/<day> or deletes them.
+            // A folder for each day stays small: Samba renames into a folder with many files slowly.
             case SMB -> smbUri(source)
                     + "&readLock=changed&readLockMinAge=" + source.effectiveStableFor().toMillis()
-                    // The lock timeout must exceed the minimum age, or the file would never be read.
+                    // The lock timeout must be longer than the minimum age. If not, the bridge never reads the file.
                     + "&readLockTimeout=" + (source.effectiveStableFor().toMillis() + 10_000)
                     + "&readLockCheckInterval=500"
                     + "&sortBy=file:modified;file:name&delay=1000"
@@ -379,12 +380,13 @@ public class BridgeRoutes extends RouteBuilder {
     static final java.time.Duration SERVICE_BUS_LOCK_RENEWAL = java.time.Duration.ofDays(7);
 
     /**
-     * Peek-lock: a message is completed after it was delivered (or parked as dead letter) and
-     * abandoned when that failed, so Service Bus delivers it again. The lock is renewed while the
-     * route retries. One message at a time without prefetch keeps order. With sessions, up to
-     * {@value #SERVICE_BUS_SESSIONS} sessions are processed in parallel, each one message at a time and
-     * in order: Service Bus releases a session only after it was idle for a minute, so a single session
-     * at a time would stall all others.
+     * Peek-lock: the bridge completes a message after the delivery (or after it parked the message
+     * as dead letter). When the delivery failed, the bridge abandons the message, and Service Bus
+     * delivers it again. The bridge renews the lock while the route retries. One message at a time
+     * without prefetch keeps the order. With sessions, the bridge processes up to
+     * {@value #SERVICE_BUS_SESSIONS} sessions in parallel, each one message at a time and in order.
+     * Service Bus releases a session only after it was idle for a minute. Thus with only one session
+     * at a time, one session stops all others.
      */
     private String serviceBusSourceUri(EndpointDefinition source) {
         ServiceBusConnection connection = properties.servicebus().get(source.connection());

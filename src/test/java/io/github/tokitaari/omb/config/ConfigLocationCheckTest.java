@@ -20,10 +20,10 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 /**
- * A configuration file named in spring.config.location or spring.config.additional-location must be a
- * file. When "docker run -v" mounts a host file that does not exist, Docker creates an empty folder in
- * its place, and Spring Boot skips a folder without an error: the bridge then started without its
- * users and nobody could log in. Now the start stops with a message that names the folder.
+ * A configuration file in spring.config.location or spring.config.additional-location must be a
+ * file. When "docker run -v" mounts a host file that does not exist, Docker creates an empty folder
+ * in its place. Spring Boot skips a folder without an error. Then the bridge started without its
+ * users, and no user was able to log in. Now the start stops with a message that names the folder.
  * See docs/testing/test-catalog.md (T-189).
  */
 class ConfigLocationCheckTest {

@@ -10,7 +10,8 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * A second RabbitMQ broker and a second IBM MQ queue manager ({@code QM2}), for tests of named
- * connections. Same images as {@link TestInfrastructure}; started once per JVM on first use.
+ * connections. The images are the same as in {@link TestInfrastructure}. They start one time for
+ * each JVM, at the first use.
  */
 public final class SecondBrokers {
 

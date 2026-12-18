@@ -123,8 +123,8 @@ public record DeadLetter(String id, byte[] body, boolean text, Map<String, Strin
     }
 
     /**
-     * A safe file name for the download: the original SMB file name if known, otherwise the id, with {@code .txt}
-     * or {@code .bin} unless it has an extension.
+     * A safe file name for the download: the original SMB file name if known, or else the id. The name
+     * gets {@code .txt} or {@code .bin} if it has no extension.
      */
     public String downloadName() {
         String original = headers.get(DeadLetterDetails.FILE_NAME);

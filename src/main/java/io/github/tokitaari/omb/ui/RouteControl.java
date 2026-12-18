@@ -26,6 +26,7 @@ public class RouteControl {
         states.save(routeId, true, username);
     }
 
+    /** Starts the route again, and stores that it is not stopped. */
     public void start(String routeId, String username) throws Exception {
         checkRoute(routeId);
         camel.getRouteController().startRoute(routeId);

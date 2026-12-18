@@ -25,9 +25,9 @@ import org.springframework.amqp.rabbit.core.RabbitAdmin;
 
 /**
  * The connection test of the configuration editor explains TLS failures of RabbitMQ and IBM MQ
- * connections in plain words ({@link TlsErrors}), against brokers that accept TLS only
- * ({@link TlsBrokers}): untrusted server, missing client certificate, host name not in the
- * certificate, a port without TLS, and IBM MQ reason codes. See docs/testing/test-catalog.md (T-96).
+ * connections in plain words ({@link TlsErrors}). The brokers accept only TLS ({@link TlsBrokers}).
+ * The failures: untrusted server, missing client certificate, host name not in the certificate, a
+ * port without TLS, and IBM MQ reason codes. See docs/testing/test-catalog.md (T-96).
  */
 class ConnectionTesterTlsIT {
 

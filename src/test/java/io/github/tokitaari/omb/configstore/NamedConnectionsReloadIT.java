@@ -24,9 +24,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * Database mode: named RabbitMQ and IBM MQ connections are added, changed and removed at runtime.
- * Plain passwords are refused; a changed connection restarts the route that uses it on the new
- * broker, and connections that no route uses any more are closed.
+ * Database mode: the tests add, change and remove named RabbitMQ and IBM MQ connections at runtime.
+ * The bridge refuses plain passwords. A changed connection starts the route that uses it again on
+ * the new broker. The bridge closes connections that no route uses.
  * See docs/testing/test-catalog.md (T-86).
  */
 @SpringBootTest(properties = "omb.config.source=database")

@@ -64,7 +64,7 @@ class OidcRoleMapperTest {
                 .containsExactly("ROLE_ADMIN", "ROLE_VIEWER");
         // Exact match only: no case folding, no partial names.
         assertThat(map(oidc, Map.of("groups", List.of("omb operators", "4f2a-admins-old", "CN=OMB-Ops")))).isEmpty();
-        // The single settings still work next to the lists, and a claim named twice counts once.
+        // The single settings still work together with the lists. A claim that is named twice counts one time.
         UiProperties.Oidc both = new UiProperties.Oidc("groups", List.of("groups"), null, null, "omb-admin", null, null,
                 List.of("Admins"));
         assertThat(map(both, Map.of("groups", List.of("Admins")))).containsExactly("ROLE_ADMIN");

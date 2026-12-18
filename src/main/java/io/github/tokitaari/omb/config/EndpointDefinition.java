@@ -7,35 +7,37 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 /**
  * A source, target or dead-letter endpoint of a bridge route.
  *
- * <p>IBM MQ endpoints need a {@code queue}. RabbitMQ endpoints need a {@code queue} (published via
- * the default exchange, consumed directly) or, as a target only, an {@code exchange} with a
- * {@code routing-key}. SMB endpoints need a {@code connection} (see {@link SmbConnection}) and a
- * {@code directory}. Azure Service Bus endpoints need a {@code connection} (see
- * {@link ServiceBusConnection}) and a {@code queue} or a {@code topic}; a topic source also needs a
- * {@code subscription}.
+ * <p>IBM MQ endpoints need a {@code queue}. RabbitMQ endpoints need a {@code queue}, or (as a
+ * target only) an {@code exchange} with a {@code routing-key}. The bridge publishes to a queue
+ * through the default exchange and consumes from it directly. SMB endpoints need a
+ * {@code connection} (see {@link SmbConnection}) and a {@code directory}. Azure Service Bus
+ * endpoints need a {@code connection} (see {@link ServiceBusConnection}) and a {@code queue} or a
+ * {@code topic}. A topic source also needs a {@code subscription}.
  *
- * @param type       endpoint kind
- * @param queue      queue name
- * @param exchange   RabbitMQ exchange for publishing; empty or absent means the default exchange
+ * @param type          endpoint kind
+ * @param queue         queue name
+ * @param exchange      RabbitMQ exchange for publishing; empty or absent means the default exchange
  * @param routingKey    RabbitMQ routing key for publishing
- * @param messageFormat IBM MQ only: how messages are written; defaults to {@link MessageFormat#MQSTR}
+ * @param messageFormat IBM MQ only: how the bridge writes messages; default {@link MessageFormat#MQSTR}
  * @param connection    SMB only: name of the {@link SmbConnection}
- * @param directory     SMB only: directory within the share
- * @param fileName      SMB target only: Camel Simple expression for the file name; defaults to the
- *                      source file name, otherwise a unique name
- * @param afterRead     SMB source only: what to do with a delivered file; defaults to {@link AfterRead#MOVE}
- * @param stableFor     SMB source only: how long a file must be unchanged before it is read, so files
- *                      still being written are skipped; absent means {@link #DEFAULT_STABLE_FOR}
- * @param retention     dead-letter endpoints only: dead letters older than this are deleted; absent
- *                      means they are kept until someone resends or deletes them
- * @param topic         Service Bus only: topic name, instead of a queue
+ * @param directory     SMB only: directory in the share
+ * @param fileName      SMB target only: Camel Simple expression for the file name; default is the
+ *                      source file name, or a unique name
+ * @param afterRead     SMB source only: what to do with a delivered file; default {@link AfterRead#MOVE}
+ * @param stableFor     SMB source only: how long a file must stay the same before the bridge reads it.
+ *                      Thus the bridge skips files that are still in work. Absent means
+ *                      {@link #DEFAULT_STABLE_FOR}
+ * @param retention     dead-letter endpoints only: the bridge deletes dead letters older than this.
+ *                      Absent means that the bridge keeps them until a person resends or deletes them
+ * @param topic         Service Bus only: topic name, in place of a queue
  * @param subscription  Service Bus topic source only: subscription to read from
  * @param sessions      Service Bus only: the queue or subscription requires sessions. A source then
- *                      reads several sessions in parallel, each in order; a target writes every
- *                      message with the session id it came with, otherwise the route id as session id
+ *                      reads several sessions in parallel, each one in order. A target writes each
+ *                      message with the session id that it came with. If there is none, the target
+ *                      uses the route id as session id
  * @param doneRetention SMB source with {@code after-read: move} only: the bridge deletes moved files
- *                      older than this from {@code .done}; absent means they are kept. At least 1 day,
- *                      because the files are kept in a folder for each day
+ *                      older than this from {@code .done}. Absent means that it keeps them. At least
+ *                      1 day, because the files are in a folder for each day
  */
 public record EndpointDefinition(
         EndpointType type, String queue, String exchange, String routingKey, MessageFormat messageFormat,

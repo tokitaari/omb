@@ -18,10 +18,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The files of the local quick start fit together: Keycloak in docker compose imports the dev
- * realm on the port that {@code config/dev-oidc.yml} names, and RabbitMQ creates every queue that
- * {@code config/example-routes.yml} uses without losing the documented {@code omb} login, and images without an arm64 variant run as
- * amd64 on Apple silicon. See docs/testing/test-catalog.md (T-81).
+ * The files of the local quick start agree. Keycloak in docker compose imports the dev realm on the
+ * port that {@code config/dev-oidc.yml} names. RabbitMQ creates each queue that
+ * {@code config/example-routes.yml} uses, and keeps the documented {@code omb} login. Images without
+ * an arm64 variant run as amd64 on Apple silicon. See docs/testing/test-catalog.md (T-81).
  */
 class DevSetupTest {
 
@@ -73,16 +73,16 @@ class DevSetupTest {
 
     @Test
     void imagesWithoutAnArmVariantAreRunAsAmd64SoTheyStartOnAppleSilicon() throws IOException {
-        // IBM MQ publishes amd64, ppc64le and s390x images only, SQL Server amd64 only: on an Apple
-        // silicon Mac, Docker refuses them unless the platform is given (and runs them in Rosetta).
+        // IBM MQ publishes only amd64, ppc64le and s390x images, and SQL Server only amd64. On an Apple
+        // silicon Mac, Docker refuses them without a platform. With the platform, they run in Rosetta.
         assertThat(service("ibmmq").get("platform")).isEqualTo("linux/amd64");
         assertThat(service("servicebus-sql").get("platform")).isEqualTo("linux/amd64");
     }
 
     @Test
     void shellCommandsInTheGuidesCanBePastedIntoZsh() throws IOException {
-        // zsh, the default shell on macOS, does not treat # as a comment on the command line: it
-        // passes "# ..." to the command as arguments, so commands in sh blocks carry no comments.
+        // zsh, the default shell on macOS, does not see # as a comment on the command line. It gives
+        // "# ..." to the command as arguments. Thus commands in sh blocks have no comments.
         List<String> commented = new ArrayList<>();
         for (Path guide : DocsStyleTest.STE_GUIDES) {
             List<String> lines = Files.readAllLines(guide);
@@ -110,8 +110,8 @@ class DevSetupTest {
 
     @Test
     void guideTellsHowTestcontainersFindsTheDockerOfTheCurrentContext() throws IOException {
-        // On a Mac, docker may use a context socket that Testcontainers does not look for:
-        // mvn verify then fails with "Could not find a valid Docker environment".
+        // On a Mac, docker can use a context socket that Testcontainers does not look for. Then
+        // mvn verify fails with the message that it finds no valid Docker environment.
         String guide = Files.readString(Path.of("docs/start-dev.md"));
 
         assertThat(guide).contains(

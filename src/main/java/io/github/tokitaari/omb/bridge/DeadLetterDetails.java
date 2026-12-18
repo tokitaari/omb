@@ -101,7 +101,7 @@ public final class DeadLetterDetails {
 
     static String describe(EndpointDefinition endpoint) {
         return switch (endpoint.type()) {
-            // A named connection is part of the source, e.g. ibmmq:central:IN; the default connection is not.
+            // A named connection is part of the source, for example ibmmq:central:IN. The default connection is not.
             case IBMMQ, RABBITMQ -> endpoint.type().name().toLowerCase() + ":"
                     + (io.github.tokitaari.omb.config.NamedConnections.usesDefault(endpoint) ? ""
                             : io.github.tokitaari.omb.config.NamedConnections.nameOf(endpoint) + ":")

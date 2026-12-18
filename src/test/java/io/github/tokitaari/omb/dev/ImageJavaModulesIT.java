@@ -25,11 +25,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The image runs on a Java runtime made with jlink that holds only the modules listed in
+ * The image runs on a Java runtime that jlink made. It has only the modules in
  * {@code ARG JAVA_MODULES} of the Dockerfile. This test runs jdeps on the packaged jar (it runs
- * after {@code mvn package}) and fails when a dependency needs a module that is not in the list,
- * so a new library cannot break the image at runtime unnoticed. See docs/testing/test-catalog.md
- * (T-176).
+ * after {@code mvn package}). It fails when a dependency needs a module that is not in the list.
+ * Thus a new library cannot break the image at runtime without a warning.
+ * See docs/testing/test-catalog.md (T-176).
  */
 class ImageJavaModulesIT {
 

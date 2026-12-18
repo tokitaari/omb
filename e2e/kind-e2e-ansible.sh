@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# End-to-end test of the Ansible role tokitaari.omb.omb_kubernetes and of publishing the Helm chart
-# as an OCI artifact, in a local kind cluster. See docs/testing/test-catalog.md (T-193 to T-198).
+# End-to-end test of the Ansible role tokitaari.omb.omb_kubernetes in a local kind cluster. It also
+# tests the publication of the Helm chart as an OCI artifact. See docs/testing/test-catalog.md (T-193 to T-198).
 #
-# A local registry (registry:3) stands in for ghcr.io: the chart is packaged and pushed there with
-# dev/publish-chart.sh, as the release workflow does, and the role installs it from there.
+# A local registry (registry:3) replaces ghcr.io. The script packages the chart and pushes it there
+# with dev/publish-chart.sh, as the release workflow does. The role installs it from there.
 # RabbitMQ and PostgreSQL run in the namespace omb-infra, the bridge in omb-ansible.
-# Prerequisites: docker, kind, kubectl, helm, curl, ansible-playbook with the collection
-# kubernetes.core and the Python package kubernetes (pip install ansible kubernetes), the images
+# Prerequisites: docker, kind, kubectl, helm, curl, and ansible-playbook with the collection
+# kubernetes.core and the Python package kubernetes (pip install ansible kubernetes). The images
 # omb:<version in pom.xml>, rabbitmq:4.4.1-management, postgres:18.7 and registry:3.
-# Usage: e2e/kind-e2e-ansible.sh        (keeps the cluster and the registry afterwards)
+# Usage: e2e/kind-e2e-ansible.sh        (keeps the cluster and the registry after the run)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

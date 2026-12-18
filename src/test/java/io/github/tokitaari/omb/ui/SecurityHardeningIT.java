@@ -24,8 +24,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * The web UI over real HTTP: failed logins are throttled, pages carry security headers and no
- * inline code, and behind a TLS proxy the session cookie is Secure.
+ * The web UI over real HTTP. The bridge throttles failed logins. Pages have security headers and no
+ * inline code. Behind a TLS proxy, the session cookie is Secure.
  * See docs/testing/test-catalog.md (T-152 to T-154).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
@@ -98,7 +98,7 @@ class SecurityHardeningIT {
         HttpResponse<String> api = basic("sadmin", "sadmin-pass", "203.0.113.5");
         assertThat(api.statusCode()).isEqualTo(429);
         assertThat(Long.parseLong(api.headers().firstValue("Retry-After").orElseThrow())).isBetween(890L, 901L);
-        // The same user from another client and another user from this client may still log in.
+        // The same user from another client, and another user from this client, can still log in.
         assertThat(formLogin("sadmin", "sadmin-pass", "203.0.113.6").headers().firstValue("Location").orElseThrow())
                 .doesNotContain("error", "locked");
         assertThat(basic("sview", "sview-pass", "203.0.113.5").statusCode()).isEqualTo(403);

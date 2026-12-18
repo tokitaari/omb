@@ -35,10 +35,10 @@ import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
 /**
- * The local quick start works as documented: the bridge started with {@code config/dev-local.yml}
- * and {@code config/dev-oidc.yml} accepts the documented local users and the users of the dev
- * Keycloak realm {@code dev/keycloak/omb-realm.json}, each with the documented role. See
- * docs/testing/test-catalog.md (T-80).
+ * The local quick start works as documented. The test starts the bridge with
+ * {@code config/dev-local.yml} and {@code config/dev-oidc.yml}. It accepts the documented local
+ * users and the users of the dev Keycloak realm {@code dev/keycloak/omb-realm.json}, each with the
+ * documented role. See docs/testing/test-catalog.md (T-80).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties =
         "spring.config.import=file:config/dev-local.yml,file:config/dev-oidc.yml")

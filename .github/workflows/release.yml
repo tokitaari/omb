@@ -1,10 +1,11 @@
-# Releases the version in pom.xml when a merge to main brings its CHANGELOG.md section
-# "## [x.y.z] - <date>" and the git tag x.y.z does not exist yet: runs all tests, then publishes
-# the image ghcr.io/tokitaari/omb:x.y.z, the Helm chart oci://ghcr.io/tokitaari/charts/omb x.y.z and
-# the GitHub release x.y.z (which creates the tag) with the jar, the Helm chart, the SBOM and their
-# SHA-256 checksums. Before publishing it scans the jar
-# and the image with Trivy; the pushed image carries an SBOM and provenance attestation and is
-# signed with Sigstore cosign (keyless), and so is the chart. See docs/releasing.md.
+# Releases the version in pom.xml. It runs after a merge to main, when CHANGELOG.md has the section
+# "## [x.y.z] - <date>" and the git tag x.y.z does not exist. The steps:
+# 1. Run all tests.
+# 2. Scan the jar and the image with Trivy.
+# 3. Publish the image ghcr.io/tokitaari/omb:x.y.z and the Helm chart oci://ghcr.io/tokitaari/charts/omb x.y.z.
+# 4. Create the GitHub release x.y.z and its tag. Attach the jar, the Helm chart, the SBOM and their SHA-256 checksums.
+# The pushed image has an SBOM and a provenance attestation. Sigstore cosign (keyless) signs the
+# image and the chart. See docs/releasing.md.
 name: Release
 
 on:
@@ -16,8 +17,8 @@ permissions:
   contents: read
 
 env:
-  # Trivy 0.77.0 from ghcr.io (same digest as the Docker Hub image): the workflows pull nothing
-  # from Docker Hub, whose connection reset once during a release.
+  # Trivy 0.77.0 from ghcr.io (same digest as the Docker Hub image). The workflows pull nothing
+  # from Docker Hub, because its connection was reset one time during a release.
   TRIVY_IMAGE: ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 concurrency:

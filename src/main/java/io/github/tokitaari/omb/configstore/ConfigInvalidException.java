@@ -12,6 +12,7 @@ public class ConfigInvalidException extends RuntimeException {
         this.errors = List.copyOf(errors);
     }
 
+    /** The errors, each with its path. */
     public List<String> errors() {
         return errors;
     }

@@ -70,8 +70,8 @@ services:
       retries: 6
 
   # Azure Service Bus emulator, only with: docker compose --profile servicebus up -d
-  # Entities come from dev/servicebus-emulator.json (the emulator cannot create them at runtime;
-  # it allows at most 1 hour time-to-live and 5 minutes duplicate detection).
+  # The entities come from dev/servicebus-emulator.json. The emulator cannot create them at runtime.
+  # It allows not more than 1 hour time-to-live and 5 minutes duplicate detection.
   servicebus-sql:
     image: mcr.microsoft.com/mssql/server:2022-latest
     platform: linux/amd64         # amd64 only, emulated on Apple silicon
@@ -95,7 +95,7 @@ services:
       - "5673:5672"     # AMQP, mapped to 5673 because RabbitMQ uses 5672
 
   # Keycloak as OIDC provider for the web UI login, only with: docker compose --profile keycloak up -d
-  # Realm omb from dev/keycloak/omb-realm.json; users kim (admin), kate (operator), vic (viewer)
+  # Realm omb from dev/keycloak/omb-realm.json. Users: kim (admin), kate (operator), vic (viewer)
   # and nora (no bridge role), each with password <name>-pass. Admin console: http://localhost:8180
   # (admin / admin). The bridge uses it with config/dev-oidc.yml.
   keycloak:

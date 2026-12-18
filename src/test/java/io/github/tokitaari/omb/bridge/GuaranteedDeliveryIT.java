@@ -13,8 +13,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * A message whose target cannot accept it yet must not be lost: the bridge keeps retrying and
- * delivers once the target is available. See docs/testing/test-catalog.md (T-10).
+ * A message that its target cannot accept yet must not be lost. The bridge continues to retry and
+ * delivers it when the target is available. See docs/testing/test-catalog.md (T-10).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=late-target",

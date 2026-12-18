@@ -1,20 +1,20 @@
-# DPCU loopback test setup: three pairs of SMB shares, each looped through one messaging system.
+# DPCU loopback test setup: three pairs of SMB shares, each one goes through one messaging system.
 #
 #   smb_to_DPCU1 -> IBM MQ queue ibm_to_DPCU1, read through its alias ibm_from_DPCU1     -> smb_from_DPCU1
 #   smb_to_DPCU2 -> RabbitMQ fanout exchange rabbit_to_DPCU2 -> queue rabbit_from_DPCU2 -> smb_from_DPCU2
 #   smb_to_DPCU3 -> Service Bus topic asb_to_DPCU3 -> subscription asb_from_DPCU3      -> smb_from_DPCU3
 #
-# Dead letters go to a queue on the messaging system of each pair after 3 failed redeliveries
-# (about 7 seconds). Pairs 1 and 3 have one dead-letter queue per route; the two routes of pair 2
-# share rabbit_dlq_DPCU2, where each route only sees its own dead letters (header
-# ombDeadLetterRoute). The shares, queues, alias and exchange are created by
-# dev/loopback-setup.sh; the Service Bus entities come from dev/servicebus-emulator.json.
+# After 3 failed redeliveries (approximately 7 seconds), dead letters go to a queue on the messaging
+# system of each pair. Pairs 1 and 3 have one dead-letter queue for each route. The two routes of
+# pair 2 share rabbit_dlq_DPCU2. There, each route sees only its own dead letters (header
+# ombDeadLetterRoute). dev/loopback-setup.sh creates the shares, queues, alias and exchange. The
+# Service Bus entities come from dev/servicebus-emulator.json.
 # See docs/start-dev.md, section "DPCU loopback test setup".
 #
-# Run with (OMB_LOOPBACK_* variables as printed by dev/loopback-setup.sh):
+# Run with (OMB_LOOPBACK_* variables as dev/loopback-setup.sh shows them):
 #   SPRING_CONFIG_ADDITIONALLOCATION=file:config/loopback-test.yml,file:config/dev-local.yml \
 #     java -jar target/omb-*.jar
-# Only the key omb is used, so the file can also be loaded with PUT /api/config (database mode).
+# The bridge uses only the key omb. Thus you can also load the file with PUT /api/config (database mode).
 omb:
   smb:
     smb_to_DPCU1:

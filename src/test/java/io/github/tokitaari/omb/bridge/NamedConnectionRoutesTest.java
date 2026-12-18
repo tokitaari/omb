@@ -20,9 +20,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Endpoints on a named connection use a Camel component of their own, so the default connection
- * stays as it was; changed settings get a new component, and connections no longer used are closed.
- * Nothing connects here: factories connect only when a route starts. See docs/testing/test-catalog.md (T-84).
+ * Endpoints on a named connection use their own Camel component, so the default connection does
+ * not change. Changed settings get a new component. The bridge closes connections that it does not
+ * use. Nothing connects here: factories connect only when a route starts.
+ * See docs/testing/test-catalog.md (T-84).
  */
 class NamedConnectionRoutesTest {
 

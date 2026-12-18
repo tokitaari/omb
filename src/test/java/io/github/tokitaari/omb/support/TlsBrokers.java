@@ -14,9 +14,9 @@ import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
 /**
- * RabbitMQ brokers and an IBM MQ queue manager ({@code QM3}) that accept TLS only, with
- * certificates from a test CA generated at start ({@link TestCertificates}); same images as
- * {@link TestInfrastructure}. Started once per JVM on first use.
+ * RabbitMQ brokers and an IBM MQ queue manager ({@code QM3}) that accept only TLS. Their
+ * certificates come from a test CA that the start generates ({@link TestCertificates}). The images
+ * are the same as in {@link TestInfrastructure}. They start one time for each JVM, at the first use.
  *
  * <ul>
  * <li>{@link #RABBITMQ_TLS}: AMQPS, a client certificate is optional.</li>
@@ -25,7 +25,7 @@ import org.testcontainers.utility.MountableFile;
  * and channel {@code OMB.MTLS.SVRCONN} that requires a client certificate.</li>
  * </ul>
  *
- * The server certificates name only the host {@code localhost}, so connecting through
+ * The server certificates name only the host {@code localhost}. Thus a connection through
  * {@code 127.0.0.1} fails host name verification.
  */
 public final class TlsBrokers {

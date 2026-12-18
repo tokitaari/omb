@@ -151,7 +151,7 @@ class BrandingTest {
                 null, new Environment("TEST", null, null), null)).themeCss()).contains("--env-bg:#5b6575;");
     }
 
-    // T-113 Logo, favicon, font and custom CSS are read once from the assets folder
+    // T-113 The bridge reads logo, favicon, font and custom CSS one time from the assets folder
     @Test
     void filesAreReadFromTheAssetsFolderAndServedUnderVersionedUrls() throws IOException {
         Files.writeString(dir.resolve("logo.svg"), SVG);
@@ -231,7 +231,7 @@ class BrandingTest {
         assertThat(poor.warnings()).anySatisfy(warning -> assertThat(warning)
                 .contains("colors.nav-text", "colors.nav-background", "4.5"));
         assertThat(poor.warnings()).anySatisfy(warning -> assertThat(warning).contains("colors.background"));
-        // Colors carried over to dark mode are reported once, under the setting that holds them.
+        // The bridge reports colors that dark mode takes from the light colors one time, under the setting that has them.
         assertThat(poor.warnings()).noneMatch(warning -> warning.contains("colors-dark"));
     }
 

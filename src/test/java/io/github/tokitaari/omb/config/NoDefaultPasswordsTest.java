@@ -12,10 +12,10 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
 
 /**
- * The built-in configuration has no fallback passwords: a missing database password stops the start,
- * and a missing broker password stays empty (a bridge whose default RabbitMQ or IBM MQ connection is
- * switched off needs none), so no well-known password is ever used. The local development passwords
- * live in config/dev-local.yml.
+ * The built-in configuration has no fallback passwords. A missing database password stops the
+ * start. A missing broker password stays empty, because a bridge with the default RabbitMQ or
+ * IBM MQ connection off needs none. Thus the bridge never uses a well-known password. The local
+ * development passwords are in config/dev-local.yml.
  * See docs/testing/test-catalog.md (T-158).
  */
 class NoDefaultPasswordsTest {

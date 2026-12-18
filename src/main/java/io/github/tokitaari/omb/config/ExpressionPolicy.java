@@ -9,15 +9,15 @@ import java.util.regex.Pattern;
 /**
  * Limits the Camel Simple expressions of routes (filter, transform, SMB file name) to message data.
  *
- * <p>Simple can also read environment variables, system properties and Spring properties, call
- * beans and run methods through reflection ({@code ${env:RABBITMQ_PASSWORD}},
- * {@code ${body.getClass().forName(...)}}). Whoever may edit routes could thereby read every secret
+ * <p>Simple can also read environment variables, system properties and Spring properties. It can
+ * call beans and run methods through reflection ({@code ${env:RABBITMQ_PASSWORD}},
+ * {@code ${body.getClass().forName(...)}}). Thus a person who can edit routes can read each secret
  * of the pod or run code. This allow-list keeps only what routes need: the body, headers, dates,
- * ids and a few string methods.
+ * ids and some string methods.
  */
 public final class ExpressionPolicy {
 
-    /** String methods that may follow the body or a header. */
+    /** String methods that can follow the body or a header. */
     static final List<String> METHODS = List.of("substring", "toUpperCase", "toLowerCase", "trim", "strip",
             "replace", "length", "startsWith", "endsWith", "contains", "indexOf", "isEmpty", "isBlank", "equals",
             "equalsIgnoreCase", "toString");

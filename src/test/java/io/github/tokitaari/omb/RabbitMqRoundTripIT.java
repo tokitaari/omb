@@ -17,11 +17,11 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * Verifies that the bridge can publish to and consume from RabbitMQ via Camel {@code spring-rabbitmq}.
+ * Makes sure that the bridge can publish to RabbitMQ and consume from it with Camel {@code spring-rabbitmq}.
  *
- * <p>Setup: RabbitMQ 4.4.1 container (Testcontainers); durable queue {@code omb.smoke} is declared
- * before each test. Expected: the message published to the default exchange is received unchanged
- * from the queue within 10 seconds. See docs/testing/test-catalog.md (T-02).
+ * <p>Setup: RabbitMQ 4.4.1 container (Testcontainers). The test declares the durable queue
+ * {@code omb.smoke} before each test. Expected: the message published to the default exchange
+ * arrives from the queue with no change within 10 seconds. See docs/testing/test-catalog.md (T-02).
  */
 @SpringBootTest
 class RabbitMqRoundTripIT {

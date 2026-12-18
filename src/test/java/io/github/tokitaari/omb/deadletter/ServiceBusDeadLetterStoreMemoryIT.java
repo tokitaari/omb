@@ -54,8 +54,8 @@ class ServiceBusDeadLetterStoreMemoryIT {
     }
 
     /**
-     * Lists with a short pause. The emulator throttles a namespace with many requests ("Please wait
-     * 10 seconds and try again"); then the list is tried again after 10 s.
+     * Lists with a short pause. The emulator throttles a namespace with many requests
+     * ({@code Please wait 10 seconds and try again}). Then the test tries the list again after 10 s.
      */
     private static java.util.List<DeadLetter> list(ServiceBusDeadLetterStore store, int limit) {
         for (int attempt = 1; ; attempt++) {

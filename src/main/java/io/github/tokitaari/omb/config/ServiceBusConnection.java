@@ -1,17 +1,17 @@
 package io.github.tokitaari.omb.config;
 
 /**
- * A named Azure Service Bus namespace, configured under {@code omb.servicebus.<name>} and referenced
- * by Service Bus endpoints via {@code connection}.
+ * A named Azure Service Bus namespace, configured under {@code omb.servicebus.<name>}. Service Bus
+ * endpoints refer to it with {@code connection}.
  *
- * <p>Exactly one way to sign in is configured:
+ * <p>The configuration has exactly one way to sign in:
  * <ul>
- *   <li>{@code connection-string}: a shared access signature (SAS) connection string. Supply it via an
- *       environment variable or Kubernetes Secret, not in plain configuration.</li>
- *   <li>{@code namespace}: the fully qualified namespace (e.g. {@code contoso.servicebus.windows.net}).
- *       The bridge signs in with Microsoft Entra ID through the Azure default credential chain:
- *       workload identity in Kubernetes, managed identity, or {@code AZURE_CLIENT_ID} /
- *       {@code AZURE_TENANT_ID} / {@code AZURE_CLIENT_SECRET}.</li>
+ *   <li>{@code connection-string}: a shared access signature (SAS) connection string. Give it with an
+ *       environment variable or a Kubernetes Secret, not in plain configuration.</li>
+ *   <li>{@code namespace}: the fully qualified namespace (for example {@code contoso.servicebus.windows.net}).
+ *       The bridge signs in with Microsoft Entra ID through the Azure default credential chain.
+ *       This chain uses workload identity in Kubernetes, managed identity, or
+ *       {@code AZURE_CLIENT_ID} / {@code AZURE_TENANT_ID} / {@code AZURE_CLIENT_SECRET}.</li>
  * </ul>
  *
  * @param connectionString SAS connection string

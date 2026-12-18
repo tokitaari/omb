@@ -19,6 +19,7 @@ import io.github.tokitaari.omb.config.OmbProperties;
  */
 public record RouteChanges(List<String> added, List<String> changed, List<String> removed) {
 
+    /** The routes that are added, changed or removed from {@code before} to {@code after}. */
     public static RouteChanges between(OmbProperties before, OmbProperties after) {
         Map<String, BridgeRouteDefinition> old = byId(before);
         Map<String, BridgeRouteDefinition> now = byId(after);
@@ -37,6 +38,7 @@ public record RouteChanges(List<String> added, List<String> changed, List<String
         return new RouteChanges(List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
     }
 
+    /** Whether no route changes. */
     public boolean isEmpty() {
         return added.isEmpty() && changed.isEmpty() && removed.isEmpty();
     }
@@ -51,7 +53,7 @@ public record RouteChanges(List<String> added, List<String> changed, List<String
         return Stream.concat(added.stream(), changed.stream()).toList();
     }
 
-    /** One line per route, e.g. {@code changed: orders}. */
+    /** One line for each route, for example {@code changed: orders}. */
     public List<String> describe() {
         List<String> lines = new ArrayList<>();
         added.forEach(id -> lines.add("added: " + id));

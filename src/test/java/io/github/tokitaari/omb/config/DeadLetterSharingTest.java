@@ -9,9 +9,9 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
- * Routes may name the same dead-letter queue; the bridge must recognise which routes share one so
- * that each route only sees its own dead letters. SMB files carry no route, so a shared SMB
- * directory is refused. See docs/testing/test-catalog.md (T-97).
+ * Routes can name the same dead-letter queue. The bridge must know which routes share one, so that
+ * each route sees only its own dead letters. SMB files have no route, so the bridge refuses a shared
+ * SMB directory. See docs/testing/test-catalog.md (T-97).
  */
 class DeadLetterSharingTest {
 

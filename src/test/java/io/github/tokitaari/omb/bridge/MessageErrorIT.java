@@ -28,9 +28,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * A message that fails because of itself is parked after one attempt, unchanged, while the next
- * message of the route gets through; failures of the surroundings are retried as configured.
- * See docs/testing/test-catalog.md (T-104 to T-107).
+ * The bridge parks a message that fails because of itself after one attempt, with no change. The
+ * next message of the route gets through. The bridge retries failures of the surroundings as
+ * configured. See docs/testing/test-catalog.md (T-104 to T-107).
  */
 @SpringBootTest(properties = {
         // Transform fails for bodies shorter than 5 characters; retries forever, but has a dead-letter queue.
@@ -42,7 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
         "omb.routes[0].transform=$simple{body.substring(5)}",
         "omb.routes[0].dead-letter.type=rabbitmq",
         "omb.routes[0].dead-letter.queue=omb.me.t.dlq",
-        // SMB file name from a header; a colon is refused. Retries would take at least 10 s.
+        // SMB file name from a header; the bridge refuses a colon. Retries take 10 s or more.
         "omb.routes[1].id=me-smb",
         "omb.routes[1].source.type=rabbitmq",
         "omb.routes[1].source.queue=omb.me.s.in",
@@ -64,7 +64,7 @@ import org.springframework.test.web.servlet.MockMvc;
         "omb.routes[2].redelivery.initial-delay=10s",
         "omb.routes[2].dead-letter.type=rabbitmq",
         "omb.routes[2].dead-letter.queue=omb.me.m.dlq",
-        // Missing target queue, normally retried; this route parks it at once by its own choice.
+        // Missing target queue, usually retried. This route parks the message immediately by its own setting.
         "omb.routes[3].id=me-own",
         "omb.routes[3].source.type=rabbitmq",
         "omb.routes[3].source.queue=omb.me.o.in",

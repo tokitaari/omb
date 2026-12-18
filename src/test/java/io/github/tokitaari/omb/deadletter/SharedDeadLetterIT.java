@@ -29,10 +29,10 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Two routes park their dead letters in the same RabbitMQ queue and two others in the same IBM MQ
- * queue. Each route lists, resends, deletes and expires only its own dead letters; messages that
- * belong to none of the sharing routes are left alone and counted. See docs/testing/test-catalog.md
- * (T-98 to T-100).
+ * Two routes park their dead letters in the same RabbitMQ queue, and two other routes in the same
+ * IBM MQ queue. Each route lists, resends, deletes and expires only its own dead letters. The
+ * bridge does not touch messages that belong to none of the sharing routes. It counts them.
+ * See docs/testing/test-catalog.md (T-98 to T-100).
  */
 @SpringBootTest(properties = {
         // RabbitMQ: both routes fail (missing target queues) and share omb.sh.dlq; b keeps them 1 s.
@@ -158,8 +158,8 @@ class SharedDeadLetterIT {
         assertThat(deadLetters.list("sh-rabbit-a", 10)).isEmpty();
         assertThat(deadLetters.list("sh-rabbit-b", 10)).extracting(DeadLetter::bodyText).containsExactly("b1", "b2");
 
-        // Retention of b (1 s) deletes only b's dead letters; a keeps its own (none left) and the
-        // messages of no route stay in the queue.
+        // The retention of b (1 s) deletes only the dead letters of b. a keeps its own (none left).
+        // The messages of no route stay in the queue.
         await().pollDelay(Duration.ofMillis(1_100)).atMost(Duration.ofSeconds(5)).until(() -> true);
         assertThat(retention.run()).containsExactly(Map.entry("sh-rabbit-b", 2));
         assertThat(deadLetters.list("sh-rabbit-b", 10)).isEmpty();

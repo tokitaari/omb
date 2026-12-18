@@ -37,12 +37,16 @@ import jakarta.jms.QueueBrowser;
 import jakarta.jms.Session;
 
 /**
- * Checks, before a configuration is applied, that the queues, exchanges, SMB shares and Service Bus
- * entities of every route exist and can be reached with the configured credentials. Nothing is
- * sent or received: RabbitMQ queues and exchanges are declared passively, IBM MQ source queues are
- * opened for browsing and other IBM MQ queues for putting, SMB shares are connected, Service Bus
- * sources are peeked and Service Bus targets opened for sending. TLS failures of RabbitMQ and IBM MQ
- * connections are explained in plain words ({@link TlsErrors}).
+ * Before the bridge applies a configuration, this class checks the queues, exchanges, SMB shares
+ * and Service Bus entities of each route. They must exist, and the configured credentials must
+ * reach them. The class sends and receives nothing:
+ * <ul>
+ *   <li>It declares RabbitMQ queues and exchanges passively.</li>
+ *   <li>It opens IBM MQ source queues for browsing, and other IBM MQ queues for putting.</li>
+ *   <li>It connects to SMB shares.</li>
+ *   <li>It peeks Service Bus sources, and opens Service Bus targets for sending.</li>
+ * </ul>
+ * It explains TLS failures of RabbitMQ and IBM MQ connections in plain words ({@link TlsErrors}).
  */
 public class ConnectionTester {
 
@@ -182,10 +186,10 @@ public class ConnectionTester {
     }
 
     /**
-     * Opens a receive link (source) or send link (target) to the queue, topic or subscription, which
-     * fails when it does not exist or the credentials lack Listen or Send rights. A source is peeked,
-     * so no message is locked or removed; a session source accepts the next session, if any, and
-     * releases it unchanged.
+     * Opens a receive link (source) or a send link (target) to the queue, topic or subscription. This
+     * fails when it does not exist, or when the credentials do not have Listen or Send rights. The
+     * class peeks a source, so it locks and removes no message. A session source accepts the next
+     * session, if there is one, and releases it with no change.
      */
     private String serviceBus(ServiceBusConnection connection, EndpointDefinition endpoint, boolean source) {
         try {

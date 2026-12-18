@@ -21,12 +21,11 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * An SMB source sees each new file at the next poll, also after it moved the files before.
- * The SMB client caches directory listings while it holds an SMB 3 directory lease, and Samba
- * did not end the lease when files changed, so the route saw an old listing: it waited
- * {@code readLockTimeout} for files it had already moved and did not see new files for up to
- * 13 minutes (load test, 2026-12-17). So the bridge switches directory leases off.
- * See docs/testing/test-catalog.md (T-216).
+ * An SMB source sees each new file at the next poll, also after it moved the earlier files.
+ * The SMB client caches directory listings while it has an SMB 3 directory lease. Samba did not end
+ * the lease when files changed, so the route saw an old listing. It waited {@code readLockTimeout}
+ * for files that it had already moved. It did not see new files for up to 13 minutes (load test,
+ * 2026-12-17). Thus the bridge switches directory leases off. See docs/testing/test-catalog.md (T-216).
  */
 @SpringBootTest(properties = {
         "omb.rabbitmq.enabled=false",

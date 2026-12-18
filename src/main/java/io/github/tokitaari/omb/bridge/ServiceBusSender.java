@@ -12,15 +12,16 @@ import io.github.tokitaari.omb.config.ServiceBusConnection;
 import org.apache.camel.Exchange;
 
 /**
- * Sends to an Azure Service Bus queue or topic and only returns once Service Bus has accepted the
- * message; any failure throws, so the route retries and the source message is not acknowledged.
+ * Sends to an Azure Service Bus queue or topic. It returns only after Service Bus accepted the
+ * message. Each failure causes an exception, so the route retries and does not acknowledge the
+ * source message.
  *
- * <p>Each message gets the id it had at its source as {@code MessageId}. A queue or topic with
- * duplicate detection therefore drops a message the bridge sends a second time, for example after a
- * crash between sending and acknowledging the source.
+ * <p>Each message gets the id that it had at its source as {@code MessageId}. Thus a queue or topic
+ * with duplicate detection drops a message that the bridge sends a second time. This can occur
+ * after a crash between the send and the acknowledgement of the source.
  *
- * <p>Senders are created on first use and kept per namespace and entity; they share one AMQP
- * connection per namespace.
+ * <p>The class creates senders at the first use and keeps one for each namespace and entity. They
+ * share one AMQP connection for each namespace.
  */
 public class ServiceBusSender implements AutoCloseable {
 

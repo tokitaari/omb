@@ -8,11 +8,11 @@ import com.hierynomus.smbj.SmbConfig;
 /**
  * The settings of the SMB client that the SMB sources and targets of the routes use.
  * <p>
- * Directory leases are switched off. With a lease, the SMB client (smbj 0.15) keeps a directory
- * listing in memory until the server breaks the lease. In the load test of 2026-12-17 with Samba
- * 4.23, the client then served old listings: the routes waited the read-lock timeout for files
- * they had already moved, and did not see new files for up to 13 minutes. Without a lease, each
- * poll reads the directory from the server. The other values are the defaults of Camel.
+ * Directory leases are off. With a lease, the SMB client (smbj 0.15) keeps a directory listing in
+ * memory until the server breaks the lease. In the load test of 2026-12-17 with Samba 4.23, the
+ * client then gave old listings. The routes waited the read-lock timeout for files that they had
+ * already moved. They did not see new files for up to 13 minutes. Without a lease, each poll reads
+ * the directory from the server. The other values are the defaults of Camel.
  */
 public final class SmbClientSettings {
 
@@ -25,6 +25,7 @@ public final class SmbClientSettings {
     private SmbClientSettings() {
     }
 
+    /** The SMB client settings, with directory leases off. */
     public static SmbConfig smbConfig() {
         return SmbConfig.builder()
                 .withDirectoryLeasingEnabled(false)

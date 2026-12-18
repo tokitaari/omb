@@ -42,6 +42,7 @@ public class ConfigApiController {
         this.config = config;
     }
 
+    /** The active configuration as YAML or JSON. The header {@code X-Omb-Config-Version} gives its version. */
     @GetMapping
     public ResponseEntity<String> export(@RequestParam(defaultValue = "yaml") String format) {
         ConfigFormat chosen = ConfigFormat.of(format);
@@ -53,11 +54,13 @@ public class ConfigApiController {
                 .body(config.export(chosen));
     }
 
+    /** The JSON schema of the configuration. */
     @GetMapping(value = "/schema", produces = "application/schema+json")
     public String schema() throws IOException {
         return new ClassPathResource("config-schema/omb-config.schema.json").getContentAsString(StandardCharsets.UTF_8);
     }
 
+    /** The configuration source, whether it can be edited, and the active version. */
     @GetMapping("/mode")
     public Map<String, Object> mode() {
         Map<String, Object> mode = new LinkedHashMap<>();
@@ -67,12 +70,14 @@ public class ConfigApiController {
         return mode;
     }
 
+    /** Validates a configuration and shows the route changes. Changes nothing. */
     @PostMapping("/validate")
     public ConfigService.Validation validate(@RequestBody String body, @RequestParam(required = false) String format,
             @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType) {
         return config.validate(body, format(format, contentType));
     }
 
+    /** Tests the connections of each endpoint of a configuration. Sends and receives nothing. */
     @PostMapping("/test")
     public List<ConnectionTester.Check> test(@RequestBody String body, @RequestParam(required = false) String format,
             @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
@@ -80,6 +85,7 @@ public class ConfigApiController {
         return config.testConnections(body, format(format, contentType), user.getName());
     }
 
+    /** Applies a configuration and stores it as a new version. */
     @PutMapping
     public ConfigService.Applied apply(@RequestBody String body, @RequestParam(required = false) String format,
             @RequestParam(required = false) String comment,
@@ -88,16 +94,19 @@ public class ConfigApiController {
         return config.apply(body, format(format, contentType), user.getName(), comment);
     }
 
+    /** The stored versions, newest first. */
     @GetMapping("/versions")
     public List<ConfigStore.VersionInfo> versions() {
         return config.versions();
     }
 
+    /** One stored version with its content and diff. */
     @GetMapping("/versions/{version}")
     public ConfigStore.Version version(@PathVariable long version) {
         return config.version(version);
     }
 
+    /** Applies an earlier version again as a new version. */
     @PostMapping("/versions/{version}/restore")
     public ConfigService.Applied restore(@PathVariable long version, Authentication user) {
         return config.restore(version, user.getName());

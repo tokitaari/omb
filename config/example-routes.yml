@@ -1,9 +1,9 @@
 # Example bridge routes for the local docker-compose stack.
-# Write Camel Simple expressions as $simple{...}: Spring resolves ${...} itself and would, for
-# example, turn ${date:now:yyyy} into "now:yyyy".
+# Write Camel Simple expressions as $simple{...}. Spring resolves ${...} itself. For example, it
+# changes ${date:now:yyyy} into "now:yyyy".
 # Run with: java -jar target/omb-*.jar --spring.config.additional-location=file:config/example-routes.yml
-# The bridge does not create broker topology: the RabbitMQ of docker compose creates the queues omb.out,
-# omb.in, omb.files and omb.to.files at startup (dev/rabbitmq/definitions.json).
+# The bridge does not create broker topology. The RabbitMQ of docker compose creates the queues
+# omb.out, omb.in, omb.files and omb.to.files at startup (dev/rabbitmq/definitions.json).
 omb:
   smb:
     local:                       # referenced by SMB endpoints as "connection: local"

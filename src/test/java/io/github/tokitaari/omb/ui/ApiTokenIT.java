@@ -27,9 +27,9 @@ import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
 /**
- * Scripts call the API with bearer tokens (JWT) from the identity provider, here Keycloak's client
- * credentials flow: roles come from the token, tokens for other applications are refused, and HTTP
- * Basic can be switched off. See docs/testing/test-catalog.md (T-130).
+ * Scripts call the API with bearer tokens (JWT) from the identity provider, here the client
+ * credentials flow of Keycloak. Roles come from the token. The bridge refuses tokens for other
+ * applications. You can switch off HTTP Basic. See docs/testing/test-catalog.md (T-130).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         "omb.routes[0].id=api-route",

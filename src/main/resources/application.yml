@@ -8,13 +8,13 @@ spring:
     password: ${OMB_DB_PASSWORD}
   flyway:
     # Versioned table changes in db/migration. A database without history table (created by an
-    # earlier version with schema.sql) is marked as version 0; version 1 then adds only the tables
-    # and indexes it lacks (CREATE ... IF NOT EXISTS).
+    # earlier version with schema.sql) gets version 0. Then version 1 adds only the tables and
+    # indexes that are missing (CREATE ... IF NOT EXISTS).
     locations: classpath:db/migration
     baseline-on-migrate: true
     baseline-version: "0"
-    # Optional separate owner of the tables, e.g. from a Secret; the bridge's user then gets only the
-    # grants of db/migration/afterMigrate.sql (no UPDATE or DELETE on the audit log).
+    # Optional separate owner of the tables, for example from a Secret. Then the user of the bridge
+    # gets only the grants of db/migration/afterMigrate.sql (no UPDATE or DELETE on the audit log).
     user: ${OMB_DB_MIGRATION_USER:${spring.datasource.username}}
     password: ${OMB_DB_MIGRATION_PASSWORD:${spring.datasource.password}}
     placeholders:
@@ -30,7 +30,7 @@ spring:
 
 server:
   # Behind an ingress or reverse proxy: trust X-Forwarded-For/-Proto only from private addresses (the
-  # proxy), so redirects use https, the session cookie gets Secure and logins are throttled per client.
+  # proxy). Then redirects use https, and the session cookie gets Secure. Login throttling is for each client.
   forward-headers-strategy: native
   servlet:
     session:

@@ -14,12 +14,12 @@ import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 /**
- * Publishes to RabbitMQ and only returns once the broker has confirmed that the message was
- * routed to at least one queue and persisted.
+ * Publishes to RabbitMQ. It returns only after the broker confirmed that it routed the message to
+ * one or more queues and persisted it.
  *
- * <p>Uses publisher confirms and the {@code mandatory} flag: without them RabbitMQ accepts and
- * silently drops messages that match no queue. Any failure throws, so the route retries and the
- * source message is not acknowledged.
+ * <p>Uses publisher confirms and the {@code mandatory} flag. Without them, RabbitMQ accepts messages
+ * that match no queue and drops them without a warning. Each failure causes an exception, so the
+ * route retries and does not acknowledge the source message.
  */
 public class ReliableRabbitSender {
 
@@ -37,6 +37,7 @@ public class ReliableRabbitSender {
         this.confirmTimeout = confirmTimeout;
     }
 
+    /** Publishes the body of the exchange and waits for the confirm of the broker. Causes an exception if the broker did not route or persist the message. */
     public void send(Exchange exchange, String rabbitExchange, String routingKey) throws Exception {
         Message message = toAmqpMessage(exchange);
         CorrelationData correlation = new CorrelationData(UUID.randomUUID().toString());

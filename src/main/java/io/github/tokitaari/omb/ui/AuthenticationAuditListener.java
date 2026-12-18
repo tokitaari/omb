@@ -23,6 +23,7 @@ public class AuthenticationAuditListener {
         this.throttle = throttle;
     }
 
+    /** Records a successful login. */
     @EventListener
     public void onSuccess(AuthenticationSuccessEvent event) {
         String scheme = scheme();
@@ -36,11 +37,12 @@ public class AuthenticationAuditListener {
                 event.getAuthentication().getClass().getSimpleName());
     }
 
+    /** Records a failed login and counts it for the login throttle. */
     @EventListener
     public void onFailure(AbstractAuthenticationFailureEvent event) {
         if (event instanceof AuthenticationFailureProviderNotFoundEvent) {
-            // A provider manager without a provider for this kind of login, asked after the right one has
-            // already refused it (which is recorded): not a login attempt of its own.
+            // A provider manager without a provider for this kind of login. It gets the login after the right
+            // manager refused it (and this refusal is recorded). Thus it is not a separate login attempt.
             return;
         }
         String scheme = scheme();

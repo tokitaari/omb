@@ -17,10 +17,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * File-name expressions as written in Spring configuration: {@code $simple{...}} works, and a name
- * that SMB cannot store as a plain file (here a colon, which SMB treats as an alternate data
- * stream) is rejected instead of being written where nobody finds it. A name taken from message
- * data that would leave the target directory is parked too, and nothing is written outside.
+ * File-name expressions as you write them in Spring configuration. {@code $simple{...}} works. The
+ * bridge refuses a name that SMB cannot store as a plain file, and does not write the file where no
+ * person finds it. Here the name has a colon, which SMB uses for an alternate data stream. The bridge
+ * also parks a name from message data that goes out of the target directory. It writes nothing outside.
  * See docs/testing/test-catalog.md (T-20, T-21, T-145).
  */
 @SpringBootTest(properties = {

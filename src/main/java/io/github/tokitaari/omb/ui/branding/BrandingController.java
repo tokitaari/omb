@@ -11,13 +11,13 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Serves the theme style sheet and the configured branding files. Both are open without login,
- * because the login page shows them. URLs carry a content hash, so browsers may cache them.
+ * Serves the theme style sheet and the configured branding files. They are open without login,
+ * because the login page shows them. URLs have a content hash, so browsers can cache them.
  */
 @RestController
 public class BrandingController {
 
-    /** SVG files may hold scripts; this policy keeps them from running when the file is opened directly. */
+    /** SVG files can contain scripts. This policy stops them when a browser opens the file directly. */
     static final String SVG_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
 
     private static final CacheControl CACHE = CacheControl.maxAge(Duration.ofDays(1)).cachePublic();

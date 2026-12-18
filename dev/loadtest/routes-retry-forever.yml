@@ -1,6 +1,6 @@
-# Routes of config/loopback-test.yml with retries forever (the default of the bridge), for the
-# failure test of dev/loadtest/loadtest.py: a broker, database or share that is down for some time
-# must not move messages to the dead-letter queues. Message errors still go there at once.
+# Routes of config/loopback-test.yml with retries forever (the default of the bridge). They are for
+# the failure test of dev/loadtest/loadtest.py. A broker, database or share that is down for some
+# time must not move messages to the dead-letter queues. Message errors still go there immediately.
 # Load it after config/loopback-test.yml: the list omb.routes of the last file replaces the others.
 omb:
   routes:

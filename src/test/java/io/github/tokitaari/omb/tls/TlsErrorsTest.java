@@ -27,8 +27,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Readable explanations of TLS failures for the connection test, from the exceptions that real TLS
- * handshakes against a local server raise, and from IBM MQ reason codes. See
+ * Readable explanations of TLS failures for the connection test. They come from the exceptions of
+ * real TLS handshakes against a local server, and from IBM MQ reason codes. See
  * docs/testing/test-catalog.md (T-95).
  */
 class TlsErrorsTest {

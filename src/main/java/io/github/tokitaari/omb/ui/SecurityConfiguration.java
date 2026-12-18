@@ -69,8 +69,8 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/routes/**").hasRole(Role.OPERATOR.name())
                         .anyRequest().hasRole(Role.VIEWER.name()))
                 .formLogin(form -> form.loginPage("/login").permitAll())
-                // A browser never sends an Authorization header on its own here (the API answers 401
-                // without a Basic challenge), so requests that carry one are not cross-site forgeries.
+                // Here a browser never sends an Authorization header itself (the API gives 401 without
+                // a Basic challenge). Thus requests with this header are not cross-site forgeries.
                 .csrf(csrf -> csrf.ignoringRequestMatchers(
                         request -> request.getHeader(HttpHeaders.AUTHORIZATION) != null))
                 .logout(logout -> logout.logoutSuccessUrl("/login?logout"))
@@ -91,8 +91,8 @@ public class SecurityConfiguration {
                         .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint("/login"),
                                 request -> true));
         if (environment.getProperty("omb.api.basic-auth", Boolean.class, true)) {
-            // Scripts (CI, GitOps tooling) may call the API with HTTP Basic and local users.
-            // No Basic challenge, so browsers never prompt for and remember Basic credentials.
+            // Scripts (CI, GitOps tools) can call the API with HTTP Basic and local users.
+            // No Basic challenge, so browsers never ask for Basic credentials and never keep them.
             http.httpBasic(basic -> basic.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
         }
         if (jwtDecoder.getIfAvailable() != null) {

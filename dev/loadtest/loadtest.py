@@ -190,8 +190,8 @@ class Sender(threading.Thread):
             while not self.stop_flag:
                 payload = checker.make_payload(self.run_id, self.pair, seq, size, self.rng, sent_ns=now_ns())
                 try:
-                    # Written under a hidden name and renamed when complete, like a careful producer:
-                    # the bridge skips hidden files, so it never reads a partly written file.
+                    # Written under a hidden name and renamed when complete, as a careful producer does.
+                    # The bridge skips hidden files, so it never reads a file that is not complete.
                     temp = share + "\\" + TEMP_PREFIX + name
                     with smbclient.open_file(temp, mode="wb", port=SMB_PORT, username=SMB_USER,
                                              password=SMB_PASSWORD) as f:
