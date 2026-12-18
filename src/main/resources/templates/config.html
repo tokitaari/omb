@@ -15,13 +15,13 @@
       <a class="button secondary" th:href="@{/api/config/schema}" download="omb-config.schema.json">JSON schema</a>
     </div>
   </div>
-  <p class="hint" th:if="${editable}">Change the draft with the forms or directly as text, validate it, then apply it.
-    Only routes that change are restarted; if one cannot start, the previous configuration stays active.
-    Passwords are written as references to the Kubernetes Secret, e.g. <code>${OMB_SMB_NAS_PASSWORD}</code>.
-    The RabbitMQ and IBM MQ connections named <code>default</code> come from the deployment settings.</p>
+  <p class="hint" th:if="${editable}">Change the draft with the forms or as text. Then validate it and apply it.
+    The bridge restarts only the routes that change. If a route cannot start, the previous configuration stays active.
+    Write passwords as references to the Kubernetes Secret, for example <code>${OMB_SMB_NAS_PASSWORD}</code>.
+    The RabbitMQ and IBM MQ connections with the name <code>default</code> come from the deployment settings.</p>
   <p class="hint" th:unless="${editable}">The configuration comes from files (<code>omb.config.source=file</code>),
-    e.g. the Helm value <code>config</code> in Git. You can prepare and validate a change here, then export it and
-    roll it out through Git; applying it here needs <code>omb.config.source=database</code>.</p>
+    for example from the Helm value <code>config</code> in Git. You can prepare and validate a change here. Then
+    export it and roll it out through Git. To apply a change here, set <code>omb.config.source=database</code>.</p>
 
   <form id="workspace" th:fragment="workspace" th:action="@{/config/apply}" method="post"
         hx-target:inherited="#workspace" hx-swap:inherited="outerHTML">
@@ -210,7 +210,7 @@
         <label>Retries (-1 = forever) <input name="route.redelivery.max-redeliveries" th:value="${fields['redelivery.max-redeliveries']}" placeholder="-1"></label>
         <label>First retry after <input name="route.redelivery.initial-delay" th:value="${fields['redelivery.initial-delay']}" placeholder="1s"></label>
         <label>Longest retry interval <input name="route.redelivery.max-delay" th:value="${fields['redelivery.max-delay']}" placeholder="1m"></label>
-        <label class="wide">Also park at once, without retries (error classes, comma-separated)
+        <label class="wide">Also park immediately, without retries (error classes, comma-separated)
           <input name="route.redelivery.dead-letter-immediately-on" th:value="${fields['redelivery.dead-letter-immediately-on']}"
                  placeholder="java.lang.NumberFormatException"></label>
       </div>
@@ -272,9 +272,9 @@
         <label>or connection string reference (SAS) <input name="servicebus.connection-string"
                th:value="${fields['connection-string']}" placeholder="${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}"></label>
       </div>
-      <p class="hint">Fill in one of the two. With a namespace the bridge signs in with its workload or managed
-        identity, which needs the roles Azure Service Bus Data Sender and Data Receiver. A connection string goes into
-        the Kubernetes Secret; write only the variable here.</p>
+      <p class="hint">Fill in one of the two. With a namespace, the bridge signs in with its workload or managed
+        identity. This identity needs the roles Azure Service Bus Data Sender and Data Receiver. Put a connection
+        string into the Kubernetes Secret, and write only the variable here.</p>
       <div class="actions">
         <button type="button" class="button" th:attr="hx-post=@{/config/draft/servicebus}">Save to draft</button>
         <button type="button" class="button secondary" th:attr="hx-post=@{/config/draft/cancel}">Cancel</button>
@@ -321,7 +321,7 @@
 
     <div class="actions apply-bar" th:if="${editable}">
       <input name="comment" class="comment" placeholder="Comment for the version (what and why)" th:value="${comment}">
-      <button class="button" data-confirm="Apply the draft? Changed routes are restarted.">Apply</button>
+      <button class="button" data-confirm="Apply the draft? The bridge restarts the changed routes.">Apply</button>
     </div>
 
     <div id="result">
@@ -343,7 +343,7 @@
     </tr>
     </tbody>
   </table>
-  <p class="hint" th:unless="${editable}">Versions are kept in Git while the configuration comes from files.</p>
+  <p class="hint" th:unless="${editable}">While the configuration comes from files, Git keeps the versions.</p>
 </main>
 
 <div th:fragment="result">

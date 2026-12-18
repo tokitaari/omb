@@ -152,6 +152,6 @@ class DeadLetterRetentionIT {
 
         String page = mvc.perform(get("/routes/rt-rabbit/dead-letters").with(user("olga").roles("OPERATOR")))
                 .andReturn().getResponse().getContentAsString();
-        assertThat(page).contains("deleted <strong>3s</strong> after", "Expires ");
+        assertThat(page).contains("deletes dead letters <strong>3s</strong> after", "Expires ");
     }
 }

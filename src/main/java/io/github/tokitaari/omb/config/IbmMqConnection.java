@@ -41,7 +41,7 @@ public record IbmMqConnection(String queueManager, String channel, String connNa
     public static void checkTls(TlsSettings tls) {
         if (TlsSettings.on(tls) && EndpointDefinition.isBlank(tls.cipherSuite())) {
             throw new IllegalArgumentException("ibmmq connection with tls requires tls.cipher-suite (the CipherSpec of"
-                    + " the channel as Java name, e.g. TLS_AES_256_GCM_SHA384)");
+                    + " the channel as Java name, for example TLS_AES_256_GCM_SHA384)");
         }
     }
 
@@ -54,7 +54,7 @@ public record IbmMqConnection(String queueManager, String channel, String connNa
     @Override
     public String toString() {
         // Never print the password.
-        return "IbmMqConnection[" + queueManager + " via " + channel + " at " + connName
+        return "IbmMqConnection[" + queueManager + " channel " + channel + " at " + connName
                 + (TlsSettings.on(tls) ? ", " + tls : "") + "]";
     }
 }

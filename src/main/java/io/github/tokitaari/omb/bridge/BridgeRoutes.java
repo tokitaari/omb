@@ -172,8 +172,8 @@ public class BridgeRoutes extends RouteBuilder {
         Throwable failure = failure(exchange);
         if (MessageErrors.of(route.redelivery().deadLetterImmediatelyOn()).isMessageError(failure)) {
             exchange.setProperty(WARNED_PROPERTY, true);
-            LOG.warn("Route {}: the message itself causes this failure, so retrying will not help; give the route a"
-                    + " dead-letter endpoint, then such messages are parked at once. Failure: {}", route.id(), failure);
+            LOG.warn("Route {}: the message itself causes this failure, so retries cannot help. Give the route a"
+                    + " dead-letter endpoint. Then the bridge parks such messages immediately. Failure: {}", route.id(), failure);
         }
     }
 

@@ -157,13 +157,13 @@ class TlsErrorsTest {
     void ibmMqReasonCodes() {
         assertThat(TlsErrors.explain(new RuntimeException(
                 "JMSCMQ0001: IBM MQ call failed with compcode '2' ('MQCC_FAILED') reason '2397' ('MQRC_JSSE_ERROR')."),
-                true)).isEqualTo("IBM MQ (reason 2397): the TLS handshake failed. The channel may need TLS while the"
-                        + " connection has none, the cipher-suite may not match the channel's CipherSpec, or the queue"
+                true)).isEqualTo("IBM MQ (reason 2397): the TLS handshake failed. Possible causes: the channel needs TLS and"
+                        + " the connection has none. Or the cipher-suite does not match the channel's CipherSpec. Or the queue"
                         + " manager does not trust the client certificate. The queue manager's error log names the cause.");
         assertThat(TlsErrors.explain(new RuntimeException("reason '2398' ('MQRC_SSL_PEER_NAME_MISMATCH')"), true))
                 .isEqualTo("IBM MQ (reason 2398): the queue manager's certificate does not match peer-name.");
         assertThat(TlsErrors.explain(new RuntimeException("reason '2393' ('MQRC_SSL_INITIALIZATION_ERROR')"), true))
-                .startsWith("IBM MQ (reason 2393): TLS could not start.");
+                .startsWith("IBM MQ (reason 2393): TLS did not start.");
         assertThat(TlsErrors.explain(new RuntimeException("reason '2059' ('MQRC_Q_MGR_NOT_AVAILABLE')",
                 new RuntimeException("AMQ9503: Channel negotiation failed. [3=OMB.MTLS.SVRCONN]")), true))
                 .startsWith("IBM MQ (AMQ9503): the queue manager ended the channel negotiation.");

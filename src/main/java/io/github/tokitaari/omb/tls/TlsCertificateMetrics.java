@@ -68,7 +68,7 @@ public class TlsCertificateMetrics {
             return;
         }
         Gauge gauge = Gauge.builder(NAME, () -> earliest.getEpochSecond() - Instant.now().getEpochSecond())
-                .description("Seconds until the earliest TLS certificate of the connection expires; negative once expired")
+                .description("Seconds until the earliest TLS certificate of the connection expires; negative after it expired")
                 .baseUnit("seconds")
                 .tags("system", system, "connection", connection, "certificate", kind)
                 .register(registry);

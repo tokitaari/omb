@@ -43,7 +43,7 @@ class ExpressionPolicyTest {
     @org.junit.jupiter.api.Test
     void theErrorNamesTheRefusedPartAndWhatIsAllowed() {
         assertThat(ExpressionPolicy.check("omb.routes[2].filter", "${header.a} == ${env:X}"))
-                .containsExactly("omb.routes[2].filter: ${env:X} is not allowed. Expressions may only use body,"
+                .containsExactly("omb.routes[2].filter: ${env:X} is not allowed. Expressions can use only body,"
                         + " header.<name>, headers.<name>, date:, messageId, exchangeId, routeId, uuid,"
                         + " messageTimestamp and the string methods " + ExpressionPolicy.METHODS_TEXT + ".");
     }

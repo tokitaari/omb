@@ -30,6 +30,6 @@ class UiPropertiesTest {
         assertThatThrownBy(() -> new UiProperties.LocalUser("ada", password, Set.of(Role.ADMIN)))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("omb.ui.users: password of ada must be a bcrypt, argon2, pbkdf2 or scrypt hash with"
-                        + " its prefix, e.g. {bcrypt}$2a$10$... (create one with htpasswd -bnBC 10 \"\" <password> | tr -d ':\\n')");
+                        + " its prefix, for example {bcrypt}$2a$10$... (create one with htpasswd -bnBC 10 \"\" <password> | tr -d ':\\n')");
     }
 }

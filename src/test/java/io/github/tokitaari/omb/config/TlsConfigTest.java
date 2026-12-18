@@ -108,7 +108,7 @@ class TlsConfigTest {
                 .hasMessage("rabbitmq connection: tls.cipher-suite and tls.peer-name are IBM MQ settings");
         assertThatThrownBy(() -> new IbmMqConnection("QM2", "CH", "mq(1414)", null, null, ibm(null)))
                 .hasMessage("ibmmq connection with tls requires tls.cipher-suite (the CipherSpec of the channel"
-                        + " as Java name, e.g. TLS_AES_256_GCM_SHA384)");
+                        + " as Java name, for example TLS_AES_256_GCM_SHA384)");
         assertThat(new IbmMqConnection("QM2", "CH", "mq(1414)", null, null, ibm("TLS_AES_256_GCM_SHA384")).tls().cipherSuite())
                 .isEqualTo("TLS_AES_256_GCM_SHA384");
         // Without tls the connections stay as they were.

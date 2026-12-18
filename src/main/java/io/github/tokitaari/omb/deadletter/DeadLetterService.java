@@ -128,7 +128,7 @@ public class DeadLetterService {
         DeadLetterStore store = store(routeId);
         if (!canResend(routeId)) {
             throw new IllegalArgumentException("dead letters of route " + routeId + " cannot be resent: the source is a"
-                    + " Service Bus topic, and resending would reach every subscription; delete them or send them"
+                    + " Service Bus topic. A resend goes to every subscription. Delete them, or send them"
                     + " to the topic yourself");
         }
         boolean found;

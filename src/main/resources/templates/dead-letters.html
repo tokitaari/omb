@@ -9,24 +9,24 @@
   <p class="hint">
     Parked in <code th:text="${route.deadLetter}">dlq</code>.
     <span th:if="${resendable}">"Resend" writes the message back to
-    <code th:text="${route.source}">source</code>, where it is processed again behind the messages already waiting.</span>
-    <span th:unless="${resendable}">The source <code th:text="${route.source}">source</code> is a Service Bus topic:
-    resending would reach every subscription, so dead letters can only be deleted here.</span>
-    Showing at most <span th:text="${pageSize}">100</span>, oldest first.
-    <span th:if="${retention}">Dead letters are deleted <strong th:text="${retentionText}">30d</strong> after they
-      were parked.</span>
-    <span th:unless="${retention}" th:text="${resendable} ? 'Dead letters are kept until they are resent or deleted.'
-          : 'Dead letters are kept until they are deleted.'">Dead letters are kept until they are resent or deleted.</span>
+    <code th:text="${route.source}">source</code>. The bridge then processes it again, after the messages that wait there.</span>
+    <span th:unless="${resendable}">The source <code th:text="${route.source}">source</code> is a Service Bus topic.
+    A resend goes to every subscription, so you can only delete dead letters here.</span>
+    The list shows at most <span th:text="${pageSize}">100</span>, oldest first.
+    <span th:if="${retention}">The bridge deletes dead letters <strong th:text="${retentionText}">30d</strong> after
+      it parked them.</span>
+    <span th:unless="${retention}" th:text="${resendable} ? 'The bridge keeps dead letters until you resend or delete them.'
+          : 'The bridge keeps dead letters until you delete them.'">The bridge keeps dead letters until you resend or delete them.</span>
   </p>
   <p class="hint" th:unless="${sharedWith.isEmpty()}">
     Shared with route<span th:if="${sharedWith.size() > 1}">s</span>
     <th:block th:each="other, it : ${sharedWith}"><code th:text="${other}">other</code><span th:unless="${it.last}">, </span></th:block>:
-    only the dead letters of this route are shown, resent, deleted and expired here.
+    this page shows, resends, deletes and expires only the dead letters of this route.
     <span th:if="${unassigned > 0}"><strong th:text="${unassigned == 1}
         ? '1 message in this queue belongs to none of these routes'
         : ${unassigned} + ' messages in this queue belong to none of these routes'">1 message</strong>
-      (no or an unknown <code>ombDeadLetterRoute</code>); it is not shown here and is left in place.
-      Remove it with the tools of the message broker.</span>
+      (no or an unknown <code>ombDeadLetterRoute</code>). This page does not show these messages and does
+      not change them. Remove them with the tools of the message broker.</span>
   </p>
   <p th:if="${deadLetters.isEmpty()}" class="empty">No dead letters.</p>
   <article class="card" th:each="d : ${deadLetters}">
@@ -36,7 +36,7 @@
       <span th:if="${retention != null and d.parkedAt != null}"
             th:text="'Expires ' + ${#temporals.format(d.parkedAt.plus(retention), 'yyyy-MM-dd HH:mm', 'UTC')} + ' UTC'">Expires</span>
       <span class="badge" th:if="${d.headers['ombDeadLetterKind'] == 'message-error'}"
-            title="The message itself caused the failure, so it was parked after the first attempt">Message error, not retried</span>
+            title="The message itself caused the failure, so the bridge parked it after the first attempt">Message error, not retried</span>
       <span th:if="${d.headers['ombDeadLetterAttempts'] != null}"
             th:text="${d.headers['ombDeadLetterAttempts']} + (${d.headers['ombDeadLetterAttempts'] == '1'} ? ' attempt' : ' attempts')">3 attempts</span>
       <span class="actions">
@@ -60,8 +60,8 @@
       <pre th:if="${printable}" th:text="${d.displayText()}">body</pre>
       <pre th:unless="${printable}" class="hex" th:text="${d.hexDump()}">hex</pre>
       <p class="hint" th:if="${d.truncated()}"
-         th:text="${printable} ? 'Only the first 64 KB are shown. Download the message for all of it.'
-                : 'Only the first 4 KB are shown. Download the message for all of it.'">truncated</p>
+         th:text="${printable} ? 'This view shows only the first 64 KB. Download the message to see all of it.'
+                : 'This view shows only the first 4 KB. Download the message to see all of it.'">truncated</p>
       </th:block>
       <table class="headers">
         <tr th:each="h : ${d.headers}"><td th:text="${h.key}">k</td><td th:text="${h.value}">v</td></tr>

@@ -28,7 +28,7 @@ public record BridgeRouteDefinition(
         // Ids appear in URLs, metric labels and Camel endpoint names.
         if (!id.matches("[A-Za-z0-9._-]{1,100}")) {
             throw new IllegalArgumentException("route id '" + id
-                    + "' may only contain letters, digits, '.', '_' and '-' (at most 100 characters)");
+                    + "' can contain only letters, digits, '.', '_' and '-' (at most 100 characters)");
         }
         if (source == null) {
             throw new IllegalArgumentException("route '" + id + "' requires a source");
@@ -67,7 +67,7 @@ public record BridgeRouteDefinition(
         redelivery = redelivery == null ? RedeliveryPolicy.DEFAULT : redelivery;
         if (!redelivery.retriesForever() && deadLetter == null) {
             throw new IllegalArgumentException("route '" + id
-                    + "': a finite max-redeliveries requires a dead-letter endpoint, otherwise messages would be lost");
+                    + "': a finite max-redeliveries requires a dead-letter endpoint. Without it, messages are lost");
         }
     }
 }

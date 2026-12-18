@@ -54,6 +54,11 @@ change.
   Simplified Technical English (#66). Each type and each public method of the main code now has a
   Javadoc comment. The new test `CommentStyleTest` examines the sentence length and the approved
   words of the comments, and finds missing Javadoc comments.
+- The texts of the web UI, the error and log messages and the metric descriptions are now in
+  Simplified Technical English (#67). For example, the dead letter page now says that the bridge
+  keeps dead letters until you resend or delete them. The new test `UiTextStyleTest` examines
+  these texts and the notes of the Helm chart. The GitHub release pages of 0.1.0 to 0.3.6 now show the
+  STE text of this changelog.
 
 ### Fixed
 - The inventory example in the README of the Ansible collection used the environment variable

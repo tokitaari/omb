@@ -42,8 +42,8 @@ public class ApiTokens implements Converter<Jwt, AbstractAuthenticationToken> {
     public static void checkAudiences(String issuerUri, List<String> audiences) {
         if (issuerUri != null && !issuerUri.isBlank() && (audiences == null || audiences.isEmpty())) {
             throw new IllegalStateException("spring.security.oauth2.resourceserver.jwt.audiences is required with an"
-                    + " issuer-uri: name the audience of tokens meant for the bridge (e.g. api://omb), so tokens the"
-                    + " identity provider issued for other applications are refused");
+                    + " issuer-uri. Name the audience of the tokens for the bridge (for example api://omb). Then the bridge"
+                    + " refuses tokens that the identity provider issued for other applications");
         }
     }
 }
