@@ -26,6 +26,10 @@ change.
   (`omb.done-retention.interval`). The bridge writes each deletion to the audit log, and
   `omb_done_files_expired_total` counts it. The configuration editor has the field "Delete moved
   files after". Without `done-retention`, the bridge keeps all moved files, as before.
+- The manual workflow *Release notes* (#65). It puts the current CHANGELOG section of each
+  released version on its GitHub release page and keeps the *Installation* block. Use it after a
+  change to the text of released versions, for example the STE rewrite of this changelog (#63).
+  The script `dev/update-release-notes.sh` does the work. `docs/releasing.md` gives the steps.
 
 ### Changed
 - An SMB source moves a delivered file to `.done/<yyyy-MM-dd>` instead of `.done` (#61). The date
