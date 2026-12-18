@@ -7,13 +7,13 @@ import java.util.stream.Collectors;
 import io.github.tokitaari.omb.bridge.DeadLetterDetails;
 
 /**
- * Which messages of a dead-letter endpoint belong to a route. In an endpoint of its own a route
- * owns every message ({@link #ALL}). In an endpoint shared with other routes it owns only the
- * messages whose header {@code ombDeadLetterRoute} names it; messages that name none of the
- * sharing routes are <em>unassigned</em> and left alone.
+ * Which messages of a dead-letter endpoint belong to a route. In its own endpoint, a route owns each
+ * message ({@link #ALL}). In an endpoint that it shares with other routes, it owns only the messages
+ * whose header {@code ombDeadLetterRoute} names it. Messages that name none of the sharing routes
+ * are <em>unassigned</em>, and the bridge does not touch them.
  *
  * @param route the route, or null for an endpoint of its own
- * @param group all routes sharing the endpoint, the route included
+ * @param group all routes that share the endpoint, the route included
  */
 record RouteFilter(String route, List<String> group) {
 

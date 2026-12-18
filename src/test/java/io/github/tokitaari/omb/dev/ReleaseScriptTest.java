@@ -15,9 +15,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * {@code dev/release.sh} keeps the versions of the jar, the Helm chart, the CHANGELOG and the git
- * tag equal and tells the release workflow when to release. Each test builds a small project in a
- * temporary folder (pom.xml, Chart.yaml, CHANGELOG.md, git repository) and runs the script on it;
- * the last test runs it on this repository. See docs/testing/test-catalog.md (T-139 to T-142, T-187).
+ * tag equal. It tells the release workflow when to release. Each test makes a small project in a
+ * temporary folder (pom.xml, Chart.yaml, CHANGELOG.md, git repository) and runs the script on it.
+ * The last test runs it on this repository. See docs/testing/test-catalog.md (T-139 to T-142, T-187).
  */
 class ReleaseScriptTest {
 
@@ -53,7 +53,7 @@ class ReleaseScriptTest {
         project("0.2.0", "0.2.0", "0.1.0", changelog("", "0.1.0"));
         assertThat(run("check").output()).contains("Chart.yaml", "appVersion 0.1.0");
 
-        // Skips a version: after 0.1.0 only 0.1.1, 0.2.0 or 1.0.0 may follow.
+        // Skips a version: after 0.1.0, only 0.1.1, 0.2.0 or 1.0.0 can follow.
         project("0.3.0", "0.3.0", "0.3.0", changelog("", "0.1.0"));
         assertThat(run("check").output()).contains("0.3.0", "0.1.1, 0.2.0 or 1.0.0");
 
@@ -103,7 +103,7 @@ class ReleaseScriptTest {
         assertThat(run("pr-check").code()).isOne();
     }
 
-    // T-141 A cut version is released once; afterwards pull requests must raise the version
+    // T-141 A cut version is released one time; after that, pull requests must increase the version
     @Test
     void aCutVersionIsReleasedOnceAndThenTheVersionMustBeRaised() throws Exception {
         project("0.2.0", "0.2.0", "0.2.0", changelog("", "0.2.0", "0.1.0"));

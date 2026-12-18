@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Keeps the versions of the jar (pom.xml), the Helm chart (Chart.yaml), the Ansible collection, CHANGELOG.md and the git tag
-# equal, and tells the release workflow when to release. See docs/releasing.md.
+# Keeps the versions of the jar (pom.xml), the Helm chart (Chart.yaml), the Ansible collection,
+# CHANGELOG.md and the git tag equal. Tells the release workflow when to release. See docs/releasing.md.
 #
 # Usage: dev/release.sh [-C <project folder>] <command>
 #   version          print the version in pom.xml

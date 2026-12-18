@@ -2,25 +2,26 @@
 # End-to-end test of the Ansible role tokitaari.omb.omb_rhel (Podman Quadlet). See
 # docs/testing/test-catalog.md (T-180 to T-186, T-200).
 #
-# Runs a systemd container with Podman 5 as the target host, loads the images into its Podman,
-# applies the role with a PostgreSQL container and a RabbitMQ route, and checks the result.
+# The script runs a systemd container with Podman 5 as the target host and loads the images into
+# its Podman. It applies the role with a PostgreSQL container and a RabbitMQ route, and checks the
+# result.
 # Target hosts: HOST_IMAGE=omb-e2e/systemd-podman (default, e2e/rhel/Dockerfile, Ubuntu) or
-# HOST_IMAGE=omb-e2e/rocky9 (e2e/rhel/Dockerfile.rocky9, Rocky Linux 9: also checks the role's dnf
-# and firewalld tasks, T-200).
-# SELinux cannot be enforcing in a container. TARGET=local runs everything on this machine instead,
-# as root on a RHEL 9, Rocky Linux 9 or AlmaLinux 9 host or VM, and then also checks SELinux (T-203);
-# docs/testing/rhel-vm.md describes the VM. It pulls the published images, so the version in
-# pom.xml must be released: run it from a checkout of a release tag.
-# When OpenSCAP and the SCAP Security Guide are installed (the CIS Level 2 VM of
-# e2e/rhel/rocky9-cis-l2.ks), TARGET=local also scans the CIS Level 2 Server profile (with the waivers
-# of e2e/rhel/cis-tailoring.xml) before and after the run and fails when the role breaks a rule that
-# passed before (T-205). The results go to
-# cis-results/. CIS_SCAN=0 turns the scan off, CIS_SCAN=1 makes it necessary.
-# Prerequisites (container): docker, ansible-playbook with the collections containers.podman and
-# ansible.posix (pip install ansible), the image omb:<version in pom.xml>,
-# rabbitmq:4.4.1-management and the PostgreSQL image of the role's defaults, registry:3.
+# HOST_IMAGE=omb-e2e/rocky9 (e2e/rhel/Dockerfile.rocky9, Rocky Linux 9). Rocky Linux 9 also checks
+# the dnf and firewalld tasks of the role (T-200).
+# SELinux cannot be enforcing in a container. TARGET=local runs all steps on this machine. Use it as
+# root on a RHEL 9, Rocky Linux 9 or AlmaLinux 9 host or VM. Then the script also checks SELinux
+# (T-203). docs/testing/rhel-vm.md describes the VM. The script pulls the published images, so the
+# version in pom.xml must be released. Run it from a checkout of a release tag.
+# OpenSCAP and the SCAP Security Guide are installed on the CIS Level 2 VM of
+# e2e/rhel/rocky9-cis-l2.ks. With them, TARGET=local also scans the CIS Level 2 Server profile
+# (with the waivers of e2e/rhel/cis-tailoring.xml) before and after the run. The test fails when the
+# role breaks a rule that passed before (T-205). The results go to cis-results/. CIS_SCAN=0
+# switches the scan off. CIS_SCAN=1 makes it necessary.
+# Prerequisites (container): docker, and ansible-playbook with the collections containers.podman
+# and ansible.posix (pip install ansible). The images omb:<version in pom.xml>,
+# rabbitmq:4.4.1-management, registry:3 and the PostgreSQL image of the role defaults.
 # Prerequisites (local): root, ansible-playbook with the same collections, python3, curl.
-# Usage: e2e/rhel-quadlet-e2e.sh          (keeps the container omb-rhel afterwards for inspection)
+# Usage: e2e/rhel-quadlet-e2e.sh          (keeps the container omb-rhel after the run)
 #        sudo TARGET=local e2e/rhel-quadlet-e2e.sh   (on a VM: sudo e2e/rhel-vm-test.sh)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -221,8 +222,8 @@ pass "T-184 duplicate dropped after restart, dump in /var/lib/omb/backup, backup
 
 step "T-185 A failing health check restarts the bridge"
 before=$(on systemctl show omb.service -p NRestarts --value)
-# Freeze the JVM with SIGSTOP (podman pause would also suspend the health checks): the probe's
-# HTTP request gets no answer and times out.
+# Stop the JVM with SIGSTOP (podman pause also stops the health checks). The HTTP request of the
+# probe gets no answer and times out.
 on kill -STOP "$(on podman inspect --format '{{.State.Pid}}' omb)"
 eventually 240 restarted_since "$before" || fail "not restarted"
 eventually 240 bridge_healthy || fail "not healthy again"

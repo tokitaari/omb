@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Pushes a packaged Helm chart to an OCI registry and prints the pushed reference with its digest
+# Pushes a packaged Helm chart to an OCI registry. It shows the pushed reference with its digest
 # (<repository>/<chart>@sha256:...), which the release workflow signs with cosign. See docs/releasing.md.
 # Usage: dev/publish-chart.sh <chart .tgz> <oci://registry/path> [--plain-http]
-#   e.g. dev/publish-chart.sh dist/omb-0.3.0.tgz oci://ghcr.io/tokitaari/charts
+#   dev/publish-chart.sh dist/omb-0.3.0.tgz oci://ghcr.io/tokitaari/charts
 # Log in first: helm registry login <registry>.
-# ghcr.io sometimes refuses to tag a manifest it has just received ("failed to perform "Tag" on
-# destination: sha256:...: not found"), so a failed push is tried again: up to OMB_PUSH_ATTEMPTS
-# times (default 5), waiting OMB_PUSH_RETRY_DELAY seconds (default 10) times the attempt number.
-# Pushing the same chart again is safe: the registry stores the same content under the same digest.
+# Sometimes ghcr.io refuses to tag a manifest that it received a short time before ("failed to
+# perform "Tag" on destination: sha256:...: not found"). Thus the script tries a failed push again.
+# It tries up to OMB_PUSH_ATTEMPTS times (default 5). Before each new try, it waits
+# OMB_PUSH_RETRY_DELAY seconds (default 10) multiplied by the attempt number.
+# A second push of the same chart is safe: the registry stores the same content under the same digest.
 set -euo pipefail
 [ $# -ge 2 ] || { sed -n '2,6p' "$0" >&2; exit 2; }
 chart=$1 repository=${2%/}

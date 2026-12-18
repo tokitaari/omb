@@ -12,9 +12,9 @@ import io.github.tokitaari.omb.bridge.DeadLetterDetails;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 
 /**
- * Dead letters in a RabbitMQ queue. RabbitMQ cannot browse, so messages are fetched without
- * acknowledgement and then rejected with requeue, which returns them to their original position.
- * (Closing the channel is not enough: Spring caches channels, so they would stay unacknowledged.)
+ * Dead letters in a RabbitMQ queue. RabbitMQ cannot browse. Thus the store gets messages without
+ * acknowledgement, and then rejects them with requeue. This puts them back at their original position.
+ * A close of the channel is not sufficient: Spring caches channels, so they stay unacknowledged.
  */
 class RabbitMqDeadLetterStore implements DeadLetterStore {
 

@@ -32,9 +32,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * Service Bus dead letters: parked in a Service Bus queue with their failure details, listed,
- * deleted, resent and expired; and dead letters of Service Bus sources resent to the source,
- * with their session. See docs/testing/test-catalog.md (T-79).
+ * Service Bus dead letters. The bridge parks them in a Service Bus queue with their failure details.
+ * The tests list, delete, resend and expire them. The bridge resends dead letters of Service Bus
+ * sources to the source, with their session. See docs/testing/test-catalog.md (T-79).
  */
 @SpringBootTest(properties = {
         // RabbitMQ source, missing target, dead letters in Service Bus queue sb.dlq.
@@ -57,7 +57,7 @@ import org.springframework.test.context.DynamicPropertySource;
         "omb.routes[1].redelivery.max-redeliveries=0",
         "omb.routes[1].dead-letter.type=rabbitmq",
         "omb.routes[1].dead-letter.queue=omb.sbdl.dlq",
-        // Topic source: resending would reach every subscription, so it is refused; retention 3 s.
+        // Topic source: a resend goes to each subscription, so the bridge refuses it; retention 3 s.
         "omb.routes[2].id=from-topic",
         "omb.routes[2].source.type=servicebus",
         "omb.routes[2].source.connection=test",
@@ -146,8 +146,8 @@ class ServiceBusDeadLetterIT {
         assertThatThrownBy(() -> deadLetters.delete("to-sb-dlq", parked.get(2).id()))
                 .isInstanceOf(DeadLetterNotFoundException.class);
 
-        // sb.dlq allows two deliveries: the takes above must not use them up (dl-2 was passed three
-        // times), or Service Bus would have moved it to its own dead-letter queue.
+        // sb.dlq allows two deliveries. The takes above must not use them up (they passed dl-2 three
+        // times). If they did, Service Bus moved dl-2 to its own dead-letter queue.
         assertThat(serviceBusDeadLetterQueue("sb.dlq")).as("nothing moved by Service Bus itself").isEmpty();
 
         // Resent to RabbitMQ, the message fails again and is parked again under a new id.

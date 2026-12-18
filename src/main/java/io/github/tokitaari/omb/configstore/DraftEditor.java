@@ -10,11 +10,11 @@ import io.github.tokitaari.omb.config.ConfigFormat;
 import io.github.tokitaari.omb.config.OmbProperties;
 
 /**
- * Applies the forms of the configuration editor to the draft text. The draft must be valid; the
- * result is written in canonical form (comments in the text are not kept).
+ * Applies the forms of the configuration editor to the draft text. The draft must be valid. The
+ * result is in canonical form, and comments in the text are lost.
  *
- * <p>Form fields are named by their path below the route or connection, e.g. {@code id},
- * {@code source.queue} or {@code redelivery.max-delay}; empty fields are left out.
+ * <p>The names of the form fields are their path below the route or connection, for example
+ * {@code id}, {@code source.queue} or {@code redelivery.max-delay}. The editor leaves out empty fields.
  */
 public class DraftEditor {
 
@@ -42,6 +42,7 @@ public class DraftEditor {
         });
     }
 
+    /** Removes the route with this id from the draft. */
     public Edit removeRoute(String draft, ConfigFormat format, String id) {
         return change(draft, format, tree -> {
             List<Object> routes = routes(tree);
@@ -65,6 +66,7 @@ public class DraftEditor {
         });
     }
 
+    /** Removes the SMB connection from the draft. Refused while a route uses it. */
     public Edit removeSmb(String draft, ConfigFormat format, String name) {
         return change(draft, format, tree -> smb(tree).remove(name));
     }
@@ -82,6 +84,7 @@ public class DraftEditor {
         });
     }
 
+    /** Removes the Service Bus connection from the draft. Refused while a route uses it. */
     public Edit removeServiceBus(String draft, ConfigFormat format, String name) {
         return change(draft, format, tree -> {
             servicebus(tree).remove(name);
@@ -96,10 +99,12 @@ public class DraftEditor {
         return putNamed(draft, format, "rabbitmq", originalName, fields);
     }
 
+    /** Removes the named RabbitMQ connection from the draft. Refused while a route uses it. */
     public Edit removeRabbitMq(String draft, ConfigFormat format, String name) {
         return removeNamed(draft, format, "rabbitmq", name);
     }
 
+    /** The form fields of a named RabbitMQ connection in the draft. */
     public Map<String, String> rabbitMqFields(String draft, ConfigFormat format, String name) {
         return namedFields(draft, format, "rabbitmq", name);
     }
@@ -109,10 +114,12 @@ public class DraftEditor {
         return putNamed(draft, format, "ibmmq", originalName, fields);
     }
 
+    /** Removes the named IBM MQ connection from the draft. Refused while a route uses it. */
     public Edit removeIbmMq(String draft, ConfigFormat format, String name) {
         return removeNamed(draft, format, "ibmmq", name);
     }
 
+    /** The form fields of a named IBM MQ connection in the draft. */
     public Map<String, String> ibmMqFields(String draft, ConfigFormat format, String name) {
         return namedFields(draft, format, "ibmmq", name);
     }
@@ -159,11 +166,11 @@ public class DraftEditor {
     }
 
     /**
-     * The TLS part of a RabbitMQ or IBM MQ connection form: the field {@code tls} chooses
-     * {@code off} (no tls block, even if fields are filled), {@code on} or {@code kept} (the
-     * settings are kept with {@code enabled: false}); the checkbox {@code tls.verify-hostname}
-     * sends {@code true} when ticked and nothing otherwise. Without a {@code tls} field the
-     * fields are taken as they are.
+     * The TLS part of a RabbitMQ or IBM MQ connection form. The field {@code tls} has three values:
+     * {@code off} (no tls block, also if fields are filled), {@code on}, or {@code kept} (the
+     * settings stay with {@code enabled: false}). The checkbox {@code tls.verify-hostname} sends
+     * {@code true} when it is ticked, and nothing when it is clear. Without a {@code tls} field,
+     * the editor uses the fields as they are.
      */
     static Map<String, String> tlsFields(Map<String, String> fields) {
         String mode = fields.get("tls");
@@ -200,6 +207,7 @@ public class DraftEditor {
         return (Map<String, Object>) settings.computeIfAbsent("connections", key -> new LinkedHashMap<>());
     }
 
+    /** The form fields of a Service Bus connection in the draft. */
     public Map<String, String> serviceBusFields(String draft, ConfigFormat format, String name) {
         ConfigCodec.Result read = codec.read(draft, format);
         if (!read.valid() || !read.config().servicebus().containsKey(name)) {
@@ -222,6 +230,7 @@ public class DraftEditor {
         return index < 0 ? Map.of() : flatten(routes.get(index));
     }
 
+    /** The form fields of an SMB connection in the draft. */
     public Map<String, String> smbFields(String draft, ConfigFormat format, String name) {
         ConfigCodec.Result read = codec.read(draft, format);
         if (!read.valid() || !read.config().smb().containsKey(name)) {

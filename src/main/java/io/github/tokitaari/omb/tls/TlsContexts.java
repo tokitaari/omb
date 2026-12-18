@@ -28,9 +28,9 @@ import io.github.tokitaari.omb.config.TlsSettings;
 import org.springframework.boot.ssl.pem.PemContent;
 
 /**
- * Builds SSL contexts from {@link TlsSettings}: the trusted certificate authority from a PEM file or
- * a PKCS12 truststore, and for mutual TLS the client certificate and key from PEM files or a PKCS12
- * keystore. Errors name the setting and the file, never a password.
+ * Builds SSL contexts from {@link TlsSettings}. The trusted certificate authority comes from a PEM
+ * file or a PKCS12 truststore. For mutual TLS, the client certificate and key come from PEM files or
+ * a PKCS12 keystore. Errors name the setting and the file, never a password.
  */
 public final class TlsContexts {
 

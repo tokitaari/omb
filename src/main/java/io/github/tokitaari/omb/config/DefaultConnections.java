@@ -18,12 +18,13 @@ public record DefaultConnections(boolean rabbitMq, boolean ibmMq) {
     /** Both default connections switched on, as before these settings existed. */
     public static final DefaultConnections ON = new DefaultConnections(true, true);
 
+    /** Reads from the environment which default connections are on. */
     public static DefaultConnections of(Environment environment) {
         return new DefaultConnections(environment.getProperty(RABBITMQ_ENABLED, Boolean.class, true),
                 environment.getProperty(IBMMQ_ENABLED, Boolean.class, true));
     }
 
-    /** Whether the endpoint may use its connection: always, unless it is a switched-off default connection. */
+    /** Whether the endpoint can use its connection: always, if it is not a default connection that is off. */
     public boolean allows(EndpointDefinition endpoint) {
         return problem(endpoint) == null;
     }

@@ -1,6 +1,6 @@
-# Argo CD: the Helm chart repository of Open Message Bridge on ghcr.io (OCI). Apply once in the
-# namespace of Argo CD. The package is public, so no credentials are needed; for a private mirror add
-# "username" and "password" (or keep this Secret in your secret store).
+# Argo CD: the Helm chart repository of Open Message Bridge on ghcr.io (OCI). Apply it one time in
+# the namespace of Argo CD. The package is public, so it needs no credentials. For a private mirror,
+# add "username" and "password" (or keep this Secret in your secret store).
 apiVersion: v1
 kind: Secret
 metadata:

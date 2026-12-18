@@ -49,7 +49,7 @@ class RockyCisKickstartTest(unittest.TestCase):
         self.assertIn("ssh", handler.firewall.services)
 
     def test_applies_cis_level2_server_profile_after_installation(self):
-        # The installer image of Rocky Linux has no SCAP Security Guide, so the OpenSCAP add-on
+        # The installer image of Rocky Linux has no SCAP Security Guide. Thus the OpenSCAP add-on
         # stops with "SCAP Security Guide not found on the system". %post applies the profile.
         self.assertNotRegex(text(), r"(?m)^%addon com_redhat_oscap")
         handler = parse()

@@ -13,10 +13,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Puts a new configuration into operation without a restart. Only changed and removed routes are
- * stopped (messages in progress are finished first) and only added and changed routes are built
- * and started; all other routes keep running untouched. If a route cannot be built or started,
- * the previous routes are put back and the change fails as a whole.
+ * Puts a new configuration into operation without a restart. The manager stops only changed and
+ * removed routes, after it finishes the messages in progress. It builds and starts only added and
+ * changed routes. All other routes continue to run with no change. If a route cannot be built or
+ * started, the manager puts the previous routes back, and the full change fails.
  */
 public class RouteManager {
 
@@ -36,7 +36,7 @@ public class RouteManager {
     /**
      * Switches from {@code before} to {@code after} (both resolved).
      *
-     * @throws ConfigApplyException if a route could not be started; the routes of {@code before} run again
+     * @throws ConfigApplyException if a route did not start; the routes of {@code before} run again
      */
     public synchronized RouteChanges apply(OmbProperties before, OmbProperties after) {
         RouteChanges changes = RouteChanges.between(before, after);

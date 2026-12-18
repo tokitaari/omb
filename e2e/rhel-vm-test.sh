@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # The VM test of the role omb_rhel in one command: docs/testing/rhel-vm.md, procedure 2.
-# Run it on a RHEL 9, Rocky Linux 9 or AlmaLinux 9 VM from a checkout of a release tag, after
-# you installed Ansible as your user:
+# Run it on a RHEL 9, Rocky Linux 9 or AlmaLinux 9 VM from a checkout of a release tag. First
+# install Ansible as your user:
 #
 #     python3.12 -m pip install ansible
 #     sudo e2e/rhel-vm-test.sh
 #
-# It uses the Ansible in ~/.local of the user who started sudo (PYTHONUSERBASE), or else an
-# ansible-playbook on the PATH of root. It runs e2e/rhel-quadlet-e2e.sh with TARGET=local and
-# CIS_SCAN=1, writes the output to e2e-cis.log and gives e2e-cis.log and cis-results/ to the user
-# who started sudo. The exit code is the exit code of the end-to-end test.
+# The script uses the Ansible in ~/.local of the user who started sudo (PYTHONUSERBASE). If there
+# is none, it uses an ansible-playbook on the PATH of root. It runs e2e/rhel-quadlet-e2e.sh with
+# TARGET=local and CIS_SCAN=1 and writes the output to e2e-cis.log. It gives e2e-cis.log and
+# cis-results/ to the user who started sudo. The exit code is the exit code of the end-to-end test.
 # Tests: e2e/rhel/tests/test_vm_test_script.py (T-206).
 set -uo pipefail
 

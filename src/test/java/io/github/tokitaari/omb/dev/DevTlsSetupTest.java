@@ -28,10 +28,10 @@ import org.springframework.mock.env.MockEnvironment;
 import org.yaml.snakeyaml.Yaml;
 
 /**
- * The local TLS setup fits together: {@code dev/tls/generate-certs.sh} creates a CA, server
- * certificates for the TLS brokers and a client certificate that the bridge can read, the compose
- * profile {@code tls} mounts them where the brokers expect them, and {@code config/dev-tls.yml}
- * uses them. See docs/testing/test-catalog.md (T-93).
+ * The local TLS setup agrees. {@code dev/tls/generate-certs.sh} creates a CA, server certificates
+ * for the TLS brokers, and a client certificate that the bridge can read. The compose profile
+ * {@code tls} mounts them where the brokers look for them. {@code config/dev-tls.yml} uses them.
+ * See docs/testing/test-catalog.md (T-93).
  */
 class DevTlsSetupTest {
 

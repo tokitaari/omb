@@ -15,9 +15,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * A message that arrives again with the same source message id (for example after a crash between
- * delivery and acknowledgement) is delivered only once. Processed ids are stored in PostgreSQL so
- * this survives restarts. See docs/testing/test-catalog.md (T-14, T-15).
+ * A message can arrive again with the same source message id, for example after a crash between
+ * delivery and acknowledgement. The bridge delivers it only one time. PostgreSQL stores the processed
+ * ids, so this also works after restarts. See docs/testing/test-catalog.md (T-14, T-15).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=dedup",

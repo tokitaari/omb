@@ -40,8 +40,8 @@ class CisScanTest(unittest.TestCase):
             return f.read().strip()
 
     def test_scans_with_the_path_of_root_not_the_path_of_the_user(self):
-        # root_path_all_dirs and no_dirs_unowned_by_root check the PATH of the scan. sudo with the
-        # user's Ansible put ~/.local/bin and missing folders in it (first CIS Level 2 VM run).
+        # The rules root_path_all_dirs and no_dirs_unowned_by_root check the PATH of the scan. In the
+        # first CIS Level 2 VM run, the Ansible of the user put ~/.local/bin and missing folders in it.
         result = self.scan(0)
         self.assertIn("done", result.stdout, result.stdout + result.stderr)
         self.assertEqual("/usr/sbin:/usr/bin", self.read("path"))

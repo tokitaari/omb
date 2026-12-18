@@ -13,10 +13,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * The web UI works with htmx 4: the settings it needs are in the page, events have their htmx 4 names
- * and nothing relies on attribute inheritance, which htmx 4 does only for attributes marked
- * ":inherited". The behaviour of the pages is checked live (manual live checks of the htmx 4 migration).
- * See docs/testing/test-catalog.md (T-191).
+ * The web UI works with htmx 4. The page has the settings that it needs, and events have their
+ * htmx 4 names. Nothing uses attribute inheritance, because htmx 4 does this only for attributes
+ * marked ":inherited". The manual live checks of the htmx 4 migration check the behavior of the
+ * pages. See docs/testing/test-catalog.md (T-191).
  */
 class HtmxSetupTest {
 
@@ -41,7 +41,7 @@ class HtmxSetupTest {
                 .contains("\"includeIndicatorCSS\":false")
                 // Error responses (such as 401 after the session ended) are not swapped into the page.
                 .contains("\"noSwap\":[204,304,\"4xx\",\"5xx\"]")
-                // No time limit, as in htmx 2: a connection test may take longer than a minute.
+                // No time limit, as in htmx 2: a connection test can take longer than a minute.
                 .contains("\"defaultTimeout\":0")
                 // Names of htmx 2 that htmx 4 ignores.
                 .doesNotContain("includeIndicatorStyles", "allowEval", "allowScriptTags");
@@ -81,9 +81,9 @@ class HtmxSetupTest {
 
     @Test
     void plainButtonsStillSendTheirNameAndValue() throws IOException {
-        // htmx 2 sent the name and value of the clicked button; htmx 4 does so only for submit buttons.
-        // The Edit and Remove buttons (type="button", name="id" or name="name") stay plain buttons, so
-        // that Enter in a field does not trigger the first of them; omb.js adds their value.
+        // htmx 2 sent the name and value of the clicked button. htmx 4 does this only for submit buttons.
+        // The Edit and Remove buttons (type="button", name="id" or name="name") stay plain buttons.
+        // Thus Enter in a field does not start the first of them. omb.js adds their value.
         Pattern button = Pattern.compile("<button\\b[^>]*>", Pattern.DOTALL);
         int named = 0;
         try (Stream<Path> files = Files.list(TEMPLATES)) {

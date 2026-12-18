@@ -3,14 +3,14 @@ package io.github.tokitaari.omb.config;
 import java.time.Duration;
 
 /**
- * How often and how fast a failing message is retried before it is moved to the dead-letter
+ * How often and how fast the bridge retries a failing message before it moves it to the dead-letter
  * endpoint. Retries use exponential back-off from {@code initialDelay} up to {@code maxDelay}.
  *
  * @param maxRedeliveries retries after the first attempt; {@code -1} (default) retries forever
  * @param initialDelay    delay before the first retry, default 1 s
- * @param maxDelay        upper bound for the back-off delay, default 1 min
- * @param deadLetterImmediatelyOn error classes (fully qualified, subclasses included) that are
- *                        parked at once like the built-in message errors, without retries
+ * @param maxDelay        upper limit for the back-off delay, default 1 min
+ * @param deadLetterImmediatelyOn error classes (fully qualified, subclasses included) that the bridge
+ *                        parks immediately without retries, as the built-in message errors
  */
 public record RedeliveryPolicy(Integer maxRedeliveries, Duration initialDelay, Duration maxDelay,
         java.util.List<String> deadLetterImmediatelyOn) {
@@ -39,6 +39,7 @@ public record RedeliveryPolicy(Integer maxRedeliveries, Duration initialDelay, D
         }
     }
 
+    /** Whether the route retries a failing message without limit. */
     public boolean retriesForever() {
         return maxRedeliveries == -1;
     }

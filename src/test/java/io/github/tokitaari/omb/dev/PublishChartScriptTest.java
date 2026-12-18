@@ -14,11 +14,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * {@code dev/publish-chart.sh} pushes the packaged chart and prints the reference that the release
- * workflow signs. ghcr.io sometimes refuses to tag a manifest it has just received ("failed to
- * perform "Tag" on destination: sha256:...: not found", release 0.3.1), so the script tries the
- * push again. The tests put a fake {@code helm} first on the PATH that fails a given number of
- * times and counts its calls. See docs/testing/test-catalog.md (T-202).
+ * {@code dev/publish-chart.sh} pushes the packaged chart and shows the reference that the release
+ * workflow signs. Sometimes ghcr.io refuses to tag a manifest that it received a short time before
+ * ("failed to perform "Tag" on destination: sha256:...: not found", release 0.3.1). Thus the script
+ * tries the push again. The tests put a fake {@code helm} first on the PATH. The fake fails a given
+ * number of times and counts its calls. See docs/testing/test-catalog.md (T-202).
  */
 class PublishChartScriptTest {
 
@@ -56,7 +56,7 @@ class PublishChartScriptTest {
         assertThat(result.stderr()).contains(TAG_ERROR, "ERROR: helm push failed 5 times");
     }
 
-    // T-202 A push that works at once runs helm once
+    // T-202 A push that works immediately runs helm one time
     @Test
     void aPushThatWorksAtOnceRunsHelmOnce() throws Exception {
         fakeHelm(0);

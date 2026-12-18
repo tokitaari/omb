@@ -17,8 +17,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * RabbitMQ messages are written as files to the SMB share, one file per message, named by the
- * configured expression and written atomically (no temporary files left behind).
+ * The bridge writes RabbitMQ messages as files to the SMB share, one file for each message. The
+ * configured expression gives the name. The write is atomic, so no temporary files stay.
  * See docs/testing/test-catalog.md (T-19).
  */
 @SpringBootTest(properties = {

@@ -8,7 +8,7 @@
       var type = set.querySelector('[data-endpoint-type]').value;
       set.querySelectorAll('[data-types]').forEach(function (field) {
         field.hidden = field.dataset.types.split(' ').indexOf(type) < 0;
-        // Hidden fields are not sent, e.g. the SMB connection of a Service Bus endpoint.
+        // The form does not send hidden fields, for example the SMB connection of a Service Bus endpoint.
         field.querySelectorAll('input, select').forEach(function (input) { input.disabled = field.hidden; });
       });
     });
@@ -25,8 +25,8 @@
     if (e.target.matches('[data-tls-mode]')) { ombTlsFields(document); }
   });
   // htmx 4 sends the name and value of a clicked button only for submit buttons. The Edit and Remove
-  // buttons of the configuration page are plain buttons (Enter in a field must not trigger them), so
-  // their name and value (the route id or connection name) are added here, as htmx 2 did.
+  // buttons of the configuration page are plain buttons, because Enter in a field must not start them.
+  // Thus this code adds their name and value (the route id or connection name), as htmx 2 did.
   document.addEventListener('htmx:config:request', function (e) {
     var button = e.target;
     if (button.matches('button[type=button][name]') && button.form) {

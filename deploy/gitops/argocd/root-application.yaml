@@ -1,7 +1,7 @@
-# Argo CD: the Application that watches your GitOps repository ("app of apps"). Apply it once in the
-# namespace of Argo CD; from then on Argo CD applies every file in "path" of the repository, for
-# example application.yaml and repository.yaml from this folder, and keeps them in sync with Git.
-# Replace repoURL with your repository. A private repository needs a repository Secret of its own
+# Argo CD: the Application that watches your GitOps repository ("app of apps"). Apply it one time in
+# the namespace of Argo CD. After that, Argo CD applies each file in "path" of the repository, for
+# example application.yaml and repository.yaml from this folder. It keeps them in sync with Git.
+# Replace repoURL with your repository. A private repository needs its own repository Secret
 # (argocd.argoproj.io/secret-type: repository) with its credentials.
 apiVersion: argoproj.io/v1alpha1
 kind: Application

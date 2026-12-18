@@ -31,9 +31,9 @@ public class IbmMqConfiguration {
     }
 
     /**
-     * The IBM MQ client names cipher suites like the IBM Java runtime unless told otherwise; with
-     * other Java runtimes (such as the Temurin of our image) it must use the standard Java names,
-     * e.g. TLS_AES_256_GCM_SHA384, or TLS connections fail.
+     * By default, the IBM MQ client names cipher suites as the IBM Java runtime does. With other Java
+     * runtimes (such as the Temurin of our image), it must use the standard Java names, for example
+     * TLS_AES_256_GCM_SHA384. If not, TLS connections fail.
      */
     public static void useJavaCipherSuiteNames() {
         if (System.getProperty("com.ibm.mq.cfg.useIBMCipherMappings") == null) {
@@ -42,9 +42,9 @@ public class IbmMqConfiguration {
     }
 
     /**
-     * One shared, cached connection to the queue manager. Without caching, every message sent opens
-     * and closes its own MQ connection, which is slow and, under churn, triggered an internal race in
-     * the IBM MQ client (NullPointerException in JmsConnectionKeepAliveThread).
+     * One shared, cached connection to the queue manager. Without a cache, each sent message opens
+     * and closes its own MQ connection. This is slow. When connections opened and closed often, it
+     * caused an internal race in the IBM MQ client (NullPointerException in JmsConnectionKeepAliveThread).
      */
     @Bean
     CachingConnectionFactory ibmMqConnectionFactory(IbmMqProperties properties,

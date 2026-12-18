@@ -18,9 +18,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.env.MockEnvironment;
 
 /**
- * TLS settings of RabbitMQ and IBM MQ connections ({@code tls} under a named connection): the
- * model and its rules, reading and writing, the rules for runtime editing and the JSON schema.
- * Connections without {@code tls} stay unencrypted. See docs/testing/test-catalog.md (T-87).
+ * TLS settings of RabbitMQ and IBM MQ connections ({@code tls} under a named connection). The tests
+ * cover the model and its rules, read and write, the rules for runtime editing, and the JSON schema.
+ * Connections without {@code tls} stay without encryption. See docs/testing/test-catalog.md (T-87).
  */
 class TlsConfigTest {
 

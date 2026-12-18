@@ -39,9 +39,9 @@ import org.bouncycastle.operator.OutputEncryptor;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 
 /**
- * Generates a test certificate authority and certificates signed by it, written as PEM files
- * ({@code ca.crt}, {@code tls.crt}, {@code tls.key}, as in a Kubernetes TLS Secret) and as PKCS12
- * key and trust stores. Used by the TLS tests; nothing is committed to the repository.
+ * Generates a test certificate authority and certificates that it signs. It writes them as PEM
+ * files ({@code ca.crt}, {@code tls.crt}, {@code tls.key}, as in a Kubernetes TLS Secret) and as
+ * PKCS12 key and trust stores. The TLS tests use them. The repository contains none of them.
  */
 public final class TestCertificates {
 

@@ -24,21 +24,21 @@ import org.slf4j.LoggerFactory;
 
 /**
  * The Service Bus component of Camel 4.24, with one change: a message that a route receives while
- * it stops goes back to Service Bus at once.
+ * it stops goes back to Service Bus immediately.
  * <p>
- * During a graceful stop, Camel keeps the client open, so that the messages in work can still be
- * completed. Camel holds a message that Service Bus delivers in this time, without routing it, and
- * does not settle it: Service Bus gives it again only when its lock expires (60 s by default). Without
- * sessions, newer messages pass it then (load test T-213). Here such a message is given back
- * (abandoned) at once and then held, as Camel does, so that the client does not get the next message
- * before it closes. Its delivery count goes up by one.
+ * During a graceful stop, Camel keeps the client open, so that it can complete the messages in work.
+ * Camel holds a message that Service Bus delivers in this time. It does not route it and does not
+ * settle it. Service Bus gives the message again only when its lock expires (60 s by default).
+ * Without sessions, newer messages pass it then (load test T-213). This component gives such a
+ * message back (abandons it) immediately. Then it holds the message, as Camel does, so that the
+ * client does not get the next message before it closes. The delivery count increases by one.
  * <p>
- * Camel gives no way to change this, and its classes and those of the Azure SDK that are involved
- * are final or private. So the consumer makes the processor client itself, with a message handler
- * that checks for the stop first and then calls the private {@code processMessage} of Camel. The
- * reflection is checked when the class loads, and {@code ServiceBusStopReleaseIT} (T-218) tests the
- * behaviour, so a Camel upgrade that changes these internals fails the build. Remove this class when
- * Camel settles the held messages itself.
+ * Camel gives no way to change this. The classes of Camel and of the Azure SDK that are involved
+ * are final or private. Thus the consumer makes the processor client itself. Its message handler
+ * first checks for the stop and then calls the private {@code processMessage} of Camel. The class
+ * checks the reflection when it loads, and {@code ServiceBusStopReleaseIT} (T-218) tests the
+ * behavior. Thus a Camel upgrade that changes these internals stops the build. Remove this class
+ * when Camel settles the held messages itself.
  * <p>
  * Registered as the bean {@code azure-servicebus}, so all {@code azure-servicebus:} URIs use it.
  */
@@ -120,8 +120,8 @@ public class ReleasingServiceBusComponent extends ServiceBusComponent {
                 super.doStart();
                 return;
             }
-            // Camel starts a client that it is given; it then counts it as not its own (clientCloseable false),
-            // which is set back below, so that Camel keeps it open for a graceful stop and closes it at the end.
+            // Camel starts a client that it gets, and then counts it as not its own (clientCloseable false).
+            // The code below sets this back. Thus Camel keeps the client open for a graceful stop and closes it at the end.
             ServiceBusProcessorClient client = Boolean.TRUE.equals(configuration.isSessionEnabled())
                     ? getEndpoint().getServiceBusClientFactory().createServiceBusSessionProcessorClient(configuration,
                             this::handle, this::error)

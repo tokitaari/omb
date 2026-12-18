@@ -23,9 +23,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * Two routes share the Service Bus queue sb.dlq.shared for their dead letters. Taking one route's
- * dead letter sets the other route's messages on the way aside (deferred); they stay listed for
- * their own route and can still be resent and deleted. See docs/testing/test-catalog.md (T-101).
+ * Two routes share the Service Bus queue sb.dlq.shared for their dead letters. When the bridge takes
+ * the dead letter of one route, it defers the messages of the other route on the way. They are
+ * still in the list of their own route, and you can still resend and delete them.
+ * See docs/testing/test-catalog.md (T-101).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=sb-shared-a",

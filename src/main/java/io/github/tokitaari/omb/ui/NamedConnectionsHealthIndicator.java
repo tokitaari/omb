@@ -14,9 +14,9 @@ import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 
 /**
- * Checks the named RabbitMQ or IBM MQ connections that the routes of the active configuration use
- * (the default connections are checked by Spring's {@code rabbit} and {@code jms} indicators).
- * Part of readiness, like the default connections: a route cannot work while its broker is down.
+ * Checks the named RabbitMQ or IBM MQ connections that the routes of the active configuration use.
+ * The {@code rabbit} and {@code jms} indicators of Spring check the default connections. This check
+ * is part of readiness, as the default connections are: a route cannot work while its broker is down.
  */
 public class NamedConnectionsHealthIndicator implements HealthIndicator {
 

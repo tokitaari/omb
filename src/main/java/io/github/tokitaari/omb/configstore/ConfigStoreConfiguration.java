@@ -73,7 +73,7 @@ public class ConfigStoreConfiguration {
             String seed = seed(settings.seedFile(), resources);
             ConfigCodec.Result read = codec.readSeed(seed);
             check(read.errors(), "the seed file " + settings.seedFile());
-            // Checked before storing: a stored version that cannot run would block every later start.
+            // Checked before the store: a stored version that cannot run blocks each later start.
             check(rules.check(read.config()), "the seed file " + settings.seedFile());
             String content = codec.write(read.config(), ConfigFormat.YAML);
             long number = store.save(content, "system", settings.seedFile() == null

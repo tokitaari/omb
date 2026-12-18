@@ -34,11 +34,11 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
  * ({@value NamedConnections#DEFAULT}) and the named connections of the route configuration.
  *
  * <p>Each named connection gets its own connection factory and its own Camel component (for
- * example {@code ibmmq-central-1}), configured like the default one: cached and transacted for IBM
- * MQ, publisher confirms and returns for RabbitMQ. A connection is identified by its name and
- * settings: changed settings get a new factory and component, so routes still running on the old
- * settings are not disturbed. {@link #retain(OmbProperties)} closes what the active configuration
- * no longer uses.
+ * example {@code ibmmq-central-1}). The configuration is the same as for the default connection:
+ * cached and transacted for IBM MQ, publisher confirms and returns for RabbitMQ. The name and the
+ * settings identify a connection. Changed settings get a new factory and component. Thus routes
+ * that still run on the old settings continue without interruption. {@link #retain(OmbProperties)}
+ * closes what the active configuration does not use.
  */
 public class MessagingConnections implements AutoCloseable {
 
@@ -262,7 +262,7 @@ public class MessagingConnections implements AutoCloseable {
             // Also switches on host name verification.
             factory.useSslProtocol(context);
         } else {
-            // Only the socket factory: useSslProtocol and setSslContextFactory would switch verification on.
+            // Only the socket factory: useSslProtocol and setSslContextFactory switch verification on.
             factory.setSocketFactory(context.getSocketFactory());
         }
     }

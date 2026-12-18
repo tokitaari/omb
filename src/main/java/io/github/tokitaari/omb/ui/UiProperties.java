@@ -9,13 +9,13 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 /**
  * Web UI login settings under {@code omb.ui}.
  *
- * @param users local users, e.g. from a Kubernetes Secret; passwords as hashes with prefix,
+ * @param users local users, for example from a Kubernetes Secret; passwords as hashes with prefix,
  *              such as {@code {bcrypt}$2a$10$...}
- * @param oidc  how roles are read from the identity provider; the provider itself is configured
- *              with the standard {@code spring.security.oauth2.client.*} properties
+ * @param oidc  how the bridge reads roles from the identity provider; the standard
+ *              {@code spring.security.oauth2.client.*} properties configure the provider itself
  * @param login brute-force protection of local users
- * @param hideDeadLetterContent the dead-letter page shows failure details and headers but not the message
- *              content, e.g. when messages hold personal data; default false
+ * @param hideDeadLetterContent the dead-letter page shows failure details and headers, but not the
+ *              message content, for example when messages contain personal data; default false
  */
 @ConfigurationProperties(prefix = "omb.ui")
 public record UiProperties(List<LocalUser> users, Oidc oidc, Login login, boolean hideDeadLetterContent) {
@@ -29,14 +29,14 @@ public record UiProperties(List<LocalUser> users, Oidc oidc, Login login, boolea
         }
     }
 
-    /** A local user; {@code password} must be a slow hash naming its encoding, e.g. {@code {bcrypt}...}. */
+    /** A local user. {@code password} must be a slow hash that names its encoding, for example {@code {bcrypt}...}. */
     public record LocalUser(String username, String password, Set<Role> roles) {
 
         public LocalUser {
             if (username == null || username.isBlank()) {
                 throw new IllegalArgumentException("omb.ui.users: username is required");
             }
-            // Slow hashes only: {noop} would keep the password in plain text, SHA and MD5 are guessed quickly.
+            // Slow hashes only: {noop} keeps the password in plain text, and it is easy to guess SHA and MD5.
             if (password == null || !password.matches("\\{(bcrypt|argon2|pbkdf2|scrypt)(@SpringSecurity_v5_8)?}.+")) {
                 throw new IllegalArgumentException("omb.ui.users: password of " + username
                         + " must be a bcrypt, argon2, pbkdf2 or scrypt hash with its prefix, e.g. {bcrypt}$2a$10$..."
@@ -56,20 +56,20 @@ public record UiProperties(List<LocalUser> users, Oidc oidc, Login login, boolea
     }
 
     /**
-     * How roles are read from the identity provider. Each role can be granted by several identity-provider roles
-     * or groups, read from one or more claims. Values are compared exactly; a configured name without a slash
-     * also matches a Keycloak top-level group path ({@code omb-admins} matches {@code /omb-admins}), while a
-     * sub-group must be configured with its full path ({@code /IT/omb-admins}).
+     * How the bridge reads roles from the identity provider. Several identity-provider roles or groups
+     * can give each role. The bridge reads them from one or more claims. The comparison is exact. A
+     * configured name without a slash also matches a Keycloak top-level group path ({@code omb-admins}
+     * matches {@code /omb-admins}). A sub-group needs its full path ({@code /IT/omb-admins}).
      *
-     * @param rolesClaim    claim holding the user's roles or groups; dots descend into nested
+     * @param rolesClaim    claim with the roles or groups of the user; dots go into nested
      *                      claims (Keycloak: {@code realm_access.roles}); default {@code roles}
-     * @param rolesClaims   further claims, e.g. {@code [roles, groups]}; together with {@code rolesClaim}
+     * @param rolesClaims   more claims, for example {@code [roles, groups]}; together with {@code rolesClaim}
      * @param viewerRole    identity-provider role or group for {@link Role#VIEWER}; default {@code omb-viewer}
      * @param operatorRole  for {@link Role#OPERATOR}; default {@code omb-operator}
      * @param adminRole     for {@link Role#ADMIN}; default {@code omb-admin}
-     * @param viewerRoles   further roles or groups for {@link Role#VIEWER}, e.g. Entra ID group object ids
-     * @param operatorRoles further roles or groups for {@link Role#OPERATOR}
-     * @param adminRoles    further roles or groups for {@link Role#ADMIN}
+     * @param viewerRoles   more roles or groups for {@link Role#VIEWER}, for example Entra ID group object ids
+     * @param operatorRoles more roles or groups for {@link Role#OPERATOR}
+     * @param adminRoles    more roles or groups for {@link Role#ADMIN}
      */
     public record Oidc(String rolesClaim, List<String> rolesClaims, String viewerRole, String operatorRole,
             String adminRole, List<String> viewerRoles, List<String> operatorRoles, List<String> adminRoles) {
@@ -92,7 +92,7 @@ public record UiProperties(List<LocalUser> users, Oidc oidc, Login login, boolea
             this(rolesClaim, null, viewerRole, operatorRole, adminRole, null, null, null);
         }
 
-        /** The claims to read, each once. */
+        /** The claims to read, each one time. */
         public List<String> claims() {
             return join(rolesClaim, rolesClaims);
         }

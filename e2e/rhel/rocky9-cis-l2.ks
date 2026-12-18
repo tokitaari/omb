@@ -53,15 +53,15 @@ scap-security-guide
 
 # Apply the CIS Level 2 Server profile to the installed system. The installer image of Rocky Linux
 # has no SCAP Security Guide, so the OpenSCAP add-on (%addon com_redhat_oscap) cannot do it.
-# oscap exits with 2 when some rules still fail (for example rules that need a reboot); the scan
-# of the end-to-end test shows the result. The log is in /root/cis-install.log.
+# The oscap command exits with 2 when some rules still fail, for example rules that need a reboot.
+# The scan of the end-to-end test shows the result. The log is in /root/cis-install.log.
 %post --log=/root/cis-install.log
 oscap xccdf eval --remediate --profile xccdf_org.ssgproject.content_profile_cis \
   --results /root/cis-install-results.xml /usr/share/xml/scap/ssg/content/ssg-rl9-ds.xml
 echo "oscap exit code: $?"
 
 # Rules that the remediation leaves open. oscap checks a rule before the remediation of other
-# rules runs, so it does not see bluetooth and the socket of systemd-journal-remote.
+# rules runs. Thus it does not see bluetooth and the socket of systemd-journal-remote.
 systemctl mask bluetooth.service systemd-journal-remote.socket
 # Exactly one logging service: journald (persistent storage from the profile), not rsyslog.
 systemctl mask rsyslog.service

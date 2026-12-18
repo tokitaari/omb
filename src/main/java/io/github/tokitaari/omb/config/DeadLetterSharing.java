@@ -9,11 +9,11 @@ import java.util.Map;
 
 /**
  * Which routes park their dead letters in the same place: the same system, connection and queue
- * (or SMB directory). Routes that share a dead-letter queue must only see their own dead letters,
- * which are told apart by the header {@code ombDeadLetterRoute}.
+ * (or SMB directory). Routes that share a dead-letter queue must see only their own dead letters.
+ * The header {@code ombDeadLetterRoute} tells them apart.
  *
- * <p>Two named connections that point to the same broker are not recognised as the same; routes
- * that share a queue should use the same connection name.
+ * <p>Two named connections that point to the same broker are not the same for this class. Thus
+ * routes that share a queue must use the same connection name.
  */
 public final class DeadLetterSharing {
 
@@ -28,6 +28,7 @@ public final class DeadLetterSharing {
         this.groups = Map.copyOf(groups);
     }
 
+    /** Finds the routes that share a dead-letter endpoint. */
     public static DeadLetterSharing of(List<BridgeRouteDefinition> routes) {
         Map<String, List<String>> byPlace = new LinkedHashMap<>();
         for (BridgeRouteDefinition route : routes) {
@@ -57,8 +58,8 @@ public final class DeadLetterSharing {
     }
 
     /**
-     * Refuses an SMB directory that several routes use for dead letters: a file carries no route,
-     * so their dead letters could not be told apart.
+     * Refuses an SMB directory that several routes use for dead letters. A file has no route, so it is
+     * not possible to tell their dead letters apart.
      */
     void checkSmbDirectories() {
         byPlace.forEach((place, ids) -> {

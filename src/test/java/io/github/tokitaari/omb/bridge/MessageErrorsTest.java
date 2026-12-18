@@ -16,8 +16,8 @@ import org.apache.camel.RuntimeCamelException;
 import org.junit.jupiter.api.Test;
 
 /**
- * Errors caused by the message itself are recognised, so they are parked at once instead of being
- * retried; errors of the surroundings are not. See docs/testing/test-catalog.md (T-102).
+ * The bridge finds errors that the message itself causes, and parks them immediately with no
+ * retries. Errors of the surroundings are different. See docs/testing/test-catalog.md (T-102).
  */
 class MessageErrorsTest {
 

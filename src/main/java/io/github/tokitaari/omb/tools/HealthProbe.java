@@ -7,11 +7,11 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 
 /**
- * Health check for container runtimes without a shell or curl in the image, such as the Podman
- * health check of the Quadlet unit on RHEL:
+ * Health check for container runtimes without a shell or curl in the image. An example is the
+ * Podman health check of the Quadlet unit on RHEL:
  * {@code java -cp /app/BOOT-INF/classes io.github.tokitaari.omb.tools.HealthProbe [url]}.
- * Exits 0 when the URL (default: the liveness group on the management port) answers 200, else 1.
- * Uses only the JDK, so it starts without the Spring context.
+ * Exits 0 when the URL gives 200, or 1 if not. The default URL is the liveness group on the
+ * management port. The probe uses only the JDK, so it starts without the Spring context.
  */
 public final class HealthProbe {
 
@@ -20,6 +20,7 @@ public final class HealthProbe {
     private HealthProbe() {
     }
 
+    /** Checks the URL in the first argument, or the default URL. Exits with 0 or 1. */
     public static void main(String[] args) {
         System.exit(check(uri(args), Duration.ofSeconds(5)));
     }

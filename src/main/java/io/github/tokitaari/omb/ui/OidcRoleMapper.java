@@ -22,6 +22,7 @@ public class OidcRoleMapper {
         this.settings = settings;
     }
 
+    /** The bridge roles for the roles and groups in the claims. */
     public Set<GrantedAuthority> map(Map<String, Object> claims) {
         Set<GrantedAuthority> authorities = new LinkedHashSet<>();
         List<String> values = settings.claims().stream().flatMap(claim -> values(claims, claim).stream()).toList();
@@ -37,8 +38,8 @@ public class OidcRoleMapper {
     }
 
     /**
-     * Whether Entra ID replaced the {@code groups} claim by a reference ({@code _claim_names}) because the user is in
-     * too many groups; only relevant when a {@code groups} claim is read.
+     * Whether Entra ID replaced the {@code groups} claim by a reference ({@code _claim_names}), because
+     * the user is in too many groups. This is only important when the bridge reads a {@code groups} claim.
      */
     public boolean groupsOverage(Map<String, Object> claims) {
         boolean readsGroups = settings.claims().stream().anyMatch(c -> c.equals("groups") || c.endsWith(".groups"));
@@ -53,8 +54,9 @@ public class OidcRoleMapper {
     }
 
     /**
-     * Exact match; a configured name without a slash also matches the Keycloak path of a top-level group of that
-     * name, never a sub-group, so {@code omb-admins} is not granted by {@code /Partners/omb-admins}.
+     * Exact match. A configured name without a slash also matches the Keycloak path of a top-level
+     * group with that name, but never a sub-group. Thus {@code /Partners/omb-admins} does not give
+     * {@code omb-admins}.
      */
     static boolean matches(String configured, String value) {
         return value.equals(configured) || (!configured.startsWith("/") && value.equals("/" + configured));

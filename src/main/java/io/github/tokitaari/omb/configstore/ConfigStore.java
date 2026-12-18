@@ -34,11 +34,13 @@ public class ConfigStore {
         this.jdbc = jdbc;
     }
 
+    /** The active version, if the database has one. */
     public Optional<Version> active() {
         return jdbc.query("SELECT " + COLUMNS + ", content, diff FROM OMB_CONFIG_VERSION WHERE active",
                 (rs, row) -> version(rs)).stream().findFirst();
     }
 
+    /** The version with this number, if it exists. */
     public Optional<Version> find(long version) {
         return jdbc.query("SELECT " + COLUMNS + ", content, diff FROM OMB_CONFIG_VERSION WHERE version = ?",
                 (rs, row) -> version(rs), version).stream().findFirst();

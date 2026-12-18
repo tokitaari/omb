@@ -39,9 +39,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * Routes from and to the Azure Service Bus emulator: queues, a topic subscription and sessions,
- * order, lock renewal while a route retries, the source message id as MessageId, and the
- * connection test.
+ * Routes from and to the Azure Service Bus emulator. The tests cover queues, a topic subscription
+ * and sessions, the order, and the lock renewal while a route retries. They also cover the source
+ * message id as MessageId, and the connection test.
  * See docs/testing/test-catalog.md (T-77).
  */
 @SpringBootTest(properties = {
@@ -141,8 +141,8 @@ class ServiceBusBridgeIT {
         }
 
         assertThat(brokers.receiveFromRabbit("omb.sb.from-queue", 30, 30_000)).containsExactlyElementsOf(sent);
-        // The source message is completed after the exchange has finished, which can be just after
-        // RabbitMQ has the copy: wait briefly instead of peeking at once.
+        // The bridge completes the source message after the exchange is finished. This can be a short
+        // time after RabbitMQ has the copy. Thus wait a short time, and do not peek immediately.
         await().atMost(Duration.ofSeconds(10))
                 .untilAsserted(() -> assertThat(peek("sb.in")).as("completed, not left in the queue").isEmpty());
     }
@@ -166,7 +166,7 @@ class ServiceBusBridgeIT {
 
     @Test
     void duplicateDetectionDropsAMessageTheBridgeSendsTwice() {
-        // E.g. after a crash between sending and acknowledging the source: the same source id is sent again.
+        // For example after a crash between the send and the acknowledgement of the source: the bridge sends the same source id again.
         EndpointDefinition target = new EndpointDefinition(EndpointType.SERVICEBUS, "sb.out", null, null, null,
                 "test", null, null, null, null, null, null, null, null);
         ServiceBusConnection connection = new ServiceBusConnection(ServiceBusInfrastructure.connectionString(), null);
@@ -229,7 +229,7 @@ class ServiceBusBridgeIT {
             sender.sendMessage(new ServiceBusMessage("late-2"));
         }
 
-        // Retrying for three lock durations: without renewal Service Bus would deliver the message again.
+        // Retries for three lock durations: without renewal, Service Bus delivers the message again.
         Thread.sleep(15_000);
         brokers.declareRabbitQueue("omb.sb.late");
 
@@ -237,7 +237,7 @@ class ServiceBusBridgeIT {
         try (ServiceBusReceiverClient receiver = serviceBus.receiver().queueName("sb.lock").buildClient()) {
             assertThat(receiver.peekMessage()).as("completed, not left in the queue").isNull();
         }
-        // sb.lock allows one delivery: had the lock expired, Service Bus would have dead-lettered the message.
+        // sb.lock allows one delivery: if the lock expired, Service Bus moved the message to the dead-letter queue.
         try (ServiceBusReceiverClient deadLetters = serviceBus.receiver().queueName("sb.lock")
                 .subQueue(SubQueue.DEAD_LETTER_QUEUE).buildClient()) {
             assertThat(deadLetters.peekMessage()).as("lock kept, so no second delivery").isNull();

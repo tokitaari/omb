@@ -12,9 +12,10 @@ import com.networknt.schema.SpecificationVersion;
 import org.junit.jupiter.api.Test;
 
 /**
- * A route can name its own error classes that are parked at once ({@code
- * redelivery.dead-letter-immediately-on}); unknown names are refused when the configuration is
- * read, and the setting survives YAML, JSON and the schema. See docs/testing/test-catalog.md (T-103).
+ * A route can name its own error classes that the bridge parks immediately
+ * ({@code redelivery.dead-letter-immediately-on}). The codec refuses unknown names when it reads the
+ * configuration. The setting stays the same in YAML, JSON and the schema.
+ * See docs/testing/test-catalog.md (T-103).
  */
 class MessageErrorConfigTest {
 

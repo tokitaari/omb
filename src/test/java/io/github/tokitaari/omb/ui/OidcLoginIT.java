@@ -27,9 +27,9 @@ import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
 /**
- * Login through a real OIDC provider (Keycloak): roles come from the provider, users without
- * a bridge role are refused, and the login page offers the provider. Roles and groups are read from
- * two claims; Keycloak sends groups as full paths. See docs/testing/test-catalog.md (T-48, T-128).
+ * Login through a real OIDC provider (Keycloak). Roles come from the provider. The bridge refuses
+ * users without a bridge role. The login page shows the provider. The bridge reads roles and groups
+ * from two claims. Keycloak sends groups as full paths. See docs/testing/test-catalog.md (T-48, T-128).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         "omb.routes[0].id=oidc-route",

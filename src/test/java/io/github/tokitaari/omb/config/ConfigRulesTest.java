@@ -80,7 +80,7 @@ class ConfigRulesTest {
 
     @Test
     void placeholdersOutsidePasswordsAndExpressionsAreRefused() {
-        // Stored configurations are not resolved by Spring, so ${HOST} would stay literal text.
+        // Spring does not resolve stored configurations, so ${HOST} stays literal text.
         OmbProperties config = new ConfigCodec().read("""
                 omb:
                   smb:

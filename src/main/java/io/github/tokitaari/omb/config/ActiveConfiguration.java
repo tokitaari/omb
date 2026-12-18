@@ -35,10 +35,12 @@ public class ActiveConfiguration implements Supplier<OmbProperties> {
         return snapshot.resolved();
     }
 
+    /** The configuration that the routes use now. */
     public Snapshot snapshot() {
         return snapshot;
     }
 
+    /** Replaces the active configuration after the routes changed. */
     public void set(Snapshot snapshot) {
         this.snapshot = Objects.requireNonNull(snapshot);
     }

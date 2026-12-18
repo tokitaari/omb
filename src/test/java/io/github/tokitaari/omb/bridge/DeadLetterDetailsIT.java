@@ -29,8 +29,8 @@ import org.springframework.web.client.RestClient;
         "omb.routes[0].source.type=rabbitmq",
         "omb.routes[0].source.queue=omb.dli.in",
         "omb.routes[0].target.type=rabbitmq",
-        // The target queue does not exist: a failure of the surroundings, so it is retried
-        // (a failing transform is a message error and would be parked at once, see MessageErrorIT).
+        // The target queue does not exist. This is a failure of the surroundings, so the bridge retries it.
+        // A failing transform is a message error, and the bridge parks it immediately (see MessageErrorIT).
         "omb.routes[0].target.queue=omb.dli.missing",
         "omb.routes[0].redelivery.max-redeliveries=2",
         "omb.routes[0].redelivery.initial-delay=50ms",

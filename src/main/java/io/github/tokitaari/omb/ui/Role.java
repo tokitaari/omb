@@ -8,6 +8,7 @@ package io.github.tokitaari.omb.ui;
 public enum Role {
     VIEWER, OPERATOR, ADMIN;
 
+    /** The Spring Security authority of the role, for example {@code ROLE_ADMIN}. */
     public String authority() {
         return "ROLE_" + name();
     }

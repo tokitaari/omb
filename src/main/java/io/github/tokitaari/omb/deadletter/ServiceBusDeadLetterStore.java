@@ -19,12 +19,13 @@ import io.github.tokitaari.omb.config.ServiceBusConnection;
 /**
  * Dead letters in an Azure Service Bus queue.
  *
- * <p>Listing peeks, so nothing is locked or removed. Service Bus cannot receive a message by id, so
- * taking one receives the queue in order up to it and <em>defers</em> every message passed on the
- * way. A deferred message stays in the queue, is still listed and is later received directly by its
- * sequence number. Each message is therefore received at most once for scanning, and repeated takes
- * never use up the queue's max delivery count (which would make Service Bus move messages to its own
- * dead-letter queue). Order is kept, because listing is by sequence number.
+ * <p>A listing peeks, so it locks and removes nothing. Service Bus cannot receive a message by id.
+ * Thus, to take one message, the store receives the queue in order up to that message. It
+ * <em>defers</em> each message on the way. A deferred message stays in the queue and is still in
+ * the list. Later, the store receives it directly by its sequence number. Thus the store receives
+ * each message not more than one time for a scan. Repeated takes never use up the max delivery
+ * count of the queue. If they did, Service Bus moves the messages to its own dead-letter queue. The
+ * order stays the same, because the list is by sequence number.
  */
 class ServiceBusDeadLetterStore implements DeadLetterStore {
 
@@ -35,9 +36,10 @@ class ServiceBusDeadLetterStore implements DeadLetterStore {
     private final String queue;
     private final RouteFilter filter;
     /**
-     * One builder and one open receiver for listing, for the life of the store: the clients share
+     * One builder and one open receiver for the list, for the life of the store. The clients share
      * one connection, which stays open. A new connection for each list (each page view and overview
-     * refresh) kept about 0.2 MiB of each closed connection in the heap (found by the load test, T-215).
+     * refresh) kept approximately 0.2 MiB of each closed connection in the heap. The load test found
+     * this (T-215).
      */
     private ServiceBusClientBuilder builder;
     private ServiceBusReceiverClient peeker;
@@ -166,7 +168,7 @@ class ServiceBusDeadLetterStore implements DeadLetterStore {
     }
 
     private ServiceBusReceiverClient receiver() {
-        // No prefetch: prefetched messages would be locked without being looked at.
+        // No prefetch: Service Bus locks prefetched messages, but the store does not look at them.
         return builder().receiver().queueName(queue).prefetchCount(0).disableAutoComplete().buildClient();
     }
 

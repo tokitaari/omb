@@ -1,11 +1,11 @@
-# Rocky Linux 9 test host for e2e/rhel-quadlet-e2e.sh: the RHEL 9 rebuild with systemd, dnf,
-# firewalld (running, as on a RHEL server) and Podman with container-selinux from AppStream. The role's
-# dnf task finds the packages installed: the image keeps the repository metadata (metadata_expire=-1),
-# so the task runs without network access. SELinux cannot be enforcing inside a container.
+# Rocky Linux 9 test host for e2e/rhel-quadlet-e2e.sh. It is the RHEL 9 rebuild with systemd, dnf,
+# firewalld (running, as on a RHEL server) and Podman with container-selinux from AppStream. The dnf
+# task of the role finds the packages installed. The image keeps the repository metadata
+# (metadata_expire=-1), so the task runs without network access. SELinux cannot be enforcing in a container.
 #   docker build -t omb-e2e/rocky9 -f e2e/rhel/Dockerfile.rocky9 e2e/rhel
 #   HOST_IMAGE=omb-e2e/rocky9 e2e/rhel-quadlet-e2e.sh
-# Packages come from dl.rockylinux.org directly (no mirror list). Behind a TLS-intercepting proxy,
-# also pass --network host --build-arg PROXY=<https proxy URL> and put its CA certificate into
+# Packages come directly from dl.rockylinux.org (no mirror list). Behind a proxy that intercepts TLS,
+# also give --network host --build-arg PROXY=<https proxy URL>. Put its CA certificate into
 # e2e/rhel/proxy-ca.crt (not committed).
 ARG BASE=rockylinux/rockylinux:9
 FROM ${BASE}

@@ -95,7 +95,7 @@ class UpdateReleaseNotesScriptTest {
         assertThat(result.stderr()).contains("9.9.9");
     }
 
-    // T-226 The workflow runs only by hand, may edit releases, and uses pinned actions
+    // T-226 The workflow runs only by hand, can edit releases, and uses pinned actions
     @Test
     void theWorkflowRunsOnlyByHandAndCallsTheScript() throws Exception {
         String workflow = Files.readString(Path.of(".github/workflows/release-notes.yml"));

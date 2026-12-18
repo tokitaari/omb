@@ -9,8 +9,8 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 /**
- * Open Message Bridge is licensed under the Apache License 2.0: the repository carries the license
- * text and a NOTICE file, and every distributed form (image, Ansible collection, Helm chart) says so.
+ * Open Message Bridge has the Apache License 2.0. The repository has the license text and a NOTICE
+ * file. Each distributed form (image, Ansible collection, Helm chart) states the license.
  * See docs/testing/test-catalog.md (T-188).
  */
 class LicenseFilesTest {

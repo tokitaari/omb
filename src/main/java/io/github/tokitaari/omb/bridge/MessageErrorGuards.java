@@ -6,9 +6,9 @@ import org.apache.camel.Expression;
 import org.apache.camel.Predicate;
 
 /**
- * Wraps the route's filter and transform so that a failure while evaluating them for a message
- * becomes a {@link MessageErrorException}: the expression is fixed, so it fails the same way on
- * every retry.
+ * Wraps the filter and transform of the route. When their evaluation for a message fails, the
+ * failure becomes a {@link MessageErrorException}. The expression does not change, so it fails the
+ * same way on each retry.
  */
 final class MessageErrorGuards {
 

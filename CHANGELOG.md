@@ -50,6 +50,10 @@ change.
 - The test catalog `docs/testing/test-catalog.md` is now in Simplified Technical English (#64).
   Long entries are now lists with short sentences. The label "Proves" is now "Purpose". The test
   ids, commands, results and dates did not change. `DocsStyleTest` also examines this file.
+- The comments in the code, scripts, workflows, Helm templates and YAML files are now in
+  Simplified Technical English (#66). Each type and each public method of the main code now has a
+  Javadoc comment. The new test `CommentStyleTest` examines the sentence length and the approved
+  words of the comments, and finds missing Javadoc comments.
 
 ### Fixed
 - The inventory example in the README of the Ansible collection used the environment variable

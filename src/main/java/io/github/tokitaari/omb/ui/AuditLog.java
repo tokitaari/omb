@@ -22,6 +22,7 @@ public class AuditLog {
         this.jdbc = jdbc;
     }
 
+    /** Writes an entry to the audit log table and to the logger {@code omb.audit}. */
     public void record(String username, String action, String routeId, String target, boolean ok, String detail) {
         // Also one log line per entry, so a log collector can forward the audit trail to a SIEM. With
         // structured logging (logging.structured.format.console=ecs) the key-value pairs become fields.

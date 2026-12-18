@@ -22,11 +22,11 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.jms.core.JmsTemplate;
 
 /**
- * Named RabbitMQ and IBM MQ connections over TLS against brokers that accept TLS only
- * ({@link TlsBrokers}): PEM and PKCS12, mutual TLS, host name verification, the queue manager's
- * peer name, and refusal of untrusted servers. Uses the connection factories of the bridge
- * ({@link MessagingConnections#newRabbitFactory}, {@link MessagingConnections#newIbmMqFactory}).
- * See docs/testing/test-catalog.md (T-90).
+ * Named RabbitMQ and IBM MQ connections over TLS against brokers that accept only TLS
+ * ({@link TlsBrokers}). The tests cover PEM and PKCS12, mutual TLS, host name verification, the
+ * peer name of the queue manager, and the refusal of untrusted servers. They use the connection
+ * factories of the bridge ({@link MessagingConnections#newRabbitFactory},
+ * {@link MessagingConnections#newIbmMqFactory}). See docs/testing/test-catalog.md (T-90).
  */
 class TlsConnectionsIT {
 

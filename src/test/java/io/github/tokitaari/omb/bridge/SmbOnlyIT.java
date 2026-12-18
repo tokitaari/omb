@@ -30,8 +30,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * A bridge with only SMB shares: the default RabbitMQ and IBM MQ connections are switched off, so
- * no broker is needed and the pod becomes ready. See docs/testing/test-catalog.md (T-136, T-137).
+ * A bridge with only SMB shares. The default RabbitMQ and IBM MQ connections are off, so the bridge
+ * needs no broker, and the pod becomes ready. See docs/testing/test-catalog.md (T-136, T-137).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "management.endpoint.health.show-details=always",
@@ -103,7 +103,7 @@ class SmbOnlyIT {
     /** T-137 */
     @Test
     void aRouteOnASwitchedOffDefaultConnectionStopsTheStart() {
-        // Command-line arguments, because default properties would lose against application.yml.
+        // Command-line arguments, because application.yml wins over default properties.
         String[] args = {
                 "--server.port=0",
                 "--spring.datasource.url=" + TestInfrastructure.POSTGRES.getJdbcUrl(),

@@ -6,7 +6,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Route expressions (filter, transform, file-name) may only use message data, not secrets or code.
+ * Route expressions (filter, transform, file-name) can use only message data, not secrets or code.
  * See docs/testing/test-catalog.md (T-146).
  */
 class ExpressionPolicyTest {

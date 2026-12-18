@@ -44,7 +44,7 @@ public class RouteOverview {
         this(properties, camel, meters, health, Map.of());
     }
 
-    /** @param defaultTls TLS of the default connections from the deployment settings, e.g. {@code rabbitmq:default} */
+    /** @param defaultTls TLS of the default connections from the deployment settings, for example {@code rabbitmq:default} */
     public RouteOverview(Supplier<OmbProperties> properties, CamelContext camel, MeterRegistry meters, HealthEndpoint health,
             Map<String, io.github.tokitaari.omb.config.TlsSettings> defaultTls) {
         this.defaultTls = defaultTls;
@@ -54,6 +54,7 @@ public class RouteOverview {
         this.health = health;
     }
 
+    /** Each route with its endpoints, state and message counts. */
     public List<RouteView> routes() {
         List<RouteView> views = new ArrayList<>();
         for (BridgeRouteDefinition route : properties.get().routes()) {
@@ -71,7 +72,7 @@ public class RouteOverview {
         return views;
     }
 
-    /** Connections that use TLS with {@code verify-hostname: false}, sorted, e.g. {@code rabbitmq:partner}. */
+    /** Connections that use TLS with {@code verify-hostname: false}, sorted, for example {@code rabbitmq:partner}. */
     public List<String> withoutHostnameCheck() {
         java.util.TreeSet<String> names = new java.util.TreeSet<>();
         defaultTls.forEach((name, tls) -> addIfUnchecked(names, name, tls));
@@ -88,7 +89,7 @@ public class RouteOverview {
         }
     }
 
-    /** Connection name to status, e.g. {@code rabbit -> UP}. */
+    /** Connection name to status, for example {@code rabbit -> UP}. */
     public Map<String, String> connections() {
         Map<String, String> result = new LinkedHashMap<>();
         if (health.health() instanceof CompositeHealthDescriptor all) {
@@ -97,7 +98,7 @@ public class RouteOverview {
                     return;
                 }
                 if (name.endsWith("Connections")) {
-                    // One entry per named connection that routes use, e.g. rabbitmq:partner -> UP.
+                    // One entry for each named connection that routes use, for example rabbitmq:partner -> UP.
                     String system = name.startsWith("rabbit") ? "rabbitmq:" : "ibmmq:";
                     if (component instanceof org.springframework.boot.health.actuate.endpoint.IndicatedHealthDescriptor named) {
                         named.getDetails().forEach((connection, status) -> result.put(system + connection,
@@ -111,6 +112,7 @@ public class RouteOverview {
         return result;
     }
 
+    /** A short text for the endpoint, for example {@code rabbitmq:orders}. */
     public static String describe(EndpointDefinition endpoint) {
         return switch (endpoint.type()) {
             case IBMMQ -> "ibmmq:" + named(endpoint) + endpoint.queue();
@@ -135,7 +137,7 @@ public class RouteOverview {
         if (counter != null) {
             return (long) counter.count();
         }
-        // Camel may register its counters as function counters.
+        // Camel can register its counters as function counters.
         var functionCounter = meters.find(meter).tag(tag, value).functionCounter();
         return functionCounter == null ? 0 : (long) functionCounter.count();
     }

@@ -10,10 +10,10 @@ import java.util.regex.Pattern;
 import org.springframework.core.env.Environment;
 
 /**
- * Rules for configuration edited at runtime. Passwords (SMB, RabbitMQ, IBM MQ, TLS stores and keys) and Service Bus
- * connection strings are never
- * stored: the configuration holds a reference such as {@code ${OMB_SMB_NAS_PASSWORD}}, resolved from
- * the environment (the Kubernetes Secret) when the configuration is applied.
+ * Rules for configuration that you edit at runtime. The configuration never stores passwords (SMB,
+ * RabbitMQ, IBM MQ, TLS stores and keys) or Service Bus connection strings. It has a reference such
+ * as {@code ${OMB_SMB_NAS_PASSWORD}}. When the bridge applies the configuration, it gets the value
+ * from the environment (the Kubernetes Secret).
  */
 public class ConfigRules {
 
@@ -25,6 +25,7 @@ public class ConfigRules {
         this.environment = environment;
     }
 
+    /** The errors of the configuration, each with its path. Empty if the configuration is valid. */
     public List<String> check(OmbProperties config) {
         List<String> errors = new ArrayList<>();
         config.smb().forEach((name, connection) -> {
@@ -85,7 +86,7 @@ public class ConfigRules {
             endpoint(errors, "omb.routes[" + i + "].target", route.target());
             endpoint(errors, "omb.routes[" + i + "].dead-letter", route.deadLetter());
         }
-        // Routes edited at runtime may only use message data in expressions; no escape hatch here.
+        // Routes that you edit at runtime can use only message data in expressions. There is no exception here.
         errors.addAll(ExpressionPolicy.check(config));
         errors.addAll(checkDefaultConnections(config));
         return errors;
@@ -167,7 +168,7 @@ public class ConfigRules {
         return name.toUpperCase().replaceAll("[^A-Z0-9]", "_");
     }
 
-    /** Camel expressions (filter, transform, file-name) may use ${...}; names and addresses may not. */
+    /** Camel expressions (filter, transform, file-name) can use ${...}. Names and addresses cannot. */
     private static void endpoint(List<String> errors, String path, EndpointDefinition endpoint) {
         if (endpoint == null) {
             return;
@@ -205,7 +206,7 @@ public class ConfigRules {
                 new IbmMqConnections(ibmmq));
     }
 
-    /** Hides passwords that are not references, e.g. from configuration files with plain values. */
+    /** Hides passwords that are not references, for example from configuration files with plain values. */
     public static OmbProperties maskPasswords(OmbProperties config) {
         Map<String, SmbConnection> smb = new LinkedHashMap<>();
         config.smb().forEach((name, c) -> smb.put(name, new SmbConnection(c.host(), c.port(), c.share(),

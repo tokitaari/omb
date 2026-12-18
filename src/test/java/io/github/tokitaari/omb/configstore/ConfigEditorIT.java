@@ -30,9 +30,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /**
- * The configuration editor in the web UI (database mode): forms change the draft, validation
- * shows errors and the diff, the connection test finds missing queues, applying stores a version,
- * and versions can be viewed and restored. See docs/testing/test-catalog.md (T-65 to T-70, T-84, T-94).
+ * The configuration editor in the web UI (database mode). Forms change the draft. Validation shows
+ * errors and the diff. The connection test finds missing queues. Apply stores a version. You can
+ * look at and restore versions. See docs/testing/test-catalog.md (T-65 to T-70, T-84, T-94).
  */
 @SpringBootTest(properties = {
         "omb.config.source=database",

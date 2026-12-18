@@ -12,13 +12,13 @@ import org.springframework.core.env.ConfigurableEnvironment;
 
 /**
  * Stops the start when spring.config.location or spring.config.additional-location names a folder
- * where a file is expected. Spring Boot skips such a folder without an error. It happens when
- * "docker run -v" mounts a host file that does not exist: Docker then creates an empty folder in its
- * place, and the bridge would start without the settings of that file (for example without any user
- * who can log in). A missing file already stops the start in Spring Boot itself.
+ * where a file is necessary. Spring Boot skips such a folder without an error. This occurs when
+ * "docker run -v" mounts a host file that does not exist. Then Docker creates an empty folder in its
+ * place. Without the check, the bridge starts without the settings of that file (for example
+ * without a user who can log in). Spring Boot itself already stops the start for a missing file.
  * <p>
- * Not checked: locations marked {@code optional:}, locations ending in "/" (folders on purpose),
- * patterns with "*" and locations other than files (such as {@code classpath:}).
+ * Not checked: locations marked {@code optional:}, locations that end in "/" (folders on purpose),
+ * patterns with "*", and locations that are not files (such as {@code classpath:}).
  */
 public class ConfigLocationCheck implements EnvironmentPostProcessor, Ordered {
 

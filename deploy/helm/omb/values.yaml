@@ -7,31 +7,33 @@ image:
 
 imagePullSecrets: []
 
-# Existing service account for the pod, e.g. one annotated with azure.workload.identity/client-id for
-# Azure Service Bus connections that sign in with Microsoft Entra ID (namespace instead of connection string).
+# Existing service account for the pod. For example, use one with the annotation
+# azure.workload.identity/client-id for Azure Service Bus connections. These connections sign in
+# with Microsoft Entra ID (namespace in place of connection string).
 serviceAccountName: ""
 # The bridge never calls the Kubernetes API, so the pod gets no service account token. Azure workload
 # identity adds its own projected token and works without it.
 automountServiceAccountToken: false
-# Additional pod labels, e.g. azure.workload.identity/use: "true" for Azure workload identity.
+# More pod labels. For example, azure.workload.identity/use: "true" for Azure workload identity.
 podLabels: {}
 
-# Must stay 1: every route uses a single consumer to keep message order. Two instances would
-# consume the same queues in parallel. The Recreate strategy also avoids overlap during upgrades.
+# Must stay 1: each route uses a single consumer to keep the message order. Two instances consume
+# the same queues in parallel. The Recreate strategy also prevents overlap during upgrades.
 replicaCount: 1
 
 # Connection settings (non-secret) of the default RabbitMQ broker and IBM MQ queue manager, used by
 # endpoints without "connection". Passwords come from the Secret below. Further brokers and queue
 # managers are named connections in "config" (omb.rabbitmq.connections, omb.ibmmq.connections).
 rabbitmq:
-  # false: no default RabbitMQ connection, e.g. for a bridge with only SMB shares or named connections.
-  # Routes that use it are then refused, and readiness no longer checks it.
+  # false: no default RabbitMQ connection. Use this for a bridge with only SMB shares or named
+  # connections. The bridge then refuses routes that use it, and readiness does not check it.
   enabled: true
   host: rabbitmq
   port: 5672
   username: omb
-  # TLS of the default broker (omb.rabbitmq.tls); usually with port 5671. Files come from tls.secrets
-  # below, passwords of PKCS12 files or encrypted keys as ${VAR} references to secrets.extraEnv, e.g.
+  # TLS of the default broker (omb.rabbitmq.tls), usually with port 5671. The files come from
+  # tls.secrets below. Passwords of PKCS12 files or encrypted keys are ${VAR} references to
+  # secrets.extraEnv. Example:
   #   tls:
   #     ca: /etc/omb/tls/rabbitmq/ca.crt
   #     certificate: /etc/omb/tls/rabbitmq/tls.crt   # with privateKey: mutual TLS
@@ -45,17 +47,18 @@ ibmmq:
   channel: DEV.APP.SVRCONN
   connName: ibmmq(1414)
   username: app
-  # TLS of the default queue manager (omb.ibmmq.tls); cipherSuite must match the CipherSpec of the
-  # channel (Java name), peerName optionally checks the queue manager's certificate (SSLPEERNAME), e.g.
+  # TLS of the default queue manager (omb.ibmmq.tls). cipherSuite must agree with the CipherSpec of
+  # the channel (Java name). Optional: peerName checks the certificate of the queue manager
+  # (SSLPEERNAME). Example:
   #   tls:
   #     ca: /etc/omb/tls/ibmmq/ca.crt
   #     cipherSuite: TLS_AES_256_GCM_SHA384
   #     peerName: CN=qm1.example.com
   tls: {}
-# Secrets with TLS certificates, mounted read-only for the "tls" settings of the default connections
-# above and of named connections in "config". A Secret of type kubernetes.io/tls, e.g. from
-# cert-manager, holds ca.crt, tls.crt and tls.key. After certificates are renewed, restart the pod:
-# connections load them when they open.
+# Secrets with TLS certificates. The chart mounts them read-only for the "tls" settings of the
+# default connections above and of named connections in "config". A Secret of type
+# kubernetes.io/tls (for example from cert-manager) contains ca.crt, tls.crt and tls.key. After a
+# certificate renewal, restart the pod: connections load the certificates when they open.
 #   secrets:
 #     - secretName: partner-rabbitmq-tls
 #       mountPath: /etc/omb/tls/partner
@@ -72,10 +75,11 @@ database:
   # or delete audit log entries. Empty: the user above owns the tables.
   migrationUsername: ""
 
-# Built-in PostgreSQL database instead of the external one above, run by the CloudNativePG operator
-# (https://cloudnative-pg.io). Install the operator once per Kubernetes cluster first. The chart creates
-# the database cluster "<release>-db" with database and user "omb"; the bridge connects to the primary
-# with TLS (server certificate verified) and the generated password from the Secret "<release>-db-app".
+# Built-in PostgreSQL database in place of the external database above. The CloudNativePG operator
+# (https://cloudnative-pg.io) runs it. First install the operator one time for each Kubernetes
+# cluster. The chart creates the database cluster "<release>-db" with database and user "omb". The
+# bridge connects to the primary with TLS (server certificate verified). It uses the generated
+# password from the Secret "<release>-db-app".
 postgresql:
   enabled: false
   # 1 for a single instance; 3 for a primary with two standbys and automatic failover.
@@ -87,10 +91,10 @@ postgresql:
     # Empty for the cluster's default storage class.
     storageClass: ""
   resources: {}
-  # postgresql.conf parameters, e.g. {max_connections: "50"}.
+  # postgresql.conf parameters, for example {max_connections: "50"}.
   parameters: {}
-  # Synchronous replication with more than one instance: each commit waits until a standby has it, so
-  # a failover loses no processed message ids (which would let a message be delivered twice).
+  # Synchronous replication with more than one instance: each commit waits until a standby has it.
+  # Thus a failover loses no processed message ids. A lost id can cause a second delivery.
   synchronous:
     enabled: true
     # required: writes pause while no standby is reachable (the bridge then waits, messages stay in
@@ -101,8 +105,8 @@ postgresql:
   # Continuous backups (WAL archiving plus scheduled base backups) with the Barman Cloud plugin of
   # CloudNativePG (https://cloudnative-pg.io/plugin-barman-cloud/), which must be installed too.
   backup:
-    # Name of an ObjectStore resource (barmancloud.cnpg.io/v1) in the release namespace that points to
-    # S3, Azure Blob Storage or Google Cloud Storage and holds the credentials and retention policy.
+    # Name of an ObjectStore resource (barmancloud.cnpg.io/v1) in the release namespace. It points
+    # to S3, Azure Blob Storage or Google Cloud Storage and has the credentials and retention policy.
     objectStore: ""
     # Server name (folder) in the object store; empty for the cluster name.
     serverName: ""
@@ -131,9 +135,9 @@ secrets:
   databaseMigrationPassword: ""
   # Client secret of the web UI at the identity provider (only with ui.oidc.enabled).
   oidcClientSecret: ""
-  # Additional Secret keys exposed as environment variables of the same name, e.g. OMB_SMB_NAS_PASSWORD
-  # for "password: ${OMB_SMB_NAS_PASSWORD}" or OMB_SERVICEBUS_AZURE_CONNECTION_STRING for
-  # "connection-string: ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}" in the bridge configuration, or
+  # More Secret keys, given as environment variables with the same name. Examples:
+  # OMB_SMB_NAS_PASSWORD for "password: ${OMB_SMB_NAS_PASSWORD}" in the bridge configuration.
+  # OMB_SERVICEBUS_AZURE_CONNECTION_STRING for "connection-string: ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}".
   # OMB_RABBITMQ_PARTNER_PASSWORD / OMB_IBMMQ_CENTRAL_PASSWORD for named RabbitMQ / IBM MQ connections.
   extraEnv: []
 
@@ -152,34 +156,34 @@ ui:
     enabled: false
     # Text of the login button: "Log in with <name>".
     name: SSO
-    # Issuer of the identity provider, e.g. https://keycloak.example.com/realms/acme.
+    # Issuer of the identity provider, for example https://keycloak.example.com/realms/acme.
     # Register the redirect URI https://<bridge host>/login/oauth2/code/sso there.
     issuerUri: ""
     clientId: ""
     # Key in the Secret (secrets.existingSecret or the created one) with the client secret.
     clientSecretKey: OIDC_CLIENT_SECRET
     scope: openid,profile
-    # Claim in the ID token or user info with the user's roles or groups; dots descend into
-    # nested claims (Keycloak realm roles: realm_access.roles). rolesClaims adds further claims,
-    # e.g. [roles, groups], so roles and groups of existing setups can both be used.
+    # Claim in the ID token or user info with the roles or groups of the user. Dots go into nested
+    # claims (Keycloak realm roles: realm_access.roles). rolesClaims adds more claims, for example
+    # [roles, groups]. Thus you can use the roles and the groups of existing setups.
     rolesClaim: roles
     rolesClaims: []
-    # Identity-provider role or group per bridge role. Empty uses omb-viewer, omb-operator and
-    # omb-admin, unless the list below names others. The lists take several roles or groups each,
-    # e.g. Entra ID group object ids, LDAP group names or Keycloak group paths (/IT/omb-admins; a
-    # top-level group may be written without the slash). Values are compared exactly.
+    # Role or group of the identity provider for each bridge role. Empty uses omb-viewer,
+    # omb-operator and omb-admin, if the list below names no others. Each list can have several
+    # roles or groups. Examples: Entra ID group object ids, LDAP group names or Keycloak group paths
+    # (/IT/omb-admins). You can write a top-level group without the slash. The comparison is exact.
     viewerRole: ""
     operatorRole: ""
     adminRole: ""
     viewerRoles: []
     operatorRoles: []
     adminRoles: []
-  # Idle time after which a browser session ends, e.g. 30m or 8h.
+  # Idle time after which a browser session ends, for example 30m or 8h.
   sessionTimeout: 30m
-  # Show failure details and headers of dead letters but not their content (e.g. personal data).
+  # Show failure details and headers of dead letters, but not their content (for example personal data).
   hideDeadLetterContent: false
-  # Failed logins of local users: a user name is locked for one client address after maxFailures,
-  # a client address trying many user names after maxAddressFailures; both for lockDuration.
+  # Failed logins of local users. After maxFailures, a user name is locked for one client address.
+  # After maxAddressFailures, a client address that tries many user names is locked. Both for lockDuration.
   login:
     maxFailures: 5
     maxAddressFailures: 20
@@ -187,14 +191,14 @@ ui:
 
 # The configuration API (/api/config) for scripts, CI and GitOps tooling; it needs the admin role.
 api:
-  # HTTP Basic with local users (ui.usersSecret). Set false once scripts use bearer tokens.
+  # HTTP Basic with local users (ui.usersSecret). Set false when scripts use bearer tokens.
   basicAuth: true
-  # Bearer tokens (JWT) from the identity provider, e.g. the client credentials flow of a Keycloak
-  # service account or an Entra ID app registration. Roles are read like those of ui.oidc.
+  # Bearer tokens (JWT) from the identity provider. Examples: the client credentials flow of a
+  # Keycloak service account or an Entra ID app registration. The roles come from the token, as for ui.oidc.
   jwt:
-    # e.g. https://keycloak.example.com/realms/acme or https://login.microsoftonline.com/<tenant>/v2.0
+    # Example: https://keycloak.example.com/realms/acme or https://login.microsoftonline.com/<tenant>/v2.0
     issuerUri: ""
-    # Required with issuerUri: the audience of tokens meant for the bridge, e.g. [api://omb].
+    # Necessary with issuerUri: the audience of tokens for the bridge, for example [api://omb].
     audiences: []
 
 # Customer branding of the web UI (see docs/configuration-reference.md, "Branding of the web UI"). Without settings the UI keeps
@@ -246,9 +250,9 @@ resources:
   limits:
     memory: 768Mi
 
-# Runs as the image's user "nonroot" (65532). On OpenShift the user, group and fsGroup ids are
-# left out, because the restricted-v2 security context constraint assigns them from the namespace's
-# range (the image works with any user id).
+# Runs as the user "nonroot" (65532) of the image. On OpenShift, the chart leaves out the user,
+# group and fsGroup ids. The restricted-v2 security context constraint sets them from the range of
+# the namespace. The image works with each user id.
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 65532
@@ -280,10 +284,10 @@ metrics:
   # Alert when a route moves a message to its dead-letter endpoint. Requires the Prometheus Operator CRDs.
   prometheusRule:
     enabled: false
-    # Time window of increase(); the alert resolves once no new dead letter arrived for this long.
+    # Time window of increase(). The alert stops when no new dead letter arrived for this time.
     window: 15m
     severity: warning
-    # Extra labels, e.g. the label your Prometheus uses to select rules.
+    # More labels, for example the label that your Prometheus uses to select rules.
     labels: {}
     # Alert when a TLS certificate of a RabbitMQ or IBM MQ connection (CA or client certificate)
     # expires within this many days, or has expired.
@@ -295,9 +299,9 @@ tolerations: []
 affinity: {}
 
 # Optional NetworkPolicy (needs a CNI that enforces it). Ingress: port http only from ingressFrom,
-# port management only from metricsFrom (the kubelet probes are always allowed). Egress: DNS and the
-# listed TCP ports, e.g. 5432 PostgreSQL, 5672/5671 RabbitMQ, 1414 IBM MQ, 445 SMB, 443 identity
-# provider and Service Bus (5671 for AMQP).
+# port management only from metricsFrom. The kubelet probes are always allowed. Egress: DNS and the
+# listed TCP ports. Examples: 5432 PostgreSQL, 5672/5671 RabbitMQ, 1414 IBM MQ, 445 SMB, and 443
+# for the identity provider and Service Bus (5671 for AMQP).
 networkPolicy:
   enabled: false
   ingressFrom: []

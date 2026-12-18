@@ -11,9 +11,10 @@ import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
 /**
- * Starts the official Azure Service Bus emulator (with the SQL Server it stores its state in) once
- * per JVM, only for the tests that need it. Queues, topics and subscriptions come from
- * {@code src/test/resources/servicebus/emulator-config.json}; the emulator cannot create them at runtime.
+ * Starts the official Azure Service Bus emulator one time for each JVM, only for the tests that
+ * need it. The emulator stores its state in a SQL Server, which also starts. Queues, topics and
+ * subscriptions come from {@code src/test/resources/servicebus/emulator-config.json}. The emulator
+ * cannot create them at runtime.
  */
 public final class ServiceBusInfrastructure {
 

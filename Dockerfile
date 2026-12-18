@@ -1,18 +1,19 @@
-# Runtime image for Open Message Bridge: a Java runtime cut down with jlink on a distroless base
-# (no shell, no package manager), running as a non-root user.
+# Runtime image for Open Message Bridge: a Java runtime made smaller with jlink, on a distroless base
+# (no shell, no package manager). It runs as a non-root user.
 # Build the jar first:  mvn package -DskipTests
 # Then:                 docker build -t omb:"$(dev/release.sh version)" .
 # Released images: ghcr.io/tokitaari/omb:<version> (docs/releasing.md).
 #
-# Both base images are pinned by digest (multi-platform indexes), so a build always uses the images
-# that were scanned. To use a registry mirror, pass the same digest, e.g.
+# The two base images are pinned by digest (multi-platform indexes). Thus a build always uses the
+# scanned images. To use a registry mirror, give the same digest. Example:
 #   --build-arg JDK_IMAGE=mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:<digest below>
 ARG JDK_IMAGE=eclipse-temurin:21-jdk@sha256:a23dfdaf46f0fed2a5332565fe504fc02cfe0149ca68f6a58722ab96020cf68d
 ARG RUNTIME_IMAGE=gcr.io/distroless/base-nossl-debian13:nonroot@sha256:a6d287ece9070d33e24682f426e24c95f3ee30ca5a5ffc0826d6be87aba0441b
 
 FROM ${JDK_IMAGE} AS build
-# Modules of the Java runtime: those jdeps finds in the jar plus those loaded at runtime by name
-# (jdk.charsets for IBM MQ code pages, jdk.crypto.ec for elliptic-curve TLS, Kerberos, DNS, locales).
+# Modules of the Java runtime: the modules that jdeps finds in the jar, and the modules that the JVM
+# loads by name at runtime. These are jdk.charsets for IBM MQ code pages, jdk.crypto.ec for
+# elliptic-curve TLS, Kerberos, DNS and locales.
 # ImageJavaModulesIT (T-176) fails when a dependency needs a module that is missing here.
 ARG JAVA_MODULES=java.base,java.compiler,java.desktop,java.instrument,java.management,java.naming,java.net.http,java.prefs,java.rmi,java.scripting,java.security.jgss,java.security.sasl,java.sql,java.sql.rowset,java.xml,java.xml.crypto,jdk.charsets,jdk.crypto.ec,jdk.httpserver,jdk.jfr,jdk.localedata,jdk.management,jdk.naming.dns,jdk.net,jdk.security.auth,jdk.security.jgss,jdk.unsupported,jdk.zipfs
 RUN jlink --add-modules "${JAVA_MODULES}" --include-locales=en,de \

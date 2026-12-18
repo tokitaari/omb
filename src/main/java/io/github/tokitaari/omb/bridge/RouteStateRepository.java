@@ -15,12 +15,14 @@ public class RouteStateRepository {
         this.jdbc = jdbc;
     }
 
+    /** Whether an operator stopped the route. A stopped route stays stopped after a restart. */
     public boolean isStopped(String routeId) {
         List<Boolean> stopped = jdbc.queryForList(
                 "SELECT stopped FROM OMB_ROUTE_STATE WHERE route_id = ?", Boolean.class, routeId);
         return !stopped.isEmpty() && Boolean.TRUE.equals(stopped.get(0));
     }
 
+    /** Stores whether the route is stopped, and who changed it. */
     public void save(String routeId, boolean stopped, String username) {
         Timestamp now = Timestamp.from(Instant.now());
         int updated = jdbc.update("UPDATE OMB_ROUTE_STATE SET stopped = ?, changed_at = ?, changed_by = ? WHERE route_id = ?",

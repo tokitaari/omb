@@ -19,8 +19,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /**
- * Dead letters can be listed without removing them, sent back to the route's source once the
- * cause is fixed, or deleted; for each kind of dead-letter endpoint.
+ * For each kind of dead-letter endpoint: you can list dead letters without removal, and delete them.
+ * When the cause is corrected, you can send them back to the source of the route.
  * See docs/testing/test-catalog.md (T-35 to T-38).
  */
 @SpringBootTest(properties = {

@@ -9,9 +9,10 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 /**
- * Bearer tokens (JWT) from the identity provider for scripts and CI, e.g. from the client credentials flow of a
- * Keycloak service account or an Entra ID app registration. The token's roles or groups are mapped like those of
- * a web UI login ({@code omb.ui.oidc.*}); the user name is the client, so the audit log shows who made a change.
+ * Bearer tokens (JWT) from the identity provider for scripts and CI. Examples: the client credentials
+ * flow of a Keycloak service account or an Entra ID app registration. The bridge maps the roles or
+ * groups of the token like those of a web UI login ({@code omb.ui.oidc.*}). The user name is the
+ * client, so the audit log shows who made a change.
  */
 public class ApiTokens implements Converter<Jwt, AbstractAuthenticationToken> {
 
@@ -35,8 +36,8 @@ public class ApiTokens implements Converter<Jwt, AbstractAuthenticationToken> {
     }
 
     /**
-     * Without an audience check the bridge would accept every token of the identity provider, including those
-     * issued for other applications.
+     * Without an audience check, the bridge accepts each token of the identity provider, also tokens
+     * for other applications.
      */
     public static void checkAudiences(String issuerUri, List<String> audiences) {
         if (issuerUri != null && !issuerUri.isBlank() && (audiences == null || audiences.isEmpty())) {

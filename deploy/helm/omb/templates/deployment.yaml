@@ -21,7 +21,7 @@ metadata:
 spec:
   replicas: 1
   strategy:
-    # Never run old and new pod at the same time: both would consume the same queues.
+    # Never run old and new pod at the same time: the two consume the same queues.
     type: Recreate
   selector:
     matchLabels:

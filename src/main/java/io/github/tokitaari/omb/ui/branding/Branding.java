@@ -19,10 +19,10 @@ import io.github.tokitaari.omb.ui.branding.BrandingProperties.Colors;
 import io.github.tokitaari.omb.ui.branding.BrandingProperties.Link;
 
 /**
- * The validated branding the templates use: texts, URLs of the files, the generated theme style
- * sheet and the files themselves, read once into memory. Invalid settings throw an
- * {@link IllegalArgumentException} that names the property, so the bridge does not start with a
- * half-applied branding.
+ * The validated branding that the templates use: texts, URLs of the files, the generated theme
+ * style sheet, and the files. The class reads the files into memory one time. Incorrect settings
+ * cause an {@link IllegalArgumentException} that names the property. Thus the bridge does not start
+ * with a half-applied branding.
  */
 public final class Branding {
 
@@ -203,8 +203,8 @@ public final class Branding {
     }
 
     /**
-     * Writes the color variables of one scheme. Contrast is checked only for pairs that involve a
-     * color set under {@code key}, so values carried over from the light colors are reported once.
+     * Writes the color variables of one scheme. The contrast check is only for pairs with a color
+     * set under {@code key}. Thus the check reports values from the light colors only one time.
      */
     private static void colors(Builder b, Colors colors, Colors own, String key, String defaultText, Colors light,
             StringBuilder out) {
@@ -245,9 +245,9 @@ public final class Branding {
     }
 
     /**
-     * Colors for dark mode: the brand's primary and navigation colors carry over from the light
-     * colors unless colors-dark names its own; the page background always uses the dark palette
-     * unless colors-dark sets one.
+     * Colors for dark mode. The primary and navigation colors of the brand come from the light colors,
+     * if colors-dark does not name its own. The page background always uses the dark palette, if
+     * colors-dark does not set one.
      */
     private static Colors darkColors(Colors light, Colors dark) {
         if (light == null) {
@@ -386,10 +386,12 @@ public final class Branding {
         }
     }
 
+    /** The product name. */
     public String title() {
         return title;
     }
 
+    /** Whether the title shows next to the logo. */
     public boolean showTitleWithLogo() {
         return showTitleWithLogo;
     }
@@ -417,15 +419,18 @@ public final class Branding {
         return darkSource(logoDarkUrl);
     }
 
+    /** The URL of the favicon. */
     public String faviconUrl() {
         return faviconUrl;
     }
 
+    /** The content type of the favicon. */
     public String faviconType() {
         String name = faviconUrl.replaceAll("\\?.*", "");
         return CONTENT_TYPES.get(name.substring(name.lastIndexOf('.')));
     }
 
+    /** The URL of the custom style sheet, or null. */
     public String customCssUrl() {
         return customCssUrl;
     }
@@ -440,10 +445,12 @@ public final class Branding {
         return "auto".equals(mode) ? null : mode;
     }
 
+    /** The text of the footer, or null. */
     public String footerText() {
         return footerText;
     }
 
+    /** The links of the footer. */
     public List<Link> footerLinks() {
         return footerLinks;
     }
@@ -476,6 +483,7 @@ public final class Branding {
         return "auto".equals(mode) ? dark : null;
     }
 
+    /** The alt text of the footer logo, or null. */
     public String footerLogoAlt() {
         return footerLogoAlt;
     }
@@ -490,27 +498,32 @@ public final class Branding {
         return version;
     }
 
+    /** Whether the footer shows "Powered by Open Message Bridge". */
     public boolean poweredBy() {
         return poweredBy;
     }
 
+    /** The text of the login page, or null. */
     public String welcomeText() {
         return welcomeText;
     }
 
+    /** The environment badge, for example PROD, or null. */
     public String environmentLabel() {
         return environmentLabel;
     }
 
-    /** Browser tab title of a page, e.g. {@code [PROD] Overview · ACME Message Hub}. */
+    /** Browser tab title of a page, for example {@code [PROD] Overview · ACME Message Hub}. */
     public String pageTitle(String page) {
         return (environmentLabel == null ? "" : "[" + environmentLabel + "] ") + page + " · " + title;
     }
 
+    /** The generated theme style sheet. */
     public String themeCss() {
         return themeCss;
     }
 
+    /** Returns the URL of the theme style sheet, with a hash of its content against old caches. */
     public String themeCssUrl() {
         return themeCssUrl;
     }

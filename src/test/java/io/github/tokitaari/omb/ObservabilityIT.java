@@ -21,9 +21,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
 
 /**
- * Endpoints Kubernetes and monitoring use: liveness must not depend on brokers (a broker outage
- * must not restart the pod), readiness must, and Prometheus metrics count messages per route.
- * See docs/testing/test-catalog.md (T-23, T-24).
+ * Endpoints that Kubernetes and monitoring use. Liveness must not depend on brokers, because a
+ * broker outage must not restart the pod. Readiness must depend on them. Prometheus metrics count
+ * messages for each route. See docs/testing/test-catalog.md (T-23, T-24).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         // This test reads the health components; by default only admins see them (T-149).

@@ -32,11 +32,15 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.client.RestClient;
 
 /**
- * The bridge with TLS everywhere: the default RabbitMQ connection ({@code omb.rabbitmq.tls}) and
- * the default IBM MQ connection ({@code omb.ibmmq.tls}, queue manager QM3) use TLS with the CA from
- * a PEM file, the named RabbitMQ connection {@code partner} uses mutual TLS with a client
- * certificate from PEM files. Messages flow both ways, readiness and the connection test pass, and
- * the certificate expiry metric lists every TLS connection. See docs/testing/test-catalog.md (T-91).
+ * The bridge with TLS on all connections:
+ * <ul>
+ *   <li>The default RabbitMQ connection ({@code omb.rabbitmq.tls}) and the default IBM MQ connection
+ *       ({@code omb.ibmmq.tls}, queue manager QM3) use TLS with the CA from a PEM file.</li>
+ *   <li>The named RabbitMQ connection {@code partner} uses mutual TLS with a client certificate
+ *       from PEM files.</li>
+ * </ul>
+ * Messages go in the two directions. Readiness and the connection test pass. The certificate expiry
+ * metric shows each TLS connection. See docs/testing/test-catalog.md (T-91).
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
         // This test reads the health components; by default only admins see them (T-149).

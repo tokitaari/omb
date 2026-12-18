@@ -12,10 +12,10 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
- * The CI and release workflows pull no image from Docker Hub: the release of 0.2.1 failed once because
- * the runner's connection to Docker Hub was reset while it pulled Trivy. Trivy comes from ghcr.io with
- * the same digest and is pulled with retries before it runs; the Temurin build image comes from
- * mirror.gcr.io with the digest pinned in the Dockerfile.
+ * The CI and release workflows pull no image from Docker Hub. The release of 0.2.1 failed one time,
+ * because the connection of the runner to Docker Hub was reset during the pull of Trivy. Now Trivy
+ * comes from ghcr.io with the same digest, and the workflows pull it with retries before it runs.
+ * The Temurin build image comes from mirror.gcr.io with the digest that the Dockerfile pins.
  * See docs/testing/test-catalog.md (T-190).
  */
 class WorkflowRegistriesTest {
