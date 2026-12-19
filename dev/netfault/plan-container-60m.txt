@@ -1,0 +1,15 @@
+# Short network fault plan (60 minutes) for a run with dev/netfault/container-vm.sh. It has only the
+# faults that work without netem: cut, reject, flap, a broker kill and a restart of the bridge.
+# Each link gets at least one fault. Two bursts fall into a fault.
+300s    cut      link-rabbitmq    180s
+600s    cut      link-servicebus  240s
+660s    burst    all              200
+960s    cut      link-ibmmq       180s
+1260s   flap     link-samba       240s   down=10s up=20s
+1560s   reject   link-rabbitmq    120s
+1800s   cut      link-all         300s
+1860s   burst    all              300
+2220s   flap     link-servicebus  180s   down=15s up=30s
+2520s   kill     ibmmq            60s
+2760s   restart  omb
+3000s   cut      link-samba       120s

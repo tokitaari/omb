@@ -1,0 +1,14 @@
+# Rocky Linux 9 host for the live tests of dev/netfault/omb-netfault.sh (T-234) and for a short
+# network fault run in a container. It adds tc, ip and nftables to the e2e image of the RHEL role.
+# The kernel of the Docker host must have the modules ifb and sch_netem.
+#   docker build -t omb-e2e/rocky9 -f e2e/rhel/Dockerfile.rocky9 e2e/rhel
+#   docker build -t omb-e2e/rocky9-netfault -f dev/netfault/Dockerfile.rocky9 dev/netfault
+#   docker run --rm --privileged -v "$PWD:/src:ro" -e OMB_NETFAULT_LIVE=1 omb-e2e/rocky9-netfault \
+#     python3 -m unittest discover -s /src/dev/netfault/tests -v
+ARG BASE=omb-e2e/rocky9
+FROM ${BASE}
+ARG PROXY=""
+RUN if [ -n "$PROXY" ]; then echo "proxy=$PROXY" >> /etc/dnf/dnf.conf; fi \
+ && dnf -y --setopt=metadata_expire=0 install iproute iproute-tc nftables kmod \
+ && sed -i '/^proxy=/d' /etc/dnf/dnf.conf
+COPY omb-netfault.sh /usr/local/sbin/omb-netfault

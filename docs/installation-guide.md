@@ -98,12 +98,12 @@ without a key. The identity is the release workflow. Before you use a version, v
 signature of the chart:
 
 ```sh
-cosign verify ghcr.io/tokitaari/charts/omb:0.3.7 \
+cosign verify ghcr.io/tokitaari/charts/omb:0.3.8 \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.3.7`, or in general:
+To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.3.8`, or in general:
 
 ```sh
 cosign verify ghcr.io/tokitaari/omb:<version> \
@@ -139,7 +139,7 @@ kubectl -n omb create secret generic omb-credentials \
 3. Install the chart:
 
 ```sh
-helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.7 -n omb \
+helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.8 -n omb \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml --wait
 ```
 
@@ -207,7 +207,7 @@ The role uses the same variable names as the RHEL role (`omb_version`, `omb_conf
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.3.7'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.3.8'
 ```
 
 2. Write the variables into your inventory (example in
@@ -373,8 +373,16 @@ To debug a running pod without a shell, attach a temporary container:
 - Released images and the Helm chart `oci://ghcr.io/tokitaari/charts/omb` are signed (refer to
   [Verify the image and the chart](#verify-the-image-and-the-chart)).
 - Dependabot (`.github/dependabot.yml`) opens pull requests each week for Maven dependencies,
-  GitHub Actions and the container base image. For security updates, also turn on "Dependabot
-  alerts" and "Dependabot security updates" under Settings > Code security.
+  GitHub Actions and the container base image.
+- The repository has these settings on under Settings > Code security:
+  - "Dependabot alerts": GitHub shows an alert when a dependency has a known vulnerability.
+  - "Dependabot security updates": Dependabot opens a pull request that corrects a vulnerable
+    dependency. It does not wait for the weekly run.
+  - CodeQL analysis with the "Default setup": CodeQL is the code scanner of GitHub. It examines
+    the source code for vulnerabilities and frequent errors, for example injection or an unsafe
+    file path. The default setup uses the default query suite. It runs for each pull request, for
+    each push to `main` and one time each week. It scans the Java, JavaScript, Python and GitHub
+    Actions code. The results are under Security > Code scanning.
 - The base image in the `Dockerfile` has a fixed digest. Dependabot updates the digest.
 
 For the release process, refer to [releasing.md](releasing.md).

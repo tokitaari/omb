@@ -1887,6 +1887,7 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-18 | Workflow *Release notes* (0.3.7) | `mvn test` (also `UpdateReleaseNotesScriptTest`, `DocsStyleTest`); `dev/update-release-notes.sh --dry-run` against the real release pages | All tests passed (T-226 new; the script tests failed before the script existed); the dry run gives for each of the 10 pages the text that was prepared by hand |
 | 2026-12-18 | Comments in STE (0.3.7) | `mvn test` (also `CommentStyleTest`, `DocsStyleTest`) | All 352 tests passed (T-227 to T-229 new; before the rewrite, the comment tests found 165 long sentences, 168 words that STE does not approve and 68 types or public methods without Javadoc) |
 | 2026-12-18 | UI texts and messages in STE (0.3.7) | `mvn test` (also `UiTextStyleTest`); the web UI integration tests; the *Release notes* workflow on main | All tests passed (T-230 to T-232 new; before the rewrite, the test found 32 problems: 28 in messages of the code, 4 in the web UI); after the workflow run, the 10 release pages 0.1.0 to 0.3.6 are equal to the prepared texts |
+| 2026-12-19 | Network fault test (0.3.8) | `python3 -m unittest discover -s dev/loadtest/tests`; `python3 -m unittest discover -s dev/netfault/tests` (also as root with `OMB_NETFAULT_LIVE=1` in `omb-e2e/rocky9-netfault`); `mvn test -Dtest=NetworkFaultVmVarsTest,DocsStyleTest,CommentStyleTest,LoopbackSetupTest,ReleaseScriptTest`; live run T-240 | 46 load test tests and 17 dry-run tests passed (T-233, T-235 to T-238 new; they failed before the code existed). Live tests: 5 passed, 2 skipped (the cloud kernel has no `sch_netem`). 3 VM variable tests passed (T-239). Live run T-240: no loss, no duplicates, 1 message out of order |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -2212,3 +2213,57 @@ project files under `omb/load-test/`.
   - T-232: the notes of the Helm chart (`deploy/helm/omb/templates/NOTES.txt`) follow the rules.
   - A self-test makes sure that the readers find the texts, and that a `//` in a string is not read as a comment.
 - First run (2026-12-18): the test found 32 problems, 28 in messages of the code and 4 in the web UI. The first version of the test removed `//omb)` from a string as a comment, and thus did not see one more message. After the fix of the test and the rewrite, all 4 tests passed.
+
+## Network fault test
+
+The guide is `docs/testing/network-fault-test.md`.
+
+### T-233 The fault helper makes the correct commands (dry run)
+- Script: `dev/netfault/tests/test_netfault.py`, class `DryRunTest` (17 tests). Run with `python3 -m unittest discover -s dev/netfault/tests`. It needs only bash. `OMB_NETFAULT_DRY_RUN=1` shows the commands of `dev/netfault/omb-netfault.sh`.
+- Expected:
+  - `setup` makes an IFB device and an HTB queue on the network card and on the IFB device. Each link has a class and a netem queue there. Only the packets from the broker host go to the IFB device. A filter for each link sends its port to its class. The nftables table has a chain for each link and no rule of its own. The second `apply` does not make the setup again.
+  - `delay` changes only the outgoing netem queue of the link. `loss` and `rate` change both directions.
+  - `cut` adds two `drop` rules for the port of the link. `reject` adds two rules with a TCP reset. The rule for the packets from the broker host does not stop the reset.
+  - `flap` starts a loop in the background. Each fault starts a clear job after its length plus 60 seconds (`OMB_NETFAULT_GRACE`).
+  - A new fault on a link removes the old fault first. `all` applies the fault to each link. `clear` stops the loop, removes the rules and resets the queues. It stops the clear job as the last step.
+  - `status` shows the active faults. `check` shows `netem: ok`. `teardown` removes the queues, the IFB device and the table.
+  - An unknown link, fault or value, a wrong length and a missing value stop the script with exit code 2. `/etc/omb-netfault.conf` sets the host and the links.
+- First run: all tests failed, because the script did not exist.
+
+### T-234 Real faults block, slow down and restore a link (live)
+- Script: `dev/netfault/tests/test_netfault.py`, class `LiveTest` (7 tests). It runs only as root with `OMB_NETFAULT_LIVE=1`, for example in a privileged container of `dev/netfault/Dockerfile.rocky9`. An echo server runs in a network namespace on two ports.
+- Expected: a cut stops new connections and an open connection, and the other link stays healthy. After `clear`, the link works again. A reject refuses a connection in less than 1 s. A delay of 300 ms slows down only its link. `loss` and `rate` are set in both directions. A flapping link goes down and up. A fault ends by itself after its length and the grace time. The helper reads `/etc/omb-netfault.conf` also when no `OMB_NETFAULT_` variable is set.
+- 2026-12-19 (Rocky Linux 9 container on the cloud host): 5 passed. The tests of delay, loss and rate were skipped, because the kernel of the host has no `sch_netem`. Run them in the VM before the long run.
+- Findings during the work: a reject did not refuse connections at first, because the input rule stopped the reset of the output rule. Without `OMB_NETFAULT_` variables, the helper failed on the read-only variable `BASHOPTS`. Both are corrected.
+
+### T-235 The fault timetable is random, repeatable and keeps its rules
+- Script: `dev/loadtest/tests/test_faultplan.py` (10 tests).
+- Expected: the same seed gives the same timetable, another seed a different one. A 12-hour timetable has 6 delay, 5 loss, 3 rate, 4 flap, 6 cut, 2 reject, 3 broker and 1 bridge faults. No fault starts in the first 30 minutes, and no fault is active in the last 60 minutes. Between two faults, there are at least 10 minutes. Lengths and values stay in their ranges. About one network fault in five hits all links. There are 8 to 12 bursts of 100 to 500 messages, and at least two fall into a fault. The text has one line for each step in time order. Too many faults for the length stop the generator. A short run takes its own mix.
+- First run: all tests failed, because `faultplan.py` did not exist.
+
+### T-236 The load test runs network faults on the bridge host
+- Script: `dev/loadtest/tests/test_network_faults.py`, classes `PlanParserTest` and `FaultStepTest` (11 tests). A fake runner records the commands.
+- Expected: the failure plan has network faults with values, bursts and the old steps. Wrong lines stop the test. The generated timetable can be read. The bursts of the plan join the traffic. A network fault calls `omb-netfault apply`, waits for its length and calls `omb-netfault clear`. Each fault gets a row in `faults.csv`. A failed helper is recorded. The bridge in the VM is restarted, killed and stopped with `systemctl`. The end of the run clears all links. `--vm` uses SSH with `sudo`, and `--fault-cmd` uses the given command.
+- First run: all tests failed, because the functions did not exist.
+
+### T-237 A run that stops early still gives a summary
+- Script: `dev/loadtest/tests/test_network_faults.py`, class `PartialRunTest` (2 tests).
+- Expected: `checker.summary_from_files` makes the summary from `sent.csv` and `received.csv`, with `partial` set. Lost messages, duplicates and latency are correct. Messages sent in the last 5 minutes before the stop are in flight, not lost.
+- First run: the tests failed, because the function did not exist.
+
+### T-238 Recovery time after each fault and the errors of the bridge
+- Script: `dev/loadtest/tests/test_network_faults.py`, classes `RecoveryTest` and `LogSummaryTest` (6 tests).
+- Expected: a fault on the IBM MQ, RabbitMQ or Service Bus link hits only its pair. Samba, the bridge and all links hit all pairs. The recovery is the time from the end of the fault until all messages sent up to the end arrived (0 if nothing waited). A missing message makes the recovery incomplete. The summary gives the median and the maximum for each pair and fault. The warnings and errors of the bridge log are counted by level, route and exception.
+- First run: the tests failed, because the functions did not exist.
+
+### T-239 The Ansible variables of the test VM agree with the loopback setup
+- Class: `dev.NetworkFaultVmVarsTest` (3 tests).
+- Expected: the configuration in `dev/netfault/omb-vm-vars.yml` is valid and passes the rules of the editor. All SMB connections go to the broker host on port 1445. The routes are equal to `dev/loadtest/routes-retry-forever.yml` and have no `max-redeliveries`. RabbitMQ, IBM MQ and Service Bus use the broker host. Each `${NAME}` of the configuration has a secret. The database is a container, automatic updates are off, and the management port is open for the load test.
+- First run: written after the variables. A copy with `max-redeliveries: 3` and port 445 made two tests fail.
+
+### T-240 Network fault run of 60 minutes with the bridge in a Rocky Linux 9 container
+- Setup: `dev/netfault/container-vm.sh 0.3.7`. The role `omb_rhel` installed the image 0.3.7 and PostgreSQL with Podman in a systemd container. The brokers ran in Docker on the same host.
+- Command: `python3 dev/loadtest/loadtest.py --name network-60m --duration 60m --burst-every 0 --failures dev/netfault/plan-container-60m.txt --fault-cmd "docker exec omb-vm" --bridge-url http://172.17.0.2:8081`.
+- Faults: cuts of 3 to 5 minutes on each link and on all links, a reject and two flapping links. Also an IBM MQ kill and a restart of the bridge. The host kernel has no netem, thus the run had no delay, loss or rate faults.
+- 2026-12-19: 5,495 messages. 0 lost, 0 duplicates, 0 damaged, 0 dead letters. All 18 recoveries were in 50 s or less. The heap in use stayed below 120 MiB.
+- Finding (open): 1 message of DPCU2 (RabbitMQ) arrived out of order. The test wrote message 802 0.3 s before the reject of the RabbitMQ link started. Its publish failed with "Connection reset", and the route tried it again each 10 s. 2 minutes later, the link came back. Messages 803 to 850 arrived 8 s before message 802. The cause is not known yet.

@@ -52,8 +52,25 @@ def style(ax, title, ylabel):
     ax.tick_params(colors=TEXT2)
 
 
+# Shades of the fault bands: network faults, cuts, container and bridge restarts.
+BAND = {"delay": "#f2a600", "loss": "#f2a600", "rate": "#f2a600", "flap": "#ec4647", "cut": "#ec4647",
+        "reject": "#ec4647"}
+FAULTS = []
+
+
 def mark_events(ax, events, t0):
-    """Grey vertical lines for the failure steps, labelled at the top."""
+    """A band for each network fault and a grey line for the other failure steps, labelled at the top."""
+    if FAULTS:
+        for f in FAULTS:
+            x0, x1 = (f["start_ns"] - t0) / 60e9, (f["end_ns"] - t0) / 60e9
+            label = "%s %s" % (f["action"], f["target"].replace("link-", ""))
+            if f["action"] in BAND:
+                ax.axvspan(x0, x1, color=BAND[f["action"]], alpha=0.12, linewidth=0, zorder=0)
+            else:
+                ax.axvline(x0, color=EVENT, linewidth=1, linestyle="--", zorder=0)
+            ax.text(x0, 0.98, label + " ", color=TEXT2, fontsize=6, va="top", ha="right", rotation=90,
+                    transform=ax.get_xaxis_transform())
+        return
     begins = [e for e in events if e["kind"] == "chaos-begin"]
     for e in begins:
         x = (int(e["t_ns"]) - t0) / 60e9
@@ -69,10 +86,31 @@ def save(fig, out, name):
     return name
 
 
+def read_faults(out, events):
+    """The faults of faults.csv, and a fault that began but did not end (the run stopped during it)."""
+    faults = [{"start_ns": int(r["start_ns"]), "end_ns": int(r["end_ns"]), "action": r["action"],
+               "target": r["target"], "length_s": float(r["length_s"] or 0), "values": r["values"],
+               "ok": r["ok"] == "1"} for r in read_csv(os.path.join(out, "faults.csv"))]
+    begins = [e for e in events if e["kind"] == "chaos-begin"]
+    if len(begins) > len(faults) and events:
+        detail = begins[-1]["detail"].split()
+        faults.append({"start_ns": int(begins[-1]["t_ns"]), "end_ns": int(events[-1]["t_ns"]), "action": detail[0],
+                       "target": detail[1], "length_s": 0, "values": "", "ok": None})
+    return faults
+
+
 def main(out):
     settings = json.load(open(os.path.join(out, "settings.json")))
-    summary = json.load(open(os.path.join(out, "summary.json"))) if os.path.exists(os.path.join(out, "summary.json")) else None
+    summary_path = os.path.join(out, "summary.json")
+    if os.path.exists(summary_path):
+        summary = json.load(open(summary_path))
+    else:
+        # The run stopped before its end: make the summary from the files that it wrote.
+        summary = checker.summary_from_files(out)
+        with open(summary_path, "w") as f:
+            json.dump(summary, f, indent=2)
     events = read_csv(os.path.join(out, "events.csv"))
+    FAULTS[:] = read_faults(out, events)
     sent = read_csv(os.path.join(out, "sent.csv"))
     received = read_csv(os.path.join(out, "received.csv"))
     samples = read_samples(os.path.join(out, "samples.jsonl"))
@@ -196,11 +234,26 @@ def main(out):
 
     # report.md
     lines = ["# Load test result: %s" % settings.get("name"), ""]
+    if summary and summary.get("partial"):
+        lines.append("**The run stopped before its end.** The summary comes from the files of the run. Messages sent "
+                     "in the last 5 minutes that did not arrive are in flight, not lost.")
+        lines.append("")
     lines.append("- Started: %s, run id `%s`" % (settings.get("started"), settings.get("run_id")))
-    lines.append("- Traffic: %.0f minutes, base rate %.2f messages/s over all pairs, burst of %d messages per pair "
-                 "every %.0f minutes" % (settings["duration"] / 60, settings["rate"], settings["burst_size"],
-                                         settings["burst_every"] / 60))
-    lines.append("- Bridge configuration: `%s`, JVM `%s`" % (settings["config"], settings["java_opts"]))
+    if settings.get("burst_every"):
+        bursts = "burst of %d messages per pair every %.0f minutes" % (settings["burst_size"],
+                                                                      settings["burst_every"] / 60)
+    else:
+        bursts = "no fixed bursts"
+    if settings.get("plan_bursts"):
+        bursts += ", %d bursts of the failure plan (%s messages per pair)" % (
+            len(settings["plan_bursts"]), ", ".join(str(b[1]) for b in settings["plan_bursts"]))
+    lines.append("- Traffic: %.0f minutes, base rate %.2f messages/s over all pairs, %s" % (
+        settings["duration"] / 60, settings["rate"], bursts))
+    if settings.get("vm") or settings.get("fault_cmd"):
+        lines.append("- Bridge on the host `%s` (management %s)" % (settings.get("vm") or settings.get("fault_cmd"),
+                                                                   settings.get("bridge_url")))
+    else:
+        lines.append("- Bridge configuration: `%s`, JVM `%s`" % (settings["config"], settings["java_opts"]))
     if settings.get("failure_plan"):
         lines.append("- Failure plan: `%s`" % os.path.basename(settings.get("failures") or ""))
     lines.append("")
@@ -219,19 +272,37 @@ def main(out):
                 LABEL[pair], p["sent"], p["delivered"], len(p["lost"]), len(p["duplicates"]), p["out_of_order"],
                 p["damaged"], fmt(lat["50"]), fmt(lat["95"]), fmt(lat["99"]), fmt(lat["100"])))
         lines.append("")
-        lines.append("Dead letters counted by the bridge: %d. SMB write retries of the sender: %s." % (
-            summary["dead_letters_total"], summary["send_retries"]))
+        if "dead_letters_total" in summary:
+            lines.append("Dead letters counted by the bridge: %d. SMB write retries of the sender: %s." % (
+                summary["dead_letters_total"], summary["send_retries"]))
         for pair in PAIRS:
             p = summary["pairs"].get(pair, {})
-            for key in ("lost", "duplicates", "out_of_order_seqs", "unexpected"):
+            for key in ("lost", "in_flight", "duplicates", "out_of_order_seqs", "unexpected"):
                 if p.get(key):
                     lines.append("- %s %s: %s" % (pair, key, p[key][:50]))
         lines.append("")
     heap = [s["bridge"]["heap"] for s in samples if s.get("bridge")]
     rss = [s["omb_rss"] for s in samples if s.get("omb_rss")]
     if heap:
-        lines.append("Bridge memory: heap in use max %.0f MiB, process RSS max %.0f MiB." % (
-            max(heap) / 2 ** 20, max(rss) / 2 ** 20 if rss else 0))
+        lines.append("Bridge memory: heap in use max %.0f MiB%s." % (
+            max(heap) / 2 ** 20, ", process RSS max %.0f MiB" % (max(rss) / 2 ** 20) if rss else ""))
+        lines.append("")
+    if FAULTS:
+        lines.extend(fault_section(out, FAULTS, t0))
+    journal = os.path.join(out, "omb-journal.log")
+    if os.path.exists(journal):
+        with open(journal, errors="replace") as f:
+            problems = checker.log_problems(f)
+        lines.append("## Warnings and errors of the bridge")
+        lines.append("")
+        lines.append("From `omb-journal.log`, counted by level, route and exception (the 20 most frequent).")
+        lines.append("")
+        lines.append("| Count | Level | Route | Exception or logger |")
+        lines.append("|---|---|---|---|")
+        for (level, route, what), count in problems:
+            lines.append("| %d | %s | %s | `%s` |" % (count, level, route, what))
+        if not problems:
+            lines.append("| 0 | - | - | - |")
         lines.append("")
     lines.append("## Events")
     lines.append("")
@@ -251,6 +322,50 @@ def main(out):
     with open(os.path.join(out, "report.md"), "w") as f:
         f.write("\n".join(lines))
     print("report:", os.path.join(out, "report.md"))
+
+
+def fault_section(out, faults, t0, limit_s=120):
+    """The fault table and the recovery summary of report.md. Also writes recovery.csv."""
+    sent, received = checker.read_results(out)
+    arrivals = checker.first_arrivals(received)
+    rows = []
+    lines = ["## Faults and recovery", "",
+             "Recovery is the time from the end of a fault until all messages of the pair that were sent up to the "
+             "end (from 5 minutes before the start) arrived. The limit is %d s." % limit_s, "",
+             "| # | Start (min) | Length | Fault | Link or target | Values | Pair | Sent during | Recovery | "
+             "Max latency | Result |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for i, f in enumerate(faults, start=1):
+        for pair, r in checker.fault_recovery(f, sent, arrivals).items():
+            ok = f["ok"] and r["complete"] and r["recovery_s"] <= limit_s
+            rows.append({"fault": i, "pair": pair, "action": f["action"], "target": f["target"],
+                         "start_min": round((f["start_ns"] - t0) / 60e9, 1),
+                         "length_s": round((f["end_ns"] - f["start_ns"]) / 1e9), "values": f["values"],
+                         "sent_during": r["sent_during"], "recovery_s": round(r["recovery_s"], 1),
+                         "max_latency_s": None if r["max_latency_s"] is None else round(r["max_latency_s"], 1),
+                         "complete": r["complete"], "ok": ok})
+            lines.append("| %d | %.1f | %d s | %s | %s | %s | %s | %d | %.1f s | %s | %s |" % (
+                i, rows[-1]["start_min"], rows[-1]["length_s"], f["action"], f["target"], f["values"] or "-", pair,
+                r["sent_during"], r["recovery_s"],
+                "-" if r["max_latency_s"] is None else "%.1f s" % r["max_latency_s"],
+                "ok" if ok else ("**stopped during the fault**" if f["ok"] is None else
+                                 "**incomplete**" if not r["complete"] else
+                                 "**helper failed**" if not f["ok"] else "**slow**")))
+    if rows:
+        with open(os.path.join(out, "recovery.csv"), "w", newline="") as fh:
+            writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+    slow = sum(1 for r in rows if not r["ok"])
+    lines.insert(2, "%d faults, %d fault and pair results, %d not ok." % (len(faults), len(rows), slow))
+    lines.insert(3, "")
+    lines.extend(["", "### Recovery per pair and fault", "", "| Pair | Fault | Count | Median | Max |",
+                  "|---|---|---|---|---|"])
+    for (pair, action), v in checker.recovery_summary(rows).items():
+        lines.append("| %s | %s | %d | %.1f s | %.1f s |" % (LABEL.get(pair, pair), action, v["count"], v["median_s"],
+                                                           v["max_s"]))
+    lines.append("")
+    return lines
 
 
 if __name__ == "__main__":

@@ -154,6 +154,9 @@ python3 dev/loadtest/loadtest.py --name failures --duration 47m --failures dev/l
   --config file:config/loopback-test.yml,file:dev/loadtest/routes-retry-forever.yml,file:config/dev-local.yml
 ```
 
+The failure plan can also have network faults between the bridge and the brokers. For a long run
+with network faults and a bridge in a VM, refer to [network-fault-test.md](network-fault-test.md).
+
 ## Do a load test of the API and the web UI
 
 `dev/loadtest/apiload.py` sends requests to the web UI and to the configuration API while

@@ -4,7 +4,10 @@
 Writes test files into the shares smb_to_DPCU1..3 over SMB, collects them in smb_from_DPCU1..3 and
 checks that every message arrives once, complete and in order. While the traffic runs, it records
 metrics of the bridge and the containers and, if a failure plan is given, kills and restarts
-containers and the bridge. At the end it writes the results and a report with graphs.
+containers and the bridge. The failure plan can also have network faults (delay, loss, rate, flap,
+cut, reject) on the links between the bridge and the brokers. The helper dev/netfault/omb-netfault.sh
+makes them on the bridge host, for example a VM (see docs/testing/network-fault-test.md). At the end
+it writes the results and a report with graphs.
 
 Needs: the compose stack with dev/loadtest/compose.loadtest.yml (the checker reads the shares from
 the host), dev/loopback-setup.sh run once, the bridge jar in target/, Python 3.9+ with the
@@ -38,6 +41,11 @@ SB_CONNECTION = ("Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSha
 COMPOSE = ["docker", "compose", "-f", "docker-compose.yml", "-f", "dev/loadtest/compose.loadtest.yml",
            "--profile", "servicebus"]
 TEMP_PREFIX = ".lt-tmp-"
+OLD_ACTIONS = ("kill", "restart", "pause", "stop")
+NETWORK_ACTIONS = ("delay", "loss", "rate", "flap", "cut", "reject")
+NEEDS_NETEM = ("delay", "loss", "rate")
+LINK_TARGETS = ("link-ibmmq", "link-rabbitmq", "link-servicebus", "link-samba", "link-all")
+FAULT_VALUES = ("delay", "jitter", "loss", "rate", "down", "up")
 
 
 def now_ns():
@@ -138,9 +146,92 @@ class Bridge:
                 self.proc.wait()
             self.rec.event("omb-stopped", "exit %s" % self.proc.returncode)
 
+    def restart(self):
+        self.stop(signal.SIGTERM)
+        self.start()
+
     def pid(self):
         p = self.proc
         return p.pid if p is not None and p.poll() is None else None
+
+
+class FaultRunner:
+    """Runs the fault helper and systemctl on the bridge host, over SSH or with another command."""
+
+    def __init__(self, prefix, rec=None):
+        self.prefix = prefix
+        self.rec = rec
+
+    @staticmethod
+    def for_args(vm, fault_cmd, rec=None):
+        if fault_cmd:
+            return FaultRunner(shlex.split(fault_cmd), rec)
+        if vm:
+            return FaultRunner(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15",
+                                vm, "sudo"], rec)
+        return None
+
+    def output(self, *args, timeout=300):
+        """The standard output of a command, or None when it failed."""
+        try:
+            result = subprocess.run(self.prefix + list(args), capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return None
+        return result.stdout if result.returncode == 0 else None
+
+    def run(self, *args, timeout=90, retries=3, quiet=False):
+        """True when the command worked. A failed SSH connection gets more attempts."""
+        for attempt in range(1, retries + 1):
+            try:
+                result = subprocess.run(self.prefix + list(args), capture_output=True, text=True, timeout=timeout)
+                if result.returncode == 0:
+                    return True
+                error = (result.stderr or result.stdout).strip()[-300:]
+                # 255 is an SSH error (for example no connection): try again. Other codes come from the command.
+                if result.returncode != 255:
+                    break
+            except subprocess.TimeoutExpired:
+                error = "no answer after %d s" % timeout
+            time.sleep(min(10, 2 * attempt))
+        if self.rec and not quiet:
+            self.rec.event("chaos-error", "%s: %s" % (" ".join(args), error))
+        return False
+
+
+class RemoteBridge:
+    """The bridge in a VM, as a systemd service (the Quadlet service omb.service of the RHEL role)."""
+
+    def __init__(self, runner, rec, url, ready=None, service="omb.service"):
+        self.runner, self.rec, self.url, self.service = runner, rec, url, service
+        self.ready = ready or (lambda u: http_status(u + "/actuator/health/readiness") == 200)
+
+    def stop(self, sig):
+        self.rec.event("omb-signal", "%s (systemctl)" % signal.Signals(sig).name)
+        if sig == signal.SIGKILL:
+            self.runner.run("systemctl", "kill", "--signal=SIGKILL", self.service)
+        # The service restarts after a kill (Restart=always): stop it for the down time.
+        self.runner.run("systemctl", "stop", self.service)
+        self.rec.event("omb-stopped")
+
+    def start(self):
+        self.runner.run("systemctl", "start", self.service, timeout=400)
+        self.wait_ready()
+
+    def restart(self):
+        self.runner.run("systemctl", "restart", self.service, timeout=400)
+        self.wait_ready()
+
+    def wait_ready(self):
+        deadline = time.time() + 400
+        while time.time() < deadline:
+            if self.ready(self.url):
+                self.rec.event("omb-ready")
+                return
+            time.sleep(2)
+        self.rec.event("chaos-error", "bridge not ready after 400 s")
+
+    def pid(self):
+        return None
 
 
 def http_status(url):
@@ -277,7 +368,7 @@ class Sampler(threading.Thread):
 
     def bridge_metrics(self):
         try:
-            text = http_text("http://localhost:8081/actuator/prometheus")
+            text = http_text(self.args.bridge_url + "/actuator/prometheus")
         except Exception:  # noqa: BLE001 - bridge down during a failure test
             return None
         out = {"heap": 0.0, "nonheap": 0.0, "routes": {}, "inflight": 0.0, "dead_letters": 0.0}
@@ -395,8 +486,58 @@ def ibmmq_depths():
     return depths or None
 
 
+def parse_plan(path):
+    """The steps and the bursts of a failure plan file.
+
+    Steps: (at, action, target, down, values), sorted by time. Bursts: (at, messages per pair).
+    """
+    steps, bursts = [], []
+    with open(path) as f:
+        for line in f:
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            parts = line.split()
+            if len(parts) < 3:
+                raise ValueError("bad failure plan line: %s" % line)
+            at, action, target = parse_duration(parts[0]), parts[1], parts[2]
+            if action == "burst":
+                if target != "all" or len(parts) != 4 or not parts[3].isdigit():
+                    raise ValueError("a burst line is '<at> burst all <messages per pair>': %s" % line)
+                bursts.append((int(at), int(parts[3])))
+                continue
+            rest = parts[3:]
+            down = 0
+            if rest and "=" not in rest[0]:
+                down = parse_duration(rest.pop(0))
+            values = {}
+            for item in rest:
+                key, sep, value = item.partition("=")
+                if not sep or key not in FAULT_VALUES or not value:
+                    raise ValueError("bad value '%s' in failure plan line: %s" % (item, line))
+                values[key] = value
+            if action in NETWORK_ACTIONS:
+                if target not in LINK_TARGETS:
+                    raise ValueError("unknown link '%s' (%s): %s" % (target, ", ".join(LINK_TARGETS), line))
+                if not down:
+                    raise ValueError("a network fault needs a length: %s" % line)
+                if action in NEEDS_NETEM + ("flap",):
+                    needed = {"delay": ["delay"], "loss": ["loss"], "rate": ["rate"], "flap": ["down", "up"]}[action]
+                    if any(k not in values for k in needed):
+                        raise ValueError("%s needs %s: %s" % (action, " and ".join(k + "=" for k in needed), line))
+            elif action in OLD_ACTIONS:
+                if values:
+                    raise ValueError("%s takes no values: %s" % (action, line))
+            else:
+                raise ValueError("unknown action '%s': %s" % (action, line))
+            steps.append((int(at) if at == int(at) else at, action, target, int(down) if down == int(down) else down,
+                          values))
+    steps.sort(key=lambda step: step[0])
+    return steps, sorted(bursts)
+
+
 class Chaos(threading.Thread):
-    """Runs the failure plan: one action per line, '<at> <action> <target> [<down>]'.
+    """Runs the failure plan: one action per line, '<at> <action> <target> [<down>] [<name>=<value> ...]'.
 
     Actions:
       kill <service> <down>     docker compose kill -s KILL, wait <down>, start again
@@ -404,64 +545,87 @@ class Chaos(threading.Thread):
       pause <service> <down>    docker compose pause, wait <down>, unpause (a hung server)
       kill omb <down>           kill -9 the bridge, wait <down>, start it again
       stop omb <down>           SIGTERM the bridge (graceful), wait <down>, start it again
+      restart omb               stop the bridge (graceful) and start it again
+      delay|loss|rate|flap|cut|reject link-<name> <down> [values]
+                                a network fault on the bridge host for <down>, with omb-netfault
     """
 
-    def __init__(self, plan, rec, bridge, start_at):
+    def __init__(self, plan, rec, bridge, start_at, runner=None, sleep=time.sleep):
         super().__init__(name="chaos", daemon=True)
         self.plan, self.rec, self.bridge, self.start_at = plan, rec, bridge, start_at
+        self.runner, self.sleep = runner, sleep
         self.stop_flag = False
 
     @staticmethod
     def parse(path):
-        steps = []
-        with open(path) as f:
-            for line in f:
-                line = line.split("#", 1)[0].strip()
-                if not line:
-                    continue
-                parts = line.split()
-                if len(parts) < 3 or parts[1] not in ("kill", "restart", "pause", "stop"):
-                    raise ValueError("bad failure plan line: %s" % line)
-                down = parse_duration(parts[3]) if len(parts) > 3 else 0
-                steps.append((parse_duration(parts[0]), parts[1], parts[2], down))
-        return sorted(steps)
+        return parse_plan(path)[0]
 
     def run(self):
-        for at, action, target, down in self.plan:
+        for at, action, target, down, values in self.plan:
             delay = self.start_at + at - time.time()
             if delay > 0:
                 time.sleep(delay)
             if self.stop_flag:
                 return
             try:
-                self.step(action, target, down)
+                self.step(action, target, down, values)
             except Exception as e:  # noqa: BLE001 - keep the test running, record the problem
                 self.rec.event("chaos-error", "%s %s: %s" % (action, target, e))
 
-    def step(self, action, target, down):
-        label = "%s %s%s" % (action, target, " %ds" % down if down else "")
+    def step(self, action, target, down, values=None):
+        values = values or {}
+        text = " ".join("%s=%s" % kv for kv in values.items())
+        label = "%s %s%s%s" % (action, target, " %ds" % down if down else "", " " + text if text else "")
         self.rec.event("chaos-begin", label)
-        if target == "omb":
-            self.bridge.stop(signal.SIGKILL if action == "kill" else signal.SIGTERM)
-            time.sleep(down)
-            self.bridge.start()
-        elif action == "kill":
-            compose("kill", "-s", "KILL", target)
-            time.sleep(down)
-            compose("start", target)
-        elif action == "restart":
-            compose("restart", target)
-        elif action == "pause":
-            compose("pause", target)
-            time.sleep(down)
-            compose("unpause", target)
-        self.wait_healthy(target)
-        if target == "samba" and action != "pause":
-            # The samba image writes a new configuration at each start: create the shares again.
-            subprocess.run([os.path.join(REPO, "dev", "loopback-setup.sh")], cwd=REPO, capture_output=True,
-                           text=True, timeout=600, check=True)
-            self.rec.event("chaos-info", "loopback shares created again")
+        start_ns = now_ns()
+        ok = True
+        if action in NETWORK_ACTIONS:
+            ok = self.network_fault(action, target[len("link-"):], down, values)
+            if not ok:
+                self.rec.event("chaos-error", "%s: the fault helper failed" % label)
+        elif target == "omb":
+            if action == "restart":
+                self.bridge.restart()
+            else:
+                self.bridge.stop(signal.SIGKILL if action == "kill" else signal.SIGTERM)
+                self.sleep(down)
+                self.bridge.start()
+        else:
+            if action == "kill":
+                compose("kill", "-s", "KILL", target)
+                self.sleep(down)
+                compose("start", target)
+            elif action == "restart":
+                compose("restart", target)
+            elif action == "pause":
+                compose("pause", target)
+                self.sleep(down)
+                compose("unpause", target)
+            self.wait_healthy(target)
+            if target == "samba" and action != "pause":
+                # The samba image writes a new configuration at each start: create the shares again.
+                subprocess.run([os.path.join(REPO, "dev", "loopback-setup.sh")], cwd=REPO, capture_output=True,
+                               text=True, timeout=600, check=True)
+                self.rec.event("chaos-info", "loopback shares created again")
+        self.rec.row("faults.csv", ["start_ns", "end_ns", "action", "target", "length_s", "values", "ok"],
+                     [start_ns, now_ns(), action, target, down, text, int(ok)])
         self.rec.event("chaos-end", label)
+
+    def network_fault(self, action, link, down, values):
+        if self.runner is None:
+            raise RuntimeError("a network fault needs --vm or --fault-cmd")
+        args = ["%s=%s" % kv for kv in values.items()]
+        ok = self.runner.run("omb-netfault", "apply", link, action, str(int(down)), *args)
+        if ok:
+            self.sleep(down)
+        if not self.runner.run("omb-netfault", "clear", link):
+            ok = False
+        return ok
+
+    def cleanup(self):
+        """Removes all network faults (at the end of the run and after Ctrl-C)."""
+        if self.runner is not None:
+            self.runner.run("omb-netfault", "clear", "all")
 
     def wait_healthy(self, target):
         if target == "omb":
@@ -497,6 +661,12 @@ def main():
     parser.add_argument("--java-opts", default="-Xmx512m", help="JVM options of the bridge (default -Xmx512m)")
     parser.add_argument("--external-bridge", action="store_true",
                         help="use a bridge that runs already (no 'omb' steps in the failure plan)")
+    parser.add_argument("--vm", help="SSH target of the bridge host (a VM with omb.service and omb-netfault), "
+                                     "for example omb-vm; implies a bridge that runs already")
+    parser.add_argument("--fault-cmd", help="command prefix for omb-netfault and systemctl instead of SSH, "
+                                            "for example 'docker exec omb-vm'")
+    parser.add_argument("--bridge-url", default="http://localhost:8081",
+                        help="management address of the bridge (metrics, readiness)")
     parser.add_argument("--loopback", default=os.environ.get("OMB_LOADTEST_LOOPBACK",
                                                              os.path.join(REPO, "target", "loadtest", "loopback")),
                         help="host folder mounted as /loopback in the samba container")
@@ -508,7 +678,10 @@ def main():
     run_id = "%s%s" % (args.name, time.strftime("%H%M%S"))
     args.out = args.out or os.path.join(REPO, "target", "loadtest", "%s-%s" % (args.name, time.strftime("%Y%m%d-%H%M%S")))
     os.makedirs(args.out, exist_ok=True)
-    if not args.jar:
+    remote = bool(args.vm or args.fault_cmd)
+    if remote:
+        args.external_bridge = True
+    if not args.jar and not args.external_bridge:
         jars = sorted(f for f in os.listdir(os.path.join(REPO, "target"))
                       if re.fullmatch(r"omb-[0-9.]+\.jar", f))
         if not jars:
@@ -518,20 +691,33 @@ def main():
         if not os.path.isdir(os.path.join(args.loopback, "smb_from_" + pair)):
             sys.exit("%s/smb_from_%s missing: start the stack with dev/loadtest/compose.loadtest.yml and run "
                      "dev/loopback-setup.sh" % (args.loopback, pair))
-    plan = Chaos.parse(args.failures) if args.failures else []
-    if args.external_bridge and any(step[2] == "omb" for step in plan):
-        sys.exit("--external-bridge cannot run the 'omb' steps of the failure plan")
+    plan, plan_bursts = parse_plan(args.failures) if args.failures else ([], [])
+    if args.external_bridge and not remote and any(step[2] == "omb" for step in plan):
+        sys.exit("--external-bridge cannot run the 'omb' steps of the failure plan (use --vm)")
+    if not remote and any(step[1] in NETWORK_ACTIONS for step in plan):
+        sys.exit("the network faults of the failure plan need --vm or --fault-cmd")
 
     rec = Recorder(args.out)
+    runner = FaultRunner.for_args(args.vm, args.fault_cmd, rec)
+    if runner is not None:
+        if not runner.run("omb-netfault", "clear", "all", quiet=True):
+            sys.exit("cannot run omb-netfault on the bridge host: check SSH (%s) and the helper"
+                     % " ".join(runner.prefix))
+        if any(step[1] in NEEDS_NETEM for step in plan) and not runner.run("omb-netfault", "check", quiet=True):
+            sys.exit("the bridge host has no netem: install kernel-modules-extra and reboot "
+                     "(see docs/testing/network-fault-test.md)")
     settings = {k: v for k, v in vars(args).items()}
-    settings.update(run_id=run_id, failure_plan=plan, started=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
+    settings.update(run_id=run_id, failure_plan=plan, plan_bursts=plan_bursts,
+                    started=time.strftime("%Y-%m-%dT%H:%M:%S%z"))
     with open(os.path.join(args.out, "settings.json"), "w") as f:
         json.dump(settings, f, indent=2)
     print("results in", args.out, flush=True)
 
-    bridge = Bridge(args, rec)
+    bridge = RemoteBridge(runner, rec, args.bridge_url) if remote else Bridge(args, rec)
     if not args.external_bridge:
         bridge.start()
+    # A stop of the test (SIGTERM, for example from a closed terminal) removes the faults as Ctrl-C does.
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     collector = Collector(args.loopback, run_id, rec)
     collector.start()
     sampler = Sampler(args, rec, bridge, args.sample_every)
@@ -543,14 +729,14 @@ def main():
     senders = []
     for i, pair in enumerate(PAIRS):
         traffic = checker.traffic_plan(args.duration, args.rate / len(PAIRS), args.burst_every, args.burst_size,
-                                       random.Random(args.seed * 100 + i))
+                                       random.Random(args.seed * 100 + i), extra_bursts=plan_bursts)
         senders.append(Sender(pair, traffic, run_id, rec, start_at, args.seed * 1000 + i))
     import smbclient
     # One SMB session for all senders, opened before they start (parallel first logins collide).
     smbclient.register_session(SMB_HOST, username=SMB_USER, password=SMB_PASSWORD, port=SMB_PORT)
     for s in senders:
         s.start()
-    chaos = Chaos(plan, rec, bridge, start_at)
+    chaos = Chaos(plan, rec, bridge, start_at, runner=runner)
     chaos.start()
 
     try:
@@ -575,30 +761,28 @@ def main():
         for s in senders:
             s.stop_flag = True
     finally:
+        chaos.stop_flag = True
+        chaos.cleanup()
         collector.stop_flag = True
         collector.join()
         sampler.stop_flag = True
-        chaos.stop_flag = True
         time.sleep(1)
 
     sent = {s.pair: s.sent for s in senders}
-    results = checker.analyse(sent, collector.received)
-    summary = {"run_id": run_id, "pairs": {}, "send_retries": {s.pair: s.errors for s in senders},
-               "foreign_files": len(collector.foreign),
-               "dead_letters_total": sampler.dead_letters_offset + sampler.last_dead_letters}
-    for pair, r in results.items():
-        lat = r.latencies_ns
-        summary["pairs"][pair] = {
-            "sent": r.sent, "delivered": r.delivered, "lost": r.lost, "duplicates": r.duplicates,
-            "out_of_order": r.out_of_order, "out_of_order_seqs": r.out_of_order_seqs[:50],
-            "damaged": r.damaged, "unexpected": r.unexpected,
-            "latency_ms": {p: (checker.percentile(lat, p) / 1e6 if lat else None) for p in (50, 95, 99, 100)}}
-    summary["passed"] = all(not p["lost"] and not p["duplicates"] and not p["out_of_order"] and not p["damaged"]
-                            for p in summary["pairs"].values())
+    summary = checker.summarise(sent, collector.received, run_id)
+    summary.update(send_retries={s.pair: s.errors for s in senders}, foreign_files=len(collector.foreign),
+                   dead_letters_total=sampler.dead_letters_offset + sampler.last_dead_letters)
     with open(os.path.join(args.out, "summary.json"), "w") as f:
         json.dump(summary, f, indent=2)
     if not args.external_bridge:
         bridge.stop(signal.SIGTERM)
+    if runner is not None:
+        # The log of the bridge in the VM, for the error summary of the report.
+        journal = runner.output("journalctl", "-u", "omb.service", "-o", "short-iso", "--no-pager",
+                                "--since", "@%d" % int(rec.t0_ns / 1e9))
+        if journal is not None:
+            with open(os.path.join(args.out, "omb-journal.log"), "w") as f:
+                f.write(journal)
     rec.close()
     print(json.dumps(summary, indent=2))
     subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "report.py"), args.out])
