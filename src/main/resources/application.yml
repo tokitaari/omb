@@ -27,6 +27,9 @@ spring:
     # Required for guaranteed delivery to RabbitMQ (see ReliableRabbitSender).
     publisher-confirm-type: correlated
     publisher-returns: true
+    # After a broken link, the broker keeps the consumer of the dead connection until this timeout.
+    # The exclusive consumer of the bridge waits for it, so a short timeout keeps the pause short.
+    requested-heartbeat: ${OMB_RABBITMQ_HEARTBEAT:15s}
 
 server:
   # Behind an ingress or reverse proxy: trust X-Forwarded-For/-Proto only from private addresses (the

@@ -1,0 +1,5 @@
+# Short plan (12 minutes) for the order of RabbitMQ messages after a broken link (T-245). It rejects
+# the RabbitMQ link three times for 2 minutes. Use it with dev/netfault/container-vm.sh.
+60s     reject   link-rabbitmq    120s
+300s    reject   link-rabbitmq    120s
+540s    reject   link-rabbitmq    120s

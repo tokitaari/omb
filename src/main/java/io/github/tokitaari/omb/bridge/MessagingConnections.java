@@ -58,6 +58,9 @@ public class MessagingConnections implements AutoCloseable {
     public record IbmMq(String component, jakarta.jms.ConnectionFactory factory) {
     }
 
+    /** The heartbeat timeout that the bridge asks RabbitMQ for (setting {@code OMB_RABBITMQ_HEARTBEAT}). */
+    public static final Duration DEFAULT_HEARTBEAT = Duration.ofSeconds(15);
+
     private record Key(String name, Object settings) {
     }
 
@@ -68,6 +71,7 @@ public class MessagingConnections implements AutoCloseable {
     private final Duration confirmTimeout;
     private final TlsCertificateMetrics tlsMetrics;
     private final DefaultConnections defaults;
+    private final Duration heartbeat;
     private final Map<Key, Rabbit> rabbit = new LinkedHashMap<>();
     private final Map<Key, IbmMq> ibmMq = new LinkedHashMap<>();
     private int sequence;
@@ -90,7 +94,16 @@ public class MessagingConnections implements AutoCloseable {
     public MessagingConnections(CamelContext camel, ConnectionFactory defaultRabbitFactory,
             ReliableRabbitSender defaultRabbitSender, jakarta.jms.ConnectionFactory defaultIbmMqFactory,
             Duration confirmTimeout, TlsCertificateMetrics tlsMetrics, DefaultConnections defaults) {
+        this(camel, defaultRabbitFactory, defaultRabbitSender, defaultIbmMqFactory, confirmTimeout, tlsMetrics, defaults,
+                DEFAULT_HEARTBEAT);
+    }
+
+    /** With {@code heartbeat}, named RabbitMQ connections ask the broker for this heartbeat timeout. */
+    public MessagingConnections(CamelContext camel, ConnectionFactory defaultRabbitFactory,
+            ReliableRabbitSender defaultRabbitSender, jakarta.jms.ConnectionFactory defaultIbmMqFactory,
+            Duration confirmTimeout, TlsCertificateMetrics tlsMetrics, DefaultConnections defaults, Duration heartbeat) {
         this.camel = camel;
+        this.heartbeat = heartbeat;
         this.defaults = defaults;
         this.defaultRabbitFactory = defaultRabbitFactory;
         this.defaultRabbitSender = defaultRabbitSender;
@@ -116,7 +129,7 @@ public class MessagingConnections implements AutoCloseable {
         }
         Objects.requireNonNull(settings, () -> "rabbitmq connection '" + name + "' is not defined");
         return rabbit.computeIfAbsent(new Key(name, settings), key -> {
-            CachingConnectionFactory factory = newRabbitFactory(name, settings);
+            CachingConnectionFactory factory = newRabbitFactory(name, settings, heartbeat);
             String component = componentName("spring-rabbitmq", name);
             SpringRabbitMQComponent camelComponent = new SpringRabbitMQComponent();
             camelComponent.setConnectionFactory(factory);
@@ -239,11 +252,21 @@ public class MessagingConnections implements AutoCloseable {
 
     /** A connection factory for a named RabbitMQ broker, with publisher confirms and returns. */
     public static CachingConnectionFactory newRabbitFactory(String name, RabbitMqConnection settings) {
+        return newRabbitFactory(name, settings, DEFAULT_HEARTBEAT);
+    }
+
+    /**
+     * A RabbitMQ connection factory that asks the broker for this heartbeat timeout. After a broken
+     * link, the broker keeps the consumer of the dead connection until this timeout. The exclusive
+     * consumer of the bridge waits for it. A short timeout keeps this pause short.
+     */
+    public static CachingConnectionFactory newRabbitFactory(String name, RabbitMqConnection settings, Duration heartbeat) {
         CachingConnectionFactory factory = new CachingConnectionFactory(settings.host(), settings.port());
         factory.setVirtualHost(settings.virtualHost());
         factory.setUsername(settings.username());
         factory.setPassword(settings.password());
         factory.setConnectionTimeout(10_000);
+        factory.setRequestedHeartBeat((int) heartbeat.toSeconds());
         // Required for guaranteed delivery (see ReliableRabbitSender).
         factory.setPublisherConfirmType(CachingConnectionFactory.ConfirmType.CORRELATED);
         factory.setPublisherReturns(true);

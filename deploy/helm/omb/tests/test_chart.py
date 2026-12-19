@@ -292,6 +292,16 @@ class ChartTest(unittest.TestCase):
             self.assertNotIn(name, env)
         self.assertIn("OMB_DB_PASSWORD", env)
 
+    def test_rabbitmq_heartbeat_reaches_all_rabbitmq_connections(self):
+        """T-244"""
+        env = {e["name"]: e.get("value") for e in container(render())["env"]}
+        self.assertEqual("15s", env["OMB_RABBITMQ_HEARTBEAT"])
+        env = {e["name"]: e.get("value") for e in container(render("rabbitmq.heartbeat=30s"))["env"]}
+        self.assertEqual("30s", env["OMB_RABBITMQ_HEARTBEAT"])
+        # Named connections use the heartbeat too, also without the default connection.
+        env = {e["name"]: e.get("value") for e in container(render("rabbitmq.enabled=false"))["env"]}
+        self.assertEqual("15s", env["OMB_RABBITMQ_HEARTBEAT"])
+
     def test_certificate_expiry_alert_fires_before_the_configured_days(self):
         rule_doc = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
         rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}

@@ -31,6 +31,10 @@ rabbitmq:
   host: rabbitmq
   port: 5672
   username: omb
+  # Heartbeat timeout for all RabbitMQ connections, the default and the named ones. After a broken
+  # link, the broker keeps the old consumer until this timeout. The bridge waits for it to keep the
+  # order. A short timeout keeps this pause short.
+  heartbeat: 15s
   # TLS of the default broker (omb.rabbitmq.tls), usually with port 5671. The files come from
   # tls.secrets below. Passwords of PKCS12 files or encrypted keys are ${VAR} references to
   # secrets.extraEnv. Example:
