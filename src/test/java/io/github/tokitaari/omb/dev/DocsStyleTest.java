@@ -37,6 +37,7 @@ class DocsStyleTest {
             Path.of("docs/adr/0002-duplicate-detection-and-mq-format.md"),
             Path.of("docs/testing/rhel-vm.md"),
             Path.of("docs/testing/load-test.md"),
+            Path.of("docs/testing/network-fault-test.md"),
             Path.of("docs/testing/test-catalog.md"),
             Path.of("deploy/ansible/README.md"),
             Path.of("deploy/ansible/CHANGELOG.md"),

@@ -131,11 +131,12 @@ def percentile(values, p):
     return ordered[rank - 1]
 
 
-def traffic_plan(duration_s, rate_per_s, burst_every_s, burst_size, rng):
+def traffic_plan(duration_s, rate_per_s, burst_every_s, burst_size, rng, extra_bursts=()):
     """Send times in seconds from the start: a Poisson stream at rate_per_s plus bursts.
 
     A burst puts burst_size messages at the same moment, every burst_every_s seconds (not at the
-    start). burst_every_s 0 means no bursts.
+    start). burst_every_s 0 means no bursts. extra_bursts are more bursts as (time, size), for
+    example from a failure plan.
     """
     times = []
     t = 0.0
@@ -150,6 +151,9 @@ def traffic_plan(duration_s, rate_per_s, burst_every_s, burst_size, rng):
         while at < duration_s:
             times.extend([at] * burst_size)
             at += burst_every_s
+    for at, size in extra_bursts:
+        if 0 <= at < duration_s:
+            times.extend([float(at)] * size)
     return sorted(times)
 
 
@@ -161,3 +165,159 @@ def message_size(rng):
     if roll < 0.97:
         return rng.randint(4_000, 50_000)
     return rng.randint(50_000, 200_000)
+
+
+PAIRS = ["DPCU1", "DPCU2", "DPCU3"]
+# The pair that a link or a container serves. Samba, the bridge and its database serve all pairs.
+PAIR_OF_TARGET = {"ibmmq": "DPCU1", "rabbitmq": "DPCU2", "servicebus": "DPCU3"}
+
+
+def affected_pairs(target):
+    """The pairs that a fault on a link (link-<name>) or a container hits."""
+    pair = PAIR_OF_TARGET.get(target[5:] if target.startswith("link-") else target)
+    return [pair] if pair else list(PAIRS)
+
+
+def summarise(sent, received, run_id=None, in_flight_ns=None):
+    """The summary of a run: loss, duplicates, order, damage and latency per pair.
+
+    sent: {pair: {seq: sent_ns}}, received: list of Received. With in_flight_ns, a missing message
+    sent at or after this time is "in flight", not lost (the run stopped before it could arrive).
+    """
+    results = analyse(sent, received)
+    summary = {"run_id": run_id, "pairs": {}}
+    for pair, r in results.items():
+        lost = r.lost
+        in_flight = []
+        if in_flight_ns is not None:
+            in_flight = [seq for seq in lost if sent.get(pair, {}).get(seq, 0) >= in_flight_ns]
+            lost = [seq for seq in lost if seq not in set(in_flight)]
+        lat = r.latencies_ns
+        summary["pairs"][pair] = {
+            "sent": r.sent, "delivered": r.delivered, "lost": lost, "in_flight": in_flight,
+            "duplicates": r.duplicates, "out_of_order": r.out_of_order,
+            "out_of_order_seqs": r.out_of_order_seqs[:50], "damaged": r.damaged, "unexpected": r.unexpected,
+            "latency_ms": {p: (percentile(lat, p) / 1e6 if lat else None) for p in (50, 95, 99, 100)}}
+    summary["passed"] = all(not p["lost"] and not p["duplicates"] and not p["out_of_order"] and not p["damaged"]
+                            for p in summary["pairs"].values())
+    return summary
+
+
+def read_results(out):
+    """Sent times {pair: {seq: sent_ns}} and the list of Received from sent.csv and received.csv."""
+    import csv
+    import os
+    sent, received = {}, []
+    path = os.path.join(out, "sent.csv")
+    if os.path.exists(path):
+        with open(path, newline="") as f:
+            for row in csv.DictReader(f):
+                sent.setdefault(row["pair"], {})[int(row["seq"])] = int(row["sent_ns"])
+    path = os.path.join(out, "received.csv")
+    if os.path.exists(path):
+        with open(path, newline="") as f:
+            for row in csv.DictReader(f):
+                received.append(Received(row["pair"], int(row["seq"]), int(row["arrived_ns"]),
+                                         row["intact"] == "1", row["file"]))
+    return sent, received
+
+
+def summary_from_files(out, in_flight_s=300):
+    """The summary of a run that stopped early, made from its files. It has "partial": true.
+
+    The messages sent in the last in_flight_s seconds before the last arrival and not arrived are in
+    flight, not lost.
+    """
+    import json
+    import os
+    sent, received = read_results(out)
+    settings = {}
+    if os.path.exists(os.path.join(out, "settings.json")):
+        with open(os.path.join(out, "settings.json")) as f:
+            settings = json.load(f)
+    last = max([r.arrived_ns for r in received] + [0])
+    summary = summarise(sent, received, settings.get("run_id"), in_flight_ns=last - int(in_flight_s * 1e9))
+    summary["partial"] = True
+    return summary
+
+
+def first_arrivals(received):
+    """{pair: {seq: first arrival time}} of the intact copies."""
+    arrivals = {}
+    for r in received:
+        if r.intact:
+            seqs = arrivals.setdefault(r.pair, {})
+            if r.seq not in seqs or r.arrived_ns < seqs[r.seq]:
+                seqs[r.seq] = r.arrived_ns
+    return arrivals
+
+
+def fault_recovery(fault, sent, arrivals, lead_s=300):
+    """The effect of one fault on each pair that it hits.
+
+    fault: {"start_ns", "end_ns", "target", "action"}. The messages of a pair sent from lead_s seconds
+    before the start up to the end must arrive. recovery_s is the time from the end of the fault until
+    the last of them arrived (0 if all arrived before the end). complete is false if one is missing.
+    """
+    start, end = int(fault["start_ns"]), int(fault["end_ns"])
+    out = {}
+    for pair in affected_pairs(fault["target"]):
+        seqs = [seq for seq, t in sent.get(pair, {}).items() if start - lead_s * 1e9 <= t <= end]
+        got = arrivals.get(pair, {})
+        times = [got[seq] for seq in seqs if seq in got]
+        during = [seq for seq in seqs if sent[pair][seq] >= start]
+        latencies = [(got[seq] - sent[pair][seq]) / 1e9 for seq in during if seq in got]
+        out[pair] = {"sent_during": len(during),
+                     "recovery_s": max(0.0, (max(times) - end) / 1e9) if times else 0.0,
+                     "max_latency_s": max(latencies) if latencies else None,
+                     "complete": len(times) == len(seqs)}
+    return out
+
+
+def recovery_summary(rows):
+    """Median and maximum recovery time for each (pair, fault action)."""
+    groups = {}
+    for row in rows:
+        groups.setdefault((row["pair"], row["action"]), []).append(row["recovery_s"])
+    result = {}
+    for key, values in sorted(groups.items()):
+        ordered = sorted(values)
+        mid = len(ordered) // 2
+        median = ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+        result[key] = {"count": len(values), "median_s": median, "max_s": ordered[-1]}
+    return result
+
+
+ROUTE_IDS = ["DPCU1-smb-to-ibm", "DPCU1-ibm-to-smb", "DPCU2-smb-to-rabbit", "DPCU2-rabbit-to-smb",
+             "DPCU3-smb-to-asb", "DPCU3-asb-to-smb"]
+
+
+def log_problems(lines, top=20):
+    """The WARN and ERROR lines of the bridge log, counted by (level, route, exception or logger).
+
+    The route is "-" when the line names no route of the loopback setup. Without an exception
+    class, the logger name stands in its place. The result is sorted by count, highest first.
+    """
+    import re
+    level_re = re.compile(r"\s(WARN|ERROR)\s")
+    exception_re = re.compile(r"\b((?:[a-z]\w*\.)+[A-Z]\w*(?:Exception|Error))\b")
+    logger_re = re.compile(r"\s(\S+)\s+:\s")
+    counts = {}
+    order = []
+    for line in lines:
+        level = level_re.search(line)
+        if not level:
+            continue
+        route = next((r for r in ROUTE_IDS if r in line), "-")
+        exception = exception_re.search(line)
+        if exception:
+            what = exception.group(1)
+        else:
+            logger = logger_re.search(line)
+            what = logger.group(1) if logger else "?"
+        key = (level.group(1), route, what)
+        if key not in counts:
+            order.append(key)
+        counts[key] = counts.get(key, 0) + 1
+    ranked = sorted(order, key=lambda k: (-counts[k], order.index(k)))
+    return [(k, counts[k]) for k in ranked[:top]]

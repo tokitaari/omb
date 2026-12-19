@@ -20,6 +20,24 @@ change.
 
 ## [Unreleased]
 
+### Added
+- A network fault test for long runs (#PRNUM). The helper `dev/netfault/omb-netfault.sh` makes
+  network faults on the host of the bridge, for example a Rocky Linux 9 VM. The faults are delay,
+  packet loss, a narrow link, a flapping link, a cut and a reject. Each fault acts on one link
+  (IBM MQ, RabbitMQ, Service Bus or Samba) or on all links. Each fault ends by itself after its
+  length. `dev/loadtest/faultplan.py` makes a random timetable of faults, broker restarts and
+  bursts from a seed. `dev/loadtest/loadtest.py` runs the faults on the VM over SSH (`--vm`). The
+  graphs of the report show each fault as a band. The report also has the recovery time of each
+  fault and the warnings and errors of the bridge. The guide is `docs/testing/network-fault-test.md`.
+- `dev/netfault/omb-vm-vars.yml` gives the Ansible role `omb_rhel` the loopback routes with retries
+  forever (#PRNUM). The bridge runs in a VM, and the brokers run on another host.
+
+### Changed
+- `dev/loadtest/loadtest.py` writes `faults.csv` while it runs. `report.py` makes a report also
+  when a run stops before its end. Then the summary comes from the files of the run (#PRNUM).
+- The installation guide tells that Dependabot alerts, Dependabot security updates and CodeQL
+  analysis are on, and what CodeQL examines (#PRNUM).
+
 ## [0.3.7] - 2026-12-18
 
 ### Added

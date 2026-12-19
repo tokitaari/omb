@@ -13,7 +13,7 @@ spec:
   source:
     repoURL: ghcr.io/tokitaari/charts
     chart: omb
-    targetRevision: 0.3.7
+    targetRevision: 0.3.8
     helm:
       valuesObject:
         secrets:

@@ -61,6 +61,8 @@ jobs:
           python3 -m unittest discover -s e2e/rhel/tests
       - name: Tests of the load-test checker
         run: python3 -m unittest discover -s dev/loadtest/tests
+      - name: Tests of the network fault helper (dry run)
+        run: python3 -m unittest discover -s dev/netfault/tests
       - name: Ansible role tests and ansible-lint (production profile)
         run: |
           pip install ansible==15.1.0 ansible-lint==26.11.1
