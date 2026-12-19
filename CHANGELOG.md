@@ -37,6 +37,8 @@ change.
   when a run stops before its end. Then the summary comes from the files of the run (#69).
 - The installation guide tells that Dependabot alerts, Dependabot security updates and CodeQL
   analysis are on, and what CodeQL examines (#69).
+- The network fault guide tells for each step if you do it on the Mac or in the VM (#71). A new
+  table gives the sequence of the preparation steps on the two hosts.
 - RabbitMQ connections ask for a heartbeat timeout of 15 seconds (#70). Set
   `OMB_RABBITMQ_HEARTBEAT` or the Helm value `rabbitmq.heartbeat` to change it.
 

@@ -83,11 +83,33 @@ These are the rules of the timetable:
 python3 -m pip install smbprotocol matplotlib requests
 ```
 
+## Where you do each step
+
+You type the commands on two hosts. Each step tells the host:
+
+- **On the Mac**: in Terminal, in the folder of the repository checkout on the Mac.
+- **In the VM**: in the UTM console or in an SSH session, in the folder of the repository
+  checkout in the VM.
+
+During the runs, you type commands only on the Mac. The load test on the Mac connects to the VM
+over SSH. It starts and stops the faults, restarts the bridge and copies the log of the bridge.
+
+Do the preparation in this sequence:
+
+| Step | Host |
+|---|---|
+| [Prepare the VM](#prepare-the-vm), steps 1 to 4 | In the VM |
+| [Prepare the Mac](#prepare-the-mac), step 1 (start the brokers) | On the Mac |
+| [Prepare the VM](#prepare-the-vm), steps 5 and 6 | In the VM |
+| [Prepare the Mac](#prepare-the-mac), steps 2 to 4 | On the Mac |
+| [Make the timetable](#make-the-timetable), [the check run](#do-a-short-check-run), [the 12-hour run](#do-the-12-hour-run) and [the results](#read-the-results) | On the Mac |
+| [Clean up](#clean-up) | In the VM |
+
 ## Prepare the VM
 
 Do these steps in the VM, in a checkout of the repository.
 
-1. Install the tools and the kernel modules of tc netem. Then restart the VM:
+1. **In the VM:** install the tools and the kernel modules of tc netem. Then restart the VM:
 
 ```sh
 sudo dnf -y update
@@ -95,7 +117,7 @@ sudo dnf -y install kernel-modules-extra iproute-tc nftables
 sudo reboot
 ```
 
-2. Install the fault helper and give it the address of the Mac. In UTM (shared network), the Mac
+2. **In the VM:** install the fault helper and give it the address of the Mac. In UTM (shared network), the Mac
    is `192.168.64.1`:
 
 ```sh
@@ -103,7 +125,7 @@ sudo install -m 0755 dev/netfault/omb-netfault.sh /usr/local/sbin/omb-netfault
 echo 'OMB_NETFAULT_HOST=192.168.64.1' | sudo tee /etc/omb-netfault.conf
 ```
 
-3. Run the live tests of the helper. All tests must pass, also the tests of `delay` and `loss`:
+3. **In the VM:** run the live tests of the helper. All tests must pass, also the tests of `delay` and `loss`:
 
 ```sh
 sudo OMB_NETFAULT_LIVE=1 python3 -m unittest discover -s dev/netfault/tests -v
@@ -113,14 +135,14 @@ sudo omb-netfault check
    The command `omb-netfault check` shows `netem: ok`. If it shows `netem: missing`, the kernel
    modules do not agree with the kernel. Do step 1 again.
 
-4. Install Ansible for your user, and install the collection from the checkout:
+4. **In the VM:** install Ansible for your user, and install the collection from the checkout:
 
 ```sh
 python3.12 -m pip install --user ansible
 ansible-galaxy collection install --force ./deploy/ansible
 ```
 
-5. Install the bridge with the variables of the network fault test:
+5. **In the VM:** install the bridge with the variables of the network fault test:
 
 ```sh
 printf 'omb:\n  hosts:\n    localhost:\n      ansible_connection: local\n' > inventory.yml
@@ -129,9 +151,9 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/rhel.yml \
 ```
 
    If the version of the checkout is not released yet, add `-e omb_version=<last release>`. Start
-   the brokers on the Mac before this step (see the next section).
+   the brokers on the Mac before this step ([Prepare the Mac](#prepare-the-mac), step 1).
 
-6. Let the load test use `sudo` without a password for the helper, `systemctl` and `journalctl`.
+6. **In the VM:** let the load test use `sudo` without a password for the helper, `systemctl` and `journalctl`.
    Replace `<user>` with your user:
 
 ```sh
@@ -144,14 +166,16 @@ sudo chmod 0440 /etc/sudoers.d/omb-netfault
 
 ## Prepare the Mac
 
-1. Start the containers with the load test override, and create the shares and queues:
+Do these steps on the Mac, in a checkout of the repository.
+
+1. **On the Mac:** start the containers with the load test override, and create the shares and queues:
 
 ```sh
 docker compose -f docker-compose.yml -f dev/loadtest/compose.loadtest.yml --profile servicebus up -d
 dev/loopback-setup.sh
 ```
 
-2. Add the VM to `~/.ssh/config`. Replace the address with the address of the VM:
+2. **On the Mac:** add the VM to `~/.ssh/config`. Replace the address with the address of the VM:
 
 ```text
 Host omb-vm
@@ -159,24 +183,28 @@ Host omb-vm
   User <user>
 ```
 
-3. Copy your SSH key to the VM, and make sure that SSH works without a password:
+3. **On the Mac:** copy your SSH key to the VM, and make sure that SSH works without a password:
 
 ```sh
 ssh-copy-id omb-vm
 ssh omb-vm sudo omb-netfault status
 ```
 
-4. Make sure that the bridge in the VM is ready. Port 8081 must show `UP`:
+4. **On the Mac:** make sure that the bridge in the VM is ready. Port 8081 must show `UP`:
 
 ```sh
 curl http://192.168.64.5:8081/actuator/health/readiness
 ```
 
-   If the bridge started before the brokers, restart it: `ssh omb-vm sudo systemctl restart omb.service`.
+   If the bridge started before the brokers, restart it. Also on the Mac: `ssh omb-vm sudo systemctl restart omb.service`.
+
+In all commands of this guide, replace `192.168.64.5` with the address of your VM. Use the same
+address as in `~/.ssh/config`.
 
 ## Make the timetable
 
-Make a timetable for 12 hours. Read it before the run. You can change the lines:
+**On the Mac:** make a timetable for 12 hours. The file stays on the Mac. Read it before the run.
+You can change the lines:
 
 ```sh
 python3 dev/loadtest/faultplan.py --duration 12h --seed 7 > target/network-12h-plan.txt
@@ -188,7 +216,8 @@ for a different number of faults.
 
 ## Do a short check run
 
-Do a check run of 20 minutes before the long run. It shows if SSH, the helper and the bridge work:
+**On the Mac:** do a check run of 20 minutes before the long run. It shows if SSH, the helper and
+the bridge work. `--vm omb-vm` is the SSH name from [Prepare the Mac](#prepare-the-mac), step 2:
 
 ```sh
 python3 dev/loadtest/faultplan.py --duration 20m --seed 1 --mix delay=1,cut=1,flap=1 \
@@ -197,13 +226,13 @@ python3 dev/loadtest/loadtest.py --name network-check --duration 20m --burst-eve
   --failures target/network-check-plan.txt --vm omb-vm --bridge-url http://192.168.64.5:8081
 ```
 
-The exit code is 0 if all messages arrived one time, complete and in order. Look at the report in
-`target/loadtest/network-check-<date>-<time>/report.md`.
+The exit code is 0 if all messages arrived one time, complete and in order. Look at the report on
+the Mac in `target/loadtest/network-check-<date>-<time>/report.md`.
 
 ## Do the 12-hour run
 
-1. Connect the Mac to power. Stop the automatic macOS updates for this night.
-2. Start the run. `caffeinate` keeps the Mac awake:
+1. **On the Mac:** connect the Mac to power. Stop the automatic macOS updates for this night.
+2. **On the Mac:** start the run. `caffeinate` keeps the Mac awake:
 
 ```sh
 caffeinate -dimsu python3 dev/loadtest/loadtest.py --name network-12h --duration 12h --burst-every 0 \
@@ -213,12 +242,13 @@ caffeinate -dimsu python3 dev/loadtest/loadtest.py --name network-12h --duration
 `--burst-every 0` stops the fixed bursts, because the timetable has its own bursts. After the
 traffic, the test waits until all messages arrived (at most 30 minutes, `--drain-max`).
 
-To stop the run, push Ctrl-C. The test removes all faults. The report then uses the data until the
+To stop the run, push Ctrl-C in the Terminal window of the run on the Mac. The test removes all faults. The report then uses the data until the
 stop.
 
 ## Read the results
 
-The test writes the results into `target/loadtest/network-12h-<date>-<time>/`:
+**On the Mac:** the test writes the results into `target/loadtest/network-12h-<date>-<time>/` on the
+Mac. It copies the log of the bridge from the VM into this folder:
 
 | File | Content |
 |---|---|
@@ -233,7 +263,7 @@ The recovery is the time from the end of a fault until all messages that the tes
 end arrived. The report marks a recovery of more than 2 minutes as **slow**. It marks a fault with
 a missing message as **incomplete**.
 
-If the run stops before its end, run the report again. It makes the summary from the files of the
+If the run stops before its end, run the report again on the Mac. It makes the summary from the files of the
 run:
 
 ```sh
@@ -242,7 +272,7 @@ python3 dev/loadtest/report.py target/loadtest/network-12h-<date>-<time>
 
 ## Clean up
 
-In the VM:
+**In the VM:** after the last run, remove the faults and the `sudo` setting:
 
 ```sh
 sudo omb-netfault teardown
@@ -251,7 +281,8 @@ sudo rm /etc/sudoers.d/omb-netfault
 
 ## Short run in a container
 
-Without a VM, a Rocky Linux 9 container can stand in for the VM. The script
+This section is not part of the test on the Mac. Without a VM, a Rocky Linux 9 container can
+stand in for the VM. The script
 `dev/netfault/container-vm.sh` starts the container with systemd and Podman. It installs the
 bridge in it with the role. A container is not a VM: SELinux is not enforcing. The faults `delay`,
 `loss` and `rate` work only when the kernel of the Docker host has the module `sch_netem`:
