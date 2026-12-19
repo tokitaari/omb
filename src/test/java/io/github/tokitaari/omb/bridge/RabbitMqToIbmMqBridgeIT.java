@@ -57,6 +57,7 @@ class RabbitMqToIbmMqBridgeIT {
         sent.forEach(body -> brokers.publishToRabbit("omb.in", body));
 
         assertThat(brokers.receiveFromMq("DEV.OMB.OUT", 50, 30_000)).containsExactlyElementsOf(sent);
-        assertThat(brokers.receiveFromRabbit("omb.in", 1, 500)).isEmpty();
+        // The bridge consumes omb.in as an exclusive consumer, so the test counts the messages instead of consuming.
+        assertThat(brokers.rabbitMessageCount("omb.in")).isZero();
     }
 }

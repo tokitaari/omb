@@ -38,10 +38,12 @@ public class BridgeConfiguration {
             ReliableRabbitSender reliableRabbitSender,
             @Qualifier("ibmMqConnectionFactory") ObjectProvider<jakarta.jms.ConnectionFactory> ibmMqConnectionFactory,
             @Value("${omb.rabbitmq.confirm-timeout:10s}") Duration confirmTimeout,
-            ObjectProvider<TlsCertificateMetrics> tlsCertificateMetrics, Environment environment) {
+            ObjectProvider<TlsCertificateMetrics> tlsCertificateMetrics, Environment environment,
+            @Value("${spring.rabbitmq.requested-heartbeat:15s}") Duration heartbeat) {
+        // Named connections use the same heartbeat as the default connection.
         return new MessagingConnections(camelContext, connectionFactory, reliableRabbitSender,
                 ibmMqConnectionFactory.getIfAvailable(), confirmTimeout, tlsCertificateMetrics.getIfAvailable(),
-                DefaultConnections.of(environment));
+                DefaultConnections.of(environment), heartbeat);
     }
 
     /** Deletes old moved files of SMB sources with a done-retention. */

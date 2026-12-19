@@ -37,6 +37,15 @@ change.
   when a run stops before its end. Then the summary comes from the files of the run (#69).
 - The installation guide tells that Dependabot alerts, Dependabot security updates and CodeQL
   analysis are on, and what CodeQL examines (#69).
+- RabbitMQ connections ask for a heartbeat timeout of 15 seconds (#70). Set
+  `OMB_RABBITMQ_HEARTBEAT` or the Helm value `rabbitmq.heartbeat` to change it.
+
+### Fixed
+- A RabbitMQ message can no longer arrive out of order after a broken link (#70). RabbitMQ kept
+  the consumer of the dead connection until the heartbeat timeout. It gave that consumer one
+  message after the bridge connected again. The message arrived only after the timeout, behind
+  newer messages. The bridge now reads each RabbitMQ source queue as an exclusive consumer. Thus
+  RabbitMQ refuses other consumers on a source queue while the bridge reads it.
 
 ## [0.3.7] - 2026-12-18
 

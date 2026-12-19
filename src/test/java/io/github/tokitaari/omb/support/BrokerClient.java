@@ -235,6 +235,12 @@ public final class BrokerClient implements AutoCloseable {
         rabbitAdmin.declareQueue(QueueBuilder.durable(queue).build());
     }
 
+    /** The number of ready messages in the queue. Works while the bridge consumes the queue as an exclusive consumer. */
+    public long rabbitMessageCount(String queue) {
+        java.util.Properties info = rabbitAdmin.getQueueProperties(queue);
+        return info == null ? 0 : ((Number) info.get(org.springframework.amqp.rabbit.core.RabbitAdmin.QUEUE_MESSAGE_COUNT)).longValue();
+    }
+
     public void deleteRabbitQueue(String queue) {
         rabbitAdmin.deleteQueue(queue);
     }

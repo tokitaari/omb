@@ -71,6 +71,8 @@ spec:
               value: {{ .Values.javaOpts | quote }}
             - name: OMB_RABBITMQ_ENABLED
               value: {{ include "omb.rabbitmqEnabled" . | quote }}
+            - name: OMB_RABBITMQ_HEARTBEAT
+              value: {{ .Values.rabbitmq.heartbeat | default "15s" | quote }}
             {{- if eq (include "omb.rabbitmqEnabled" .) "true" }}
             - name: RABBITMQ_HOST
               value: {{ .Values.rabbitmq.host | quote }}

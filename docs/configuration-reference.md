@@ -84,6 +84,29 @@ only after one of these events:
 
 The bridge does not make RabbitMQ queues and exchanges.
 
+### Order after a broken RabbitMQ link
+
+The bridge reads each RabbitMQ source queue as an exclusive consumer. Thus RabbitMQ refuses
+other consumers on that queue while the bridge reads it. Tools can still count and read messages
+with `basic.get`, for example the *Get messages* button of the RabbitMQ management UI.
+
+The exclusive consumer keeps the order after a broken link:
+
+1. The link breaks. The bridge sees that its connection stopped, but RabbitMQ does not.
+2. RabbitMQ keeps the old consumer until the heartbeat timeout. That consumer can hold one
+   message that it did not acknowledge.
+3. The bridge connects again. RabbitMQ refuses its new consumer while the old consumer exists.
+   The bridge tries again each 10 seconds.
+4. RabbitMQ closes the old connection and returns the held message to the queue. The new consumer
+   then gets that message first.
+
+If the link stays broken for longer than the heartbeat timeout, RabbitMQ removes the old consumer
+before the bridge connects again. Then the bridge does not wait. The heartbeat timeout sets the
+maximum length of this pause. The bridge asks RabbitMQ for 15
+seconds. To change it for all RabbitMQ connections, set `OMB_RABBITMQ_HEARTBEAT` (Helm value
+`rabbitmq.heartbeat`), for example `30s`. RabbitMQ uses the lower value of its own setting and
+this value.
+
 ## Dead letters
 
 When the last retry fails, the bridge moves the message to the `dead-letter` endpoint. The bridge

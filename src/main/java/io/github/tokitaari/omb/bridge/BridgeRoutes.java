@@ -351,9 +351,12 @@ public class BridgeRoutes extends RouteBuilder {
             case IBMMQ -> connections.ibmMq(source, properties).component() + ":queue:" + source.queue()
                     + "?concurrentConsumers=1&maxConcurrentConsumers=1";
             // Auto acknowledge after successful processing; prefetch 1 and one consumer keep order.
-            // Unhandled failures are requeued rather than dropped.
+            // Unhandled failures are requeued rather than dropped. The consumer is exclusive. After a
+            // broken link, the broker keeps the consumer of the dead connection until the heartbeat
+            // timeout. That consumer can hold a message. The broker refuses the new consumer until
+            // then, so the held message comes first.
             case RABBITMQ -> connections.rabbit(source, properties).component() + ":default?queues=" + source.queue()
-                    + "&autoDeclare=false&concurrentConsumers=1&prefetchCount=1"
+                    + "&autoDeclare=false&concurrentConsumers=1&prefetchCount=1&exclusive=true"
                     + "&acknowledgeMode=AUTO&rejectAndDontRequeue=false";
             // The bridge reads only files that did not change for stable-for (default 1 s). Other files
             // can still be in upload. The bridge skips hidden files.

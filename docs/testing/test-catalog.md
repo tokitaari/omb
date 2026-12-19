@@ -1888,6 +1888,7 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-18 | Comments in STE (0.3.7) | `mvn test` (also `CommentStyleTest`, `DocsStyleTest`) | All 352 tests passed (T-227 to T-229 new; before the rewrite, the comment tests found 165 long sentences, 168 words that STE does not approve and 68 types or public methods without Javadoc) |
 | 2026-12-18 | UI texts and messages in STE (0.3.7) | `mvn test` (also `UiTextStyleTest`); the web UI integration tests; the *Release notes* workflow on main | All tests passed (T-230 to T-232 new; before the rewrite, the test found 32 problems: 28 in messages of the code, 4 in the web UI); after the workflow run, the 10 release pages 0.1.0 to 0.3.6 are equal to the prepared texts |
 | 2026-12-19 | Network fault test (0.3.8) | `python3 -m unittest discover -s dev/loadtest/tests`; `python3 -m unittest discover -s dev/netfault/tests` (also as root with `OMB_NETFAULT_LIVE=1` in `omb-e2e/rocky9-netfault`); `mvn test -Dtest=NetworkFaultVmVarsTest,DocsStyleTest,CommentStyleTest,LoopbackSetupTest,ReleaseScriptTest`; live run T-240 | 46 load test tests and 17 dry-run tests passed (T-233, T-235 to T-238 new; they failed before the code existed). Live tests: 5 passed, 2 skipped (the cloud kernel has no `sch_netem`). 3 VM variable tests passed (T-239). Live run T-240: no loss, no duplicates, 1 message out of order |
+| 2026-12-19 | RabbitMQ order after a broken link (0.3.8) | `mvn verify` (all unit and integration tests); `python3 -m unittest discover -s deploy/helm/omb/tests`; live run T-245 | 363 unit tests and 162 integration tests passed. 58 chart tests passed. T-241 to T-244 new; they failed before the correction. Live run T-245 passed |
 
 ## Manual live checks (named RabbitMQ and IBM MQ connections)
 
@@ -2266,4 +2267,35 @@ The guide is `docs/testing/network-fault-test.md`.
 - Command: `python3 dev/loadtest/loadtest.py --name network-60m --duration 60m --burst-every 0 --failures dev/netfault/plan-container-60m.txt --fault-cmd "docker exec omb-vm" --bridge-url http://172.17.0.2:8081`.
 - Faults: cuts of 3 to 5 minutes on each link and on all links, a reject and two flapping links. Also an IBM MQ kill and a restart of the bridge. The host kernel has no netem, thus the run had no delay, loss or rate faults.
 - 2026-12-19: 5,495 messages. 0 lost, 0 duplicates, 0 damaged, 0 dead letters. All 18 recoveries were in 50 s or less. The heap in use stayed below 120 MiB.
-- Finding (open): 1 message of DPCU2 (RabbitMQ) arrived out of order. The test wrote message 802 0.3 s before the reject of the RabbitMQ link started. Its publish failed with "Connection reset", and the route tried it again each 10 s. 2 minutes later, the link came back. Messages 803 to 850 arrived 8 s before message 802. The cause is not known yet.
+- Finding (corrected in 0.3.8): 1 message of DPCU2 (RabbitMQ) arrived out of order. The test wrote message 802 0.3 s before the reject of the RabbitMQ link started. Its publish failed with "Connection reset", and the route tried it again each 10 s. 2 minutes later, the link came back. Messages 803 to 850 arrived 8 s before message 802. Cause found later: RabbitMQ kept the consumer of the dead connection and gave it message 802 (see T-243 and T-245). Corrected in 0.3.8 (#70).
+
+## RabbitMQ order after a broken link
+
+These tests show that a RabbitMQ message keeps its order after a broken link. Before the correction, RabbitMQ kept the consumer of the dead connection until the heartbeat timeout. It gave that consumer the first message after the bridge connected again. That message arrived only after the timeout, behind newer messages.
+
+### T-241 RabbitMQ sources use an exclusive consumer
+- Class: `bridge.RabbitMqConsumerSettingsTest` (test `rabbitSourcesUseAnExclusiveConsumer`).
+- Expected: the source URI of a RabbitMQ queue has `exclusive=true` and `prefetchCount=1`, on the default connection and on a named connection.
+- First run: failed before the code existed.
+
+### T-242 RabbitMQ connections ask for a heartbeat timeout of 15 seconds
+- Class: `bridge.RabbitMqConsumerSettingsTest` (3 tests).
+- Expected: a named connection asks for 15 seconds by default and for the configured value (`spring.rabbitmq.requested-heartbeat`, set by `OMB_RABBITMQ_HEARTBEAT`). `application.yml` gives the default connection the same setting.
+- First run: failed before the code existed.
+
+### T-243 The bridge waits for a stale consumer and keeps the order
+- Class: `bridge.RabbitMqStaleConsumerIT`.
+- Steps: a second client consumes the source queue before the bridge starts. It takes `message-0` and does not acknowledge it, like the consumer of a dead connection. The test sends `message-1` to `message-9`. After 8 s, the test closes the second client.
+- Expected: while the second client holds `message-0`, the bridge takes no message. After the close, the target gets `message-0` to `message-9` in this order.
+- First run: failed before the correction. The bridge forwarded `message-1` while `message-0` was held.
+
+### T-244 The Helm value `rabbitmq.heartbeat` reaches all RabbitMQ connections
+- Class: `deploy/helm/omb/tests/test_chart.py` (test `test_rabbitmq_heartbeat_reaches_all_rabbitmq_connections`).
+- Expected: the pod gets `OMB_RABBITMQ_HEARTBEAT` with `15s` by default and with the value of `rabbitmq.heartbeat`. The variable is also set when the default RabbitMQ connection is off.
+- First run: failed before the template had the variable.
+
+### T-245 Reject run of 12 minutes: RabbitMQ keeps the order
+- Setup: `dev/netfault/container-vm.sh`, then the bridge of this change in the Rocky Linux 9 container. The brokers ran in Docker on the same host.
+- Command: `python3 dev/loadtest/loadtest.py --name reject-fix --duration 12m --burst-every 0 --failures dev/netfault/plan-rabbitmq-reject.txt --fault-cmd "docker exec omb-vm" --bridge-url http://172.17.0.2:8081`. A script read the consumers of `rabbit_from_DPCU2` each 3 s.
+- Before the correction (0.3.8 from main, 2026-12-19): 829 messages, 0 lost, 0 duplicates. But 1 message of DPCU2 was out of order after the first reject. For 20 s, the queue had 2 consumers and 1 message that was not acknowledged. The message arrived when RabbitMQ closed the old connection, 28 s after the reject ended.
+- After the correction (2026-12-19): 829 messages. 0 lost, 0 duplicates, 0 out of order. The run passed. With the heartbeat of 15 s, RabbitMQ removed the old consumer during each reject. The queue never had 2 consumers. Each recovery took 8 to 9 s (before: up to 28.5 s).
