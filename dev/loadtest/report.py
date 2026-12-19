@@ -95,7 +95,7 @@ def read_faults(out, events):
     if len(begins) > len(faults) and events:
         detail = begins[-1]["detail"].split()
         faults.append({"start_ns": int(begins[-1]["t_ns"]), "end_ns": int(events[-1]["t_ns"]), "action": detail[0],
-                       "target": detail[1], "length_s": 0, "values": "", "ok": False})
+                       "target": detail[1], "length_s": 0, "values": "", "ok": None})
     return faults
 
 
@@ -239,10 +239,21 @@ def main(out):
                      "in the last 5 minutes that did not arrive are in flight, not lost.")
         lines.append("")
     lines.append("- Started: %s, run id `%s`" % (settings.get("started"), settings.get("run_id")))
-    lines.append("- Traffic: %.0f minutes, base rate %.2f messages/s over all pairs, burst of %d messages per pair "
-                 "every %.0f minutes" % (settings["duration"] / 60, settings["rate"], settings["burst_size"],
-                                         settings["burst_every"] / 60))
-    lines.append("- Bridge configuration: `%s`, JVM `%s`" % (settings["config"], settings["java_opts"]))
+    if settings.get("burst_every"):
+        bursts = "burst of %d messages per pair every %.0f minutes" % (settings["burst_size"],
+                                                                      settings["burst_every"] / 60)
+    else:
+        bursts = "no fixed bursts"
+    if settings.get("plan_bursts"):
+        bursts += ", %d bursts of the failure plan (%s messages per pair)" % (
+            len(settings["plan_bursts"]), ", ".join(str(b[1]) for b in settings["plan_bursts"]))
+    lines.append("- Traffic: %.0f minutes, base rate %.2f messages/s over all pairs, %s" % (
+        settings["duration"] / 60, settings["rate"], bursts))
+    if settings.get("vm") or settings.get("fault_cmd"):
+        lines.append("- Bridge on the host `%s` (management %s)" % (settings.get("vm") or settings.get("fault_cmd"),
+                                                                   settings.get("bridge_url")))
+    else:
+        lines.append("- Bridge configuration: `%s`, JVM `%s`" % (settings["config"], settings["java_opts"]))
     if settings.get("failure_plan"):
         lines.append("- Failure plan: `%s`" % os.path.basename(settings.get("failures") or ""))
     lines.append("")
@@ -273,8 +284,8 @@ def main(out):
     heap = [s["bridge"]["heap"] for s in samples if s.get("bridge")]
     rss = [s["omb_rss"] for s in samples if s.get("omb_rss")]
     if heap:
-        lines.append("Bridge memory: heap in use max %.0f MiB, process RSS max %.0f MiB." % (
-            max(heap) / 2 ** 20, max(rss) / 2 ** 20 if rss else 0))
+        lines.append("Bridge memory: heap in use max %.0f MiB%s." % (
+            max(heap) / 2 ** 20, ", process RSS max %.0f MiB" % (max(rss) / 2 ** 20) if rss else ""))
         lines.append("")
     if FAULTS:
         lines.extend(fault_section(out, FAULTS, t0))
@@ -337,7 +348,8 @@ def fault_section(out, faults, t0, limit_s=120):
                 i, rows[-1]["start_min"], rows[-1]["length_s"], f["action"], f["target"], f["values"] or "-", pair,
                 r["sent_during"], r["recovery_s"],
                 "-" if r["max_latency_s"] is None else "%.1f s" % r["max_latency_s"],
-                "ok" if ok else ("**incomplete**" if not r["complete"] else
+                "ok" if ok else ("**stopped during the fault**" if f["ok"] is None else
+                                 "**incomplete**" if not r["complete"] else
                                  "**helper failed**" if not f["ok"] else "**slow**")))
     if rows:
         with open(os.path.join(out, "recovery.csv"), "w", newline="") as fh:
