@@ -157,6 +157,26 @@ class Bridge:
         return p.pid if p is not None and p.poll() is None else None
 
 
+def clock_difference(runner):
+    """Seconds that the clock of the bridge host is ahead of this computer (negative: behind), or None."""
+    before = time.time()
+    out = runner.output("date", "+%s.%N", timeout=30)
+    after = time.time()
+    try:
+        return float(out.strip()) - (before + after) / 2
+    except (AttributeError, ValueError):
+        return None
+
+
+def clock_problem(difference, tolerance=2.0):
+    """The reason to stop when the clock of the bridge host is wrong, or None."""
+    if difference is None or abs(difference) <= tolerance:
+        return None
+    return ("the clock of the bridge host is %.0f s %s this computer. The times of the results are then wrong. "
+            "On the bridge host, run: sudo chronyc makestep (see docs/testing/network-fault-test.md)"
+            % (abs(difference), "behind" if difference < 0 else "ahead of"))
+
+
 class FaultRunner:
     """Runs the fault helper and systemctl on the bridge host, over SSH or with another command."""
 
@@ -711,6 +731,9 @@ def main():
         if not runner.run(HELPER, "clear", "all", quiet=True):
             sys.exit("cannot run omb-netfault on the bridge host: check SSH (%s) and the helper"
                      % " ".join(runner.prefix))
+        problem = clock_problem(clock_difference(runner))
+        if problem:
+            sys.exit(problem)
         if any(step[1] in NEEDS_NETEM for step in plan) and not runner.run(HELPER, "check", quiet=True):
             sys.exit("the bridge host has no netem: install kernel-modules-extra and reboot "
                      "(see docs/testing/network-fault-test.md)")

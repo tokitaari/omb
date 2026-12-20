@@ -427,6 +427,16 @@ You define each share one time under `omb.smb.<name>`. Endpoints use it with `co
 - The bridge reads a file only when it did not change for `stable-for` (default `1s`). For slow
   writers or writers that pause, set a longer time, for example `stable-for: 30s`. A longer
   `stable-for` delays each file by that time.
+- The timer of the bridge measures `stable-for`. The bridge compares the size and the time of the
+  file only with the values that it saw before. Thus a difference between the clocks of the
+  bridge and of the file server has no effect. Before 0.3.9, the bridge did not read a file until
+  its own clock was later than the file time.
+- The bridge compares its clock with each SMB file server every 5 minutes. The gauge
+  `omb_smb_clock_offset_seconds` (label `connection`) shows the server time minus the bridge
+  time. A difference of more than 60 s gives a warning in the log and in the health details of
+  `smb`. The status stays `UP`. Change the limit with `omb.smb-clock-check.tolerance` and the
+  interval with `omb.smb-clock-check.interval`. Use NTP on the bridge host and on the file
+  servers. If not, the times in the log and the day folders under `.done` are wrong.
 - The bridge ignores hidden files (name starts with `.`). Thus a writer must write to a hidden or
   temporary name and change the name when the file is complete. If a writer pauses for longer
   than `stable-for` during an upload, the bridge can read the file too early.
@@ -916,7 +926,7 @@ most important values do.
 | Ports | The Service has port `http` (8080, web UI and API; the only port for the ingress) and port `management` (8081, probes and metrics; keep it inside the cluster) |
 | Probes | On port `management`: liveness `/actuator/health/liveness` (does not depend on brokers), readiness `/actuator/health/readiness` (RabbitMQ, IBM MQ, the named connections that routes use, and the database must be available) |
 | Metrics | `/actuator/prometheus` on port `management` (counters for each route, such as `camel_exchanges_succeeded_total`). The Service has Prometheus scrape annotations. `metrics.serviceMonitor.enabled=true` adds a ServiceMonitor |
-| Alerts | `metrics.prometheusRule.enabled=true` adds a PrometheusRule with two alerts. `OmbDeadLetters` (severity `warning`) starts for a route when a message went to the dead-letter endpoint within `metrics.prometheusRule.window` (default `15m`). `OmbTlsCertificateExpiresSoon` starts when a TLS certificate of a RabbitMQ or IBM MQ connection expires within `metrics.prometheusRule.certificateExpiryDays` (default `14`), or has expired |
+| Alerts | `metrics.prometheusRule.enabled=true` adds a PrometheusRule with three alerts. `OmbDeadLetters` (severity `warning`) starts for a route when a message went to the dead-letter endpoint within `metrics.prometheusRule.window` (default `15m`). `OmbTlsCertificateExpiresSoon` starts when a TLS certificate of a RabbitMQ or IBM MQ connection expires within `metrics.prometheusRule.certificateExpiryDays` (default `14`), or has expired. `OmbSmbClockOffset` starts when the clock of an SMB file server differs from the bridge clock by more than `metrics.prometheusRule.smbClockOffsetSeconds` (default `60`) for 15 minutes |
 | Database | The PostgreSQL database for duplicate detection, route state, audit log and configuration versions. Use an existing database (`database.url`, `database.username` and `OMB_DB_PASSWORD` in the Secret) or the built-in database (see [Built-in PostgreSQL values](#built-in-postgresql-values)) |
 | Database migrations | The bridge makes and updates its tables with Flyway at start (`db/migration`). An existing database from an earlier version keeps its data and gets only the missing tables. By default, the user of the bridge owns the tables. With an existing database, `database.migrationUsername` (password under the key `OMB_DB_MIGRATION_PASSWORD` in the Secret) makes that user own the tables and run the migrations. The user of the bridge then gets only the rights that it needs: it can read and add audit log entries, but not change or delete them |
 | Hardening | The pod mounts no service account token (`automountServiceAccountToken`, default `false`), because the bridge does not use the Kubernetes API. `networkPolicy.enabled=true` adds a NetworkPolicy: port `http` only from `networkPolicy.ingressFrom`, port `management` only from `networkPolicy.metricsFrom`, and outgoing traffic only to DNS and `networkPolicy.egressPorts` (default 5432, 5672, 5671, 1414, 445, 443) |

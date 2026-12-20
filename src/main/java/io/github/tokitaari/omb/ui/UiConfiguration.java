@@ -46,8 +46,10 @@ public class UiConfiguration {
     }
 
     @Bean("smb")
-    SmbHealthIndicator smbHealthIndicator(ActiveConfiguration properties) {
-        return new SmbHealthIndicator(() -> properties.get().smb());
+    SmbHealthIndicator smbHealthIndicator(ActiveConfiguration properties,
+            org.springframework.beans.factory.ObjectProvider<io.github.tokitaari.omb.bridge.SmbClockCheck> clockCheck) {
+        io.github.tokitaari.omb.bridge.SmbClockCheck check = clockCheck.getIfAvailable();
+        return new SmbHealthIndicator(() -> properties.get().smb(), check == null ? name -> null : check::warning);
     }
 
     /** The named RabbitMQ connections that routes use; part of readiness. */

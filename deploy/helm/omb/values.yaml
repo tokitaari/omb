@@ -296,6 +296,9 @@ metrics:
     # Alert when a TLS certificate of a RabbitMQ or IBM MQ connection (CA or client certificate)
     # expires within this many days, or has expired.
     certificateExpiryDays: 14
+    # Alert when the clock of an SMB file server differs from the clock of the bridge by more
+    # than this many seconds for 15 minutes.
+    smbClockOffsetSeconds: 60
 
 podAnnotations: {}
 nodeSelector: {}

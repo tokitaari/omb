@@ -67,7 +67,12 @@ public class BridgeRoutes extends RouteBuilder {
     }
 
     private void configureRoute(BridgeRouteDefinition route) {
-        RouteDefinition definition = from(sourceUri(route.source()))
+        if (route.source().type() == EndpointType.SMB) {
+            // A new read lock for each build of the route: a changed route starts with an empty list.
+            getCamelContext().getRegistry().bind(StableForReadLock.beanName(route.id()),
+                    new StableForReadLock(route.source().effectiveStableFor()));
+        }
+        RouteDefinition definition = from(sourceUri(route.source(), route.id()))
                 .routeId(route.id())
                 // A route an operator stopped stays stopped after a restart.
                 .autoStartup(!routeStates.isStopped(route.id()))
@@ -346,6 +351,10 @@ public class BridgeRoutes extends RouteBuilder {
     }
 
     String sourceUri(EndpointDefinition source) {
+        return sourceUri(source, null);
+    }
+
+    String sourceUri(EndpointDefinition source, String routeId) {
         return switch (source.type()) {
             // Transacted session (see IbmMqConfiguration) with a single consumer keeps order.
             case IBMMQ -> connections.ibmMq(source, properties).component() + ":queue:" + source.queue()
@@ -359,14 +368,12 @@ public class BridgeRoutes extends RouteBuilder {
                     + "&autoDeclare=false&concurrentConsumers=1&prefetchCount=1&exclusive=true"
                     + "&acknowledgeMode=AUTO&rejectAndDontRequeue=false";
             // The bridge reads only files that did not change for stable-for (default 1 s). Other files
-            // can still be in upload. The bridge skips hidden files.
+            // can still be in upload. The timer of the bridge measures the time, not the clock of the
+            // file server (see StableForReadLock). The bridge skips hidden files.
             // Oldest first, then by name, keeps the order. The bridge moves delivered files to .done/<day> or deletes them.
             // A folder for each day stays small: Samba renames into a folder with many files slowly.
             case SMB -> smbUri(source)
-                    + "&readLock=changed&readLockMinAge=" + source.effectiveStableFor().toMillis()
-                    // The lock timeout must be longer than the minimum age. If not, the bridge never reads the file.
-                    + "&readLockTimeout=" + (source.effectiveStableFor().toMillis() + 10_000)
-                    + "&readLockCheckInterval=500"
+                    + "&exclusiveReadLockStrategy=#" + StableForReadLock.beanName(routeId)
                     + "&sortBy=file:modified;file:name&delay=1000"
                     + (source.afterRead() == AfterRead.DELETE ? "&delete=true" : "&move=" + DONE_MOVE);
             case SERVICEBUS -> serviceBusSourceUri(source);

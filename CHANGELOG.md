@@ -20,7 +20,22 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The bridge compares its clock with each SMB file server every 5 minutes (#74). The gauge
+  `omb_smb_clock_offset_seconds` shows the difference. A difference of more than 60 s
+  (`omb.smb-clock-check.tolerance`) gives a warning in the log and in the health details of `smb`.
+  The new alert `OmbSmbClockOffset` of the Helm chart starts after 15 minutes
+  (`metrics.prometheusRule.smbClockOffsetSeconds`).
+- The load test stops when the clock of the bridge host differs from the computer of the test by
+  more than 2 s (#74). The network fault guide has a new step: chrony corrects the clock of the VM
+  immediately after a pause.
+
 ### Fixed
+- An SMB source no longer depends on the clock of the file server (#74). The timer of the bridge
+  now measures `stable-for`: the bridge reads a file when its size and time stayed the same for
+  that time. Before, the bridge compared the file time of the server with its own clock. In the
+  12-hour network fault test, the clock of the VM was 3.4 hours behind the Mac. Each file waited
+  until the clock of the VM caught up, and the median delay was 3.2 hours.
 - `dev/loopback-setup.sh` waits up to 2 minutes for the IBM MQ queue manager (#74). Right after
   `docker compose up`, the queue manager did not run yet, and `runmqsc` failed with `AMQ8146E`.
   The script also gives `smbcontrol` the configuration file of the Samba image. Before, it showed
