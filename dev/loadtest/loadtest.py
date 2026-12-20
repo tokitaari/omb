@@ -41,6 +41,8 @@ SB_CONNECTION = ("Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSha
 COMPOSE = ["docker", "compose", "-f", "docker-compose.yml", "-f", "dev/loadtest/compose.loadtest.yml",
            "--profile", "servicebus"]
 TEMP_PREFIX = ".lt-tmp-"
+# Full path: sudo on Rocky Linux has a secure_path without /usr/local/sbin.
+HELPER = "/usr/local/sbin/omb-netfault"
 OLD_ACTIONS = ("kill", "restart", "pause", "stop")
 NETWORK_ACTIONS = ("delay", "loss", "rate", "flap", "cut", "reject")
 NEEDS_NETEM = ("delay", "loss", "rate")
@@ -615,17 +617,17 @@ class Chaos(threading.Thread):
         if self.runner is None:
             raise RuntimeError("a network fault needs --vm or --fault-cmd")
         args = ["%s=%s" % kv for kv in values.items()]
-        ok = self.runner.run("omb-netfault", "apply", link, action, str(int(down)), *args)
+        ok = self.runner.run(HELPER, "apply", link, action, str(int(down)), *args)
         if ok:
             self.sleep(down)
-        if not self.runner.run("omb-netfault", "clear", link):
+        if not self.runner.run(HELPER, "clear", link):
             ok = False
         return ok
 
     def cleanup(self):
         """Removes all network faults (at the end of the run and after Ctrl-C)."""
         if self.runner is not None:
-            self.runner.run("omb-netfault", "clear", "all")
+            self.runner.run(HELPER, "clear", "all")
 
     def wait_healthy(self, target):
         if target == "omb":
@@ -700,10 +702,10 @@ def main():
     rec = Recorder(args.out)
     runner = FaultRunner.for_args(args.vm, args.fault_cmd, rec)
     if runner is not None:
-        if not runner.run("omb-netfault", "clear", "all", quiet=True):
+        if not runner.run(HELPER, "clear", "all", quiet=True):
             sys.exit("cannot run omb-netfault on the bridge host: check SSH (%s) and the helper"
                      % " ".join(runner.prefix))
-        if any(step[1] in NEEDS_NETEM for step in plan) and not runner.run("omb-netfault", "check", quiet=True):
+        if any(step[1] in NEEDS_NETEM for step in plan) and not runner.run(HELPER, "check", quiet=True):
             sys.exit("the bridge host has no netem: install kernel-modules-extra and reboot "
                      "(see docs/testing/network-fault-test.md)")
     settings = {k: v for k, v in vars(args).items()}

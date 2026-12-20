@@ -103,6 +103,22 @@ class DryRunTest(unittest.TestCase):
         self.assertTrue(any(c.startswith("spawn omb-netfault-flap-samba 0 ") and c.endswith("_flap samba 10 30")
                             for c in cmds), cmds)
 
+    def test_systemd_jobs_get_all_settings_and_start_the_script_with_bash(self):
+        """T-246: a transient unit does not get the environment of the caller. Bash starts the script,
+        because SELinux can stop systemd from running a script in a home directory."""
+        env = dict(self.env, OMB_NETFAULT_SYSTEMD="1", OMB_NETFAULT_GRACE="5")
+        out = run("apply", "rabbitmq", "flap", "60", "down=2s", "up=3s", env=env).stdout
+        line = next(l for l in out.splitlines() if l.startswith("+ systemd-run") and "flap-rabbitmq" in l)
+        for setting in ("OMB_NETFAULT_HOST=192.168.64.1", "OMB_NETFAULT_IFACE=enp0s1", "OMB_NETFAULT_GRACE=5",
+                        "OMB_NETFAULT_CONF=/nonexistent", "OMB_NETFAULT_STATE=" + self.state,
+                        "OMB_NETFAULT_LINKS=ibmmq:1414 rabbitmq:5672 servicebus:5673 samba:1445"):
+            self.assertIn("--setenv=" + setting, line)
+        self.assertNotIn("OMB_NETFAULT_DRY_RUN", line)
+        self.assertIn(" /bin/bash %s _flap rabbitmq 2 3" % SCRIPT, line)
+        clear = next(l for l in out.splitlines() if l.startswith("+ systemd-run") and "clear-rabbitmq" in l)
+        self.assertIn("--on-active=65s", clear)
+        self.assertIn(" /bin/bash %s clear rabbitmq" % SCRIPT, clear)
+
     def test_each_fault_has_an_automatic_clear_after_its_length_and_a_grace_time(self):
         cmds = self.lines("apply", "rabbitmq", "cut", "600")
         self.assertTrue(any(c.startswith("spawn omb-netfault-clear-rabbitmq 660 ") and c.endswith("clear rabbitmq")

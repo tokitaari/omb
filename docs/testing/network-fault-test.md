@@ -117,19 +117,21 @@ sudo dnf -y install kernel-modules-extra iproute-tc nftables
 sudo reboot
 ```
 
-2. **In the VM:** install the fault helper and give it the address of the Mac. In UTM (shared network), the Mac
-   is `192.168.64.1`:
+2. **In the VM:** install the fault helper and give it the address of the Mac. In UTM (shared
+   network), the Mac is `192.168.64.1`. `sudo` on Rocky Linux does not find commands in
+   `/usr/local/sbin`, thus this guide and the load test use the full path:
 
 ```sh
 sudo install -m 0755 dev/netfault/omb-netfault.sh /usr/local/sbin/omb-netfault
 echo 'OMB_NETFAULT_HOST=192.168.64.1' | sudo tee /etc/omb-netfault.conf
 ```
 
-3. **In the VM:** run the live tests of the helper. All tests must pass, also the tests of `delay` and `loss`:
+3. **In the VM:** run the live tests of the helper. All tests must pass, also the tests of `delay`
+   and `loss`:
 
 ```sh
 sudo OMB_NETFAULT_LIVE=1 python3 -m unittest discover -s dev/netfault/tests -v
-sudo omb-netfault check
+sudo /usr/local/sbin/omb-netfault check
 ```
 
    The command `omb-netfault check` shows `netem: ok`. If it shows `netem: missing`, the kernel
@@ -187,7 +189,7 @@ Host omb-vm
 
 ```sh
 ssh-copy-id omb-vm
-ssh omb-vm sudo omb-netfault status
+ssh omb-vm sudo /usr/local/sbin/omb-netfault status
 ```
 
 4. **On the Mac:** make sure that the bridge in the VM is ready. Port 8081 must show `UP`:
@@ -275,7 +277,7 @@ python3 dev/loadtest/report.py target/loadtest/network-12h-<date>-<time>
 **In the VM:** after the last run, remove the faults and the `sudo` setting:
 
 ```sh
-sudo omb-netfault teardown
+sudo /usr/local/sbin/omb-netfault teardown
 sudo rm /etc/sudoers.d/omb-netfault
 ```
 

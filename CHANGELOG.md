@@ -43,6 +43,12 @@ change.
   `OMB_RABBITMQ_HEARTBEAT` or the Helm value `rabbitmq.heartbeat` to change it.
 
 ### Fixed
+- The network fault helper works on a VM with systemd (#72). Its background jobs (the flapping
+  link and the automatic end of a fault) did not get the settings of the caller. The jobs now get
+  all `OMB_NETFAULT_*` settings. Also, `/bin/bash` starts the script, because SELinux can stop
+  systemd from starting a script in a home directory. The load test and the guide call
+  the helper as `/usr/local/sbin/omb-netfault`, because `sudo` on Rocky Linux does not search
+  `/usr/local/sbin`.
 - A RabbitMQ message can no longer arrive out of order after a broken link (#70). RabbitMQ kept
   the consumer of the dead connection until the heartbeat timeout. It gave that consumer one
   message after the bridge connected again. The message arrived only after the timeout, behind

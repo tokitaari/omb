@@ -101,24 +101,44 @@ link_names() {
   for item in $LINKS; do echo "${item%%:*}"; done
 }
 
-# Starts a command in the background after a delay in seconds (0 starts it at the same time).
-# The job has a name, thus unspawn can stop it. With systemd, the job is a transient unit. Thus
-# it continues when the SSH session of the test ends.
+# Starts the helper itself in the background after a delay in seconds (0 starts it at the same
+# time). The job has a name, thus unspawn can stop it. With systemd, the job is a transient unit.
+# Thus it continues when the SSH session of the test ends. A unit does not get the environment of
+# the caller, thus it gets each OMB_NETFAULT_* setting. Bash starts the script, because SELinux
+# can stop systemd from running a script in a home directory.
 spawn() {
   local name=$1 delay=$2
   shift 2
-  if [ "$DRY" = 1 ]; then echo "+ spawn $name $delay $*"; return; fi
+  local use_systemd=0
+  if [ "${OMB_NETFAULT_SYSTEMD:-auto}" = 1 ]; then
+    use_systemd=1
+  elif [ "${OMB_NETFAULT_SYSTEMD:-auto}" = auto ] && [ -d /run/systemd/system ] && command -v systemd-run >/dev/null; then
+    use_systemd=1
+  fi
+  local unit=(systemd-run --quiet --collect --unit="$name")
+  if [ "$delay" -gt 0 ]; then
+    unit+=(--on-active="${delay}s" --timer-property=AccuracySec=1s)
+  fi
+  unit+=(--setenv=OMB_NETFAULT_STATE="$STATE")
+  local var
+  for var in ${!OMB_NETFAULT_@}; do
+    case $var in
+      OMB_NETFAULT_STATE | OMB_NETFAULT_DRY_RUN | OMB_NETFAULT_SYSTEMD) ;;
+      *) unit+=(--setenv="$var=${!var}") ;;
+    esac
+  done
+  unit+=(/bin/bash "$@")
+  if [ "$DRY" = 1 ]; then
+    echo "+ spawn $name $delay $*"
+    if [ "$use_systemd" = 1 ]; then echo "+ ${unit[*]}"; fi
+    return
+  fi
   unspawn_quiet "$name"
-  if [ -d /run/systemd/system ] && command -v systemd-run >/dev/null; then
-    if [ "$delay" -gt 0 ]; then
-      systemd-run --quiet --collect --unit="$name" --on-active="${delay}s" --timer-property=AccuracySec=1s \
-        --setenv=OMB_NETFAULT_STATE="$STATE" "$@"
-    else
-      systemd-run --quiet --collect --unit="$name" --setenv=OMB_NETFAULT_STATE="$STATE" "$@"
-    fi
+  if [ "$use_systemd" = 1 ]; then
+    "${unit[@]}"
   else
     mkdir -p "$STATE"
-    setsid bash -c 'sleep "$0"; exec "$@"' "$delay" "$@" </dev/null >/dev/null 2>&1 &
+    setsid bash -c 'sleep "$0"; exec "$@"' "$delay" /bin/bash "$@" </dev/null >/dev/null 2>&1 &
     echo $! > "${STATE:?}/${name:?}.pid"
   fi
 }
