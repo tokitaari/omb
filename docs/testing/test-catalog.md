@@ -2314,3 +2314,8 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 - Classes: `test_faultplan.FaultPlanTest` (tests `test_the_check_run_of_the_guide_fits_with_a_maximum_length` and `test_maximum_length_caps_each_fault`) and `test_network_faults.EmptyPlanTest`.
 - Expected: the command of the 20-minute check run in `docs/testing/network-fault-test.md` makes 3 faults of 2 minutes or less. `--max-length` caps each network fault. The load test refuses a timetable without steps.
 - First run: all three tests failed before the correction. On the Mac of the product owner, the old command wrote no timetable, and the check run started without faults.
+
+### T-249 The loopback shares do not need extended attributes
+- Class: `dev.LoopbackSetupTest` (test `scriptCreatesEverySmbShareThatTheConfigUses`).
+- Expected: each loopback share has `vfs objects =` (empty), `ea support = no` and `store dos attributes = no`. The script writes each share again and does not duplicate it.
+- First run: failed before the correction. On the Mac of the product owner (Docker Desktop with VirtioFS), the load test got `STATUS_NOT_SUPPORTED` for each new file. Live check in the cloud after the correction: two runs of the script gave one block for each share, `smbclient put` worked, and a 2-minute load test with the bridge in `omb-vm` passed.

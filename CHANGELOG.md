@@ -29,6 +29,11 @@ change.
   minutes, thus `faultplan.py` wrote no timetable. The new option `--max-length` of
   `faultplan.py` caps the length of each fault, and the guide uses `--max-length 2m`. The load test
   now refuses a timetable without steps.
+- The SMB shares of `dev/loopback-setup.sh` work on Docker Desktop for macOS (#74). The Samba
+  image turns on `fruit` and `streams_xattr`, which need extended attributes. With the load test
+  folder of the Mac, Samba refused new files with `STATUS_NOT_SUPPORTED`. The loopback shares now
+  turn off these features. The script writes each share again, so shares of an older run get the
+  new settings.
 
 ## [0.3.8] - 2026-12-20
 

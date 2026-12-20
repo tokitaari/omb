@@ -129,6 +129,9 @@ class LoopbackSetupTest {
         for (String share : config.smb().keySet()) {
             assertThat(dryRun).contains("[" + share + "]", "path = /loopback/" + share);
         }
+        // The shares work also on a folder without extended attributes, such as a folder of
+        // Docker Desktop on macOS (T-249). The global settings of the image use fruit and streams_xattr.
+        assertThat(dryRun).contains("    vfs objects =\n", "    ea support = no", "    store dos attributes = no");
         // smbd of the Samba image does not use /etc/samba/smb.conf. Without --configfile, smbcontrol warns.
         assertThat(dryRun).contains("smbcontrol --configfile=/etc/samba.conf smbd reload-config");
     }

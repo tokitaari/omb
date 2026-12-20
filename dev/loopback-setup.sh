@@ -141,12 +141,17 @@ create_smb_shares() {
     local script="set -e"$'\n'
     for pair in "${PAIRS[@]}"; do
         for share in "smb_to_$pair" "smb_from_$pair"; do
-            # /etc/samba.conf links to the configuration that smbd runs with.
+            # /etc/samba.conf links to the configuration that smbd runs with. The script writes each
+            # share again, so a share of an older run gets the current settings. The global settings
+            # of the image use fruit and streams_xattr, which need extended attributes. A folder of
+            # Docker Desktop on macOS does not always have them, and Samba then refuses new files
+            # with STATUS_NOT_SUPPORTED. The shares turn these features off.
             script+="mkdir -p /loopback/$share
 chown $SMB_USER:smb /loopback/$share
 chmod 0770 /loopback/$share
-grep -qxF '[$share]' /etc/samba.conf || cat >> /etc/samba.conf <<'SHARE'
-
+awk -v s='[$share]' '/^\\[/ { skip = (\$0 == s) } !skip' /etc/samba.conf > /tmp/samba.conf.new
+cat /tmp/samba.conf.new > /etc/samba.conf
+cat >> /etc/samba.conf <<'SHARE'
 [$share]
     path = /loopback/$share
     browseable = yes
@@ -154,6 +159,9 @@ grep -qxF '[$share]' /etc/samba.conf || cat >> /etc/samba.conf <<'SHARE'
     read only = no
     force user = $SMB_USER
     force group = smb
+    vfs objects =
+    ea support = no
+    store dos attributes = no
 SHARE
 "
         done
