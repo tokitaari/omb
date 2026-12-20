@@ -164,13 +164,30 @@ public final class BrokerClient implements AutoCloseable {
         });
     }
 
+    /**
+     * Lists a directory. Samba can close the directory handle while the bridge creates the
+     * directory or renames a file in it (STATUS_FILE_CLOSED). The test then lists again.
+     */
+    private static List<com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation> listWithRetry(
+            com.hierynomus.smbj.share.DiskShare share, String directory) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return share.list(directory);
+            } catch (com.hierynomus.mssmb2.SMBApiException e) {
+                if (attempt == 3 || e.getStatus() != com.hierynomus.mserref.NtStatus.STATUS_FILE_CLOSED) {
+                    throw e;
+                }
+            }
+        }
+    }
+
     /** Names of the subdirectories of a directory of the test SMB share, sorted, without . and ... */
     public List<String> listSmbFolders(String directory) {
         return withShare(share -> {
             if (!share.folderExists(directory)) {
                 return List.<String>of();
             }
-            return share.list(directory).stream()
+            return listWithRetry(share, directory).stream()
                     .filter(f -> (f.getFileAttributes()
                             & com.hierynomus.msfscc.FileAttributes.FILE_ATTRIBUTE_DIRECTORY.getValue()) != 0)
                     .map(com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation::getFileName)
@@ -186,7 +203,7 @@ public final class BrokerClient implements AutoCloseable {
             if (!share.folderExists(directory)) {
                 return List.<String>of();
             }
-            return share.list(directory).stream()
+            return listWithRetry(share, directory).stream()
                     .filter(f -> (f.getFileAttributes()
                             & com.hierynomus.msfscc.FileAttributes.FILE_ATTRIBUTE_DIRECTORY.getValue()) == 0)
                     .map(com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation::getFileName)
