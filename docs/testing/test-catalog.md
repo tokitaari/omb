@@ -2304,3 +2304,8 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 - Classes: `test_netfault.DryRunTest` (test `test_systemd_jobs_get_all_settings_and_start_the_script_with_bash`) and `test_network_faults.FaultStepTest` (test `test_helper_is_called_with_its_full_path`).
 - Expected: each background job of the helper is a transient systemd unit with all `OMB_NETFAULT_*` settings of the caller. `/bin/bash` starts the script. The load test calls the helper as `/usr/local/sbin/omb-netfault`.
 - First run: both tests failed before the correction. On the CIS Rocky Linux 9 VM of the product owner, the live tests of flap and of the automatic end failed. Also `sudo omb-netfault` gave "command not found". The same flap test failed in the systemd container `omb-vm`. After the correction, all 25 tests of the helper passed there (2 skipped: no netem).
+
+### T-247 The loopback setup waits for the IBM MQ queue manager
+- Class: `dev.LoopbackSetupTest` (tests `scriptCreatesTheIbmMqQueuesTheAliasAndTheAuthorities` and `scriptCreatesEverySmbShareThatTheConfigUses`).
+- Expected: the dry run waits for queue manager QM1 before the MQSC commands. `smbcontrol` gets `--configfile=/etc/samba.conf`.
+- First run: both tests failed before the correction. The product owner saw `AMQ8146E` and the Samba warning on the Mac, right after `docker compose up`. Live check after the correction: the script ran right after a restart of the IBM MQ and Samba containers. It waited for QM1, made all objects and showed no Samba warning.

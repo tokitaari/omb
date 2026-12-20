@@ -158,7 +158,8 @@ SHARE
 "
         done
     done
-    script+="smbcontrol smbd reload-config"
+    # smbd of the image reads /etc/samba.conf, not /etc/samba/smb.conf.
+    script+="smbcontrol --configfile=/etc/samba.conf smbd reload-config"
     in_service samba "$script" sh
     if ! $DRY_RUN; then
         # smbd needs a moment to load the new shares.
@@ -175,8 +176,26 @@ SHARE
     fi
 }
 
+# The queue manager starts some time after the container. Before, runmqsc fails with AMQ8146E.
+wait_for_queue_manager() {
+    if $DRY_RUN; then
+        echo "wait for queue manager $QMGR"
+        return
+    fi
+    local _
+    for _ in $(seq 1 120); do
+        if docker compose exec -T ibmmq dspmq -m "$QMGR" 2>/dev/null | grep -q "STATUS(Running)"; then
+            return
+        fi
+        sleep 1
+    done
+    echo "IBM MQ queue manager $QMGR does not run after 120 seconds" >&2
+    exit 1
+}
+
 create_ibm_mq_objects() {
     step "IBM MQ: ibm_to_DPCU1, alias ibm_from_DPCU1 and dead-letter queues"
+    wait_for_queue_manager
     local mqsc="" queue
     mqsc+="DEFINE QLOCAL('ibm_to_DPCU1') DEFPSIST(YES) REPLACE"$'\n'
     mqsc+="DEFINE QALIAS('ibm_from_DPCU1') TARGET('ibm_to_DPCU1') DEFPSIST(YES) REPLACE"$'\n'

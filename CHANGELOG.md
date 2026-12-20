@@ -20,6 +20,12 @@ change.
 
 ## [Unreleased]
 
+### Fixed
+- `dev/loopback-setup.sh` waits up to 2 minutes for the IBM MQ queue manager (#74). Right after
+  `docker compose up`, the queue manager did not run yet, and `runmqsc` failed with `AMQ8146E`.
+  The script also gives `smbcontrol` the configuration file of the Samba image. Before, it showed
+  the warning "Can't load /etc/samba/smb.conf".
+
 ## [0.3.8] - 2026-12-20
 
 ### Added
