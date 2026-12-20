@@ -46,6 +46,13 @@ public class BridgeConfiguration {
                 DefaultConnections.of(environment), heartbeat);
     }
 
+    /** Compares the clock of the bridge with each SMB file server and warns about a difference. */
+    @Bean
+    SmbClockCheck smbClockCheck(ActiveConfiguration properties, MeterRegistry meterRegistry,
+            @Value("${omb.smb-clock-check.tolerance:60s}") java.time.Duration tolerance) {
+        return new SmbClockCheck(() -> properties.get().smb(), meterRegistry, tolerance);
+    }
+
     /** Deletes old moved files of SMB sources with a done-retention. */
     @Bean
     SmbDoneRetention smbDoneRetention(ActiveConfiguration properties, io.github.tokitaari.omb.ui.AuditLog auditLog,

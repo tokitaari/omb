@@ -7,7 +7,18 @@ metadata:
     {{- include "omb.labels" . | nindent 4 }}
     {{- with .Values.metrics.prometheusRule.labels }}
     {{- toYaml . | nindent 4 }}
-    {{- end }}
+        - name: {{ include "omb.fullname" . }}.smb-clocks
+      rules:
+        - alert: OmbSmbClockOffset
+          # The bridge or the file server does not use NTP. Times in logs and .done folders are wrong.
+          expr: abs(omb_smb_clock_offset_seconds) > {{ int .Values.metrics.prometheusRule.smbClockOffsetSeconds }}
+          for: 15m
+          labels:
+            severity: {{ .Values.metrics.prometheusRule.severity }}
+          annotations:
+            summary: "{{`The clock of SMB file server {{ $labels.connection }} differs from the bridge clock`}}"
+            description: "{{`The clock of the file server of SMB connection {{ $labels.connection }} differs by {{ printf \"%.0f\" $value }} s from the clock of the bridge. Use NTP on the bridge host and on the file server.`}}"
+{{- end }}
 spec:
   groups:
     - name: {{ include "omb.fullname" . }}.dead-letters
@@ -30,4 +41,15 @@ spec:
           annotations:
             summary: "{{`TLS {{ $labels.certificate }} certificate of {{ $labels.system }} connection {{ $labels.connection }} expires soon`}}"
             description: "{{`The {{ $labels.certificate }} certificate of {{ $labels.system }} connection {{ $labels.connection }} expires in {{ $value | humanizeDuration }} (negative: expired). Renew it in its Secret and restart the bridge.`}}"
+    - name: {{ include "omb.fullname" . }}.smb-clocks
+      rules:
+        - alert: OmbSmbClockOffset
+          # The bridge or the file server does not use NTP. Times in logs and .done folders are wrong.
+          expr: abs(omb_smb_clock_offset_seconds) > {{ int .Values.metrics.prometheusRule.smbClockOffsetSeconds }}
+          for: 15m
+          labels:
+            severity: {{ .Values.metrics.prometheusRule.severity }}
+          annotations:
+            summary: "{{`The clock of SMB file server {{ $labels.connection }} differs from the bridge clock`}}"
+            description: "{{`The clock of the file server of SMB connection {{ $labels.connection }} differs by {{ printf \"%.0f\" $value }} s from the clock of the bridge. Use NTP on the bridge host and on the file server.`}}"
 {{- end }}

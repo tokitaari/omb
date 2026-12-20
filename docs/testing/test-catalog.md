@@ -2304,3 +2304,41 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 - Classes: `test_netfault.DryRunTest` (test `test_systemd_jobs_get_all_settings_and_start_the_script_with_bash`) and `test_network_faults.FaultStepTest` (test `test_helper_is_called_with_its_full_path`).
 - Expected: each background job of the helper is a transient systemd unit with all `OMB_NETFAULT_*` settings of the caller. `/bin/bash` starts the script. The load test calls the helper as `/usr/local/sbin/omb-netfault`.
 - First run: both tests failed before the correction. On the CIS Rocky Linux 9 VM of the product owner, the live tests of flap and of the automatic end failed. Also `sudo omb-netfault` gave "command not found". The same flap test failed in the systemd container `omb-vm`. After the correction, all 25 tests of the helper passed there (2 skipped: no netem).
+
+### T-247 The loopback setup waits for the IBM MQ queue manager
+- Class: `dev.LoopbackSetupTest` (tests `scriptCreatesTheIbmMqQueuesTheAliasAndTheAuthorities` and `scriptCreatesEverySmbShareThatTheConfigUses`).
+- Expected: the dry run waits for queue manager QM1 before the MQSC commands. `smbcontrol` gets `--configfile=/etc/samba.conf`.
+- First run: both tests failed before the correction. The product owner saw `AMQ8146E` and the Samba warning on the Mac, right after `docker compose up`. Live check after the correction: the script ran right after a restart of the IBM MQ and Samba containers. It waited for QM1, made all objects and showed no Samba warning.
+
+### T-248 The check run of the guide gets a timetable, and an empty timetable is refused
+- Classes: `test_faultplan.FaultPlanTest` (tests `test_the_check_run_of_the_guide_fits_with_a_maximum_length` and `test_maximum_length_caps_each_fault`) and `test_network_faults.EmptyPlanTest`.
+- Expected: the command of the 20-minute check run in `docs/testing/network-fault-test.md` makes 3 faults of 2 minutes or less. `--max-length` caps each network fault. The load test refuses a timetable without steps.
+- First run: all three tests failed before the correction. On the Mac of the product owner, the old command wrote no timetable, and the check run started without faults.
+
+### T-249 The loopback shares do not need extended attributes
+- Class: `dev.LoopbackSetupTest` (test `scriptCreatesEverySmbShareThatTheConfigUses`).
+- Expected: each loopback share has `vfs objects =` (empty), `ea support = no` and `store dos attributes = no`. The script writes each share again and does not duplicate it.
+- First run: failed before the correction. On the Mac of the product owner (Docker Desktop with VirtioFS), the load test got `STATUS_NOT_SUPPORTED` for each new file. Live check in the cloud after the correction: two runs of the script gave one block for each share, and `smbclient put` worked. A 2-minute load test with the bridge in `omb-vm` passed.
+
+### T-250 An SMB source measures stable-for with the timer of the bridge
+- Class: `bridge.StableForReadLockTest`.
+- Expected: a new or changed file waits for `stable-for` on the timer of the bridge. A file time that is 3 hours ahead or behind has no effect. A change of size or time starts the wait again. A file that Camel skips keeps its wait. The bridge forgets a file after the move, after a failure and after 10 minutes without a look.
+- First run: the class did not exist before the correction. The 12-hour network fault test on the Mac of the product owner failed: the clock of the VM was 3.4 hours behind the Mac. Each file waited until the clock of the VM caught up. The median delay was 3.2 hours, and it agreed with the clock difference for each hour.
+- Integration tests: `SmbStableForIT`, `SmbToRabbitMqBridgeIT`, `SmbDirectoryListingIT`, `SmbOnlyIT`, `SmbDoneRetentionIT`, `GuaranteedDeliveryIT` and `DuplicateDetectionIT` pass with real Samba. The first version of the read lock forgot a file when Camel skipped it. Then these tests failed, because no file was read.
+- Live check (2026-12-20): the bridge ran with its clock 3 hours behind (`faketime -3h`), with the loopback containers. Three new files in `smb_to_DPCU2`: 0.3.8 delivered none in 120 s, and the files stayed in the source. The corrected bridge delivered all three in 10 s. It also logged the clock warning with `+10799 s`, and the gauge showed 10,800 s.
+
+### T-251 An SMB source uses the read lock of the bridge
+- Class: `bridge.SmbSourceUriTest` (test `usesTheReadLockOfTheBridgeAndNoFileAge`).
+- Expected: the endpoint of an SMB source has `exclusiveReadLockStrategy=#ombStableFor-<route>` and no `readLock=changed` or `readLockMinAge`.
+- First run: failed before the correction.
+
+### T-252 The bridge compares its clock with each SMB file server
+- Classes: `bridge.SmbClockCheckTest`, `bridge.SmbStableForIT` (test `theClockCheckReadsTheTimeOfTheSambaServer`) and the chart test `test_smb_clock_alert_fires_for_a_difference_over_the_configured_seconds`.
+- Expected: the gauge `omb_smb_clock_offset_seconds` shows the server time minus the bridge time. A difference of more than 60 s gives a warning with the hint to use NTP. An unreachable server has no value. A removed connection loses its gauge. With the real Samba container, the difference is less than 5 s. The chart alert `OmbSmbClockOffset` uses `metrics.prometheusRule.smbClockOffsetSeconds` (default 60).
+- First run: the classes and the alert did not exist before the correction.
+
+### T-253 The load test refuses a bridge host with a wrong clock
+- Class: `test_network_faults.ClockCheckTest`.
+- Expected: the load test reads the clock of the bridge host with `date +%s.%N`. It stops when the difference to the computer of the test is more than 2 s. The message tells the user to run `chronyc makestep`.
+- First run: failed before the correction.
+

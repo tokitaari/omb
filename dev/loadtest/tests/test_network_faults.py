@@ -92,6 +92,47 @@ class PlanParserTest(unittest.TestCase):
         self.assertEqual([100.0] * 5 + [300.0] * 2, times)
 
 
+class EmptyPlanTest(unittest.TestCase):
+    def test_a_plan_without_steps_is_refused(self):
+        """T-248: an empty timetable (for example after a faultplan error) stops the test at once."""
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("# only a comment\n")
+        try:
+            with self.assertRaises(ValueError):
+                loadtest.parse_plan(f.name)
+        finally:
+            os.remove(f.name)
+
+
+class ClockCheckTest(unittest.TestCase):
+    """T-253: the load test refuses a bridge host with a clock that differs from this computer."""
+
+    class ClockRunner:
+        def __init__(self, offset):
+            self.offset = offset
+            self.calls = []
+
+        def output(self, *args, **kwargs):
+            self.calls.append(list(args))
+            if self.offset is None:
+                return None
+            return "%.3f\n" % (loadtest.time.time() + self.offset)
+
+    def test_the_clock_difference_of_the_bridge_host_is_measured(self):
+        runner = self.ClockRunner(-12_240)
+        self.assertAlmostEqual(-12_240, loadtest.clock_difference(runner), delta=1)
+        self.assertEqual([["date", "+%s.%N"]], runner.calls)
+        self.assertIsNone(loadtest.clock_difference(self.ClockRunner(None)))
+
+    def test_a_difference_of_more_than_2_seconds_is_refused(self):
+        self.assertIsNone(loadtest.clock_problem(0.4))
+        self.assertIsNone(loadtest.clock_problem(None))
+        problem = loadtest.clock_problem(-12_240)
+        self.assertIn("12240 s behind", problem)
+        self.assertIn("chronyc makestep", problem)
+        self.assertIn("ahead", loadtest.clock_problem(3))
+
+
 class FaultStepTest(unittest.TestCase):
     """T-236 (part 2): the steps call the fault helper and systemctl on the VM and log each fault."""
 

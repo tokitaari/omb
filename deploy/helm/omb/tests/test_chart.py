@@ -302,6 +302,19 @@ class ChartTest(unittest.TestCase):
         env = {e["name"]: e.get("value") for e in container(render("rabbitmq.enabled=false"))["env"]}
         self.assertEqual("15s", env["OMB_RABBITMQ_HEARTBEAT"])
 
+    def test_smb_clock_alert_fires_for_a_difference_over_the_configured_seconds(self):
+        # T-252: a file server clock that differs from the bridge clock gives an alert.
+        rule_doc = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
+        rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}
+        alert = rules["OmbSmbClockOffset"]
+        self.assertIn("abs(omb_smb_clock_offset_seconds)", alert["expr"])
+        self.assertTrue(alert["expr"].endswith("> 60"), alert["expr"])
+        self.assertIn("{{ $labels.connection }}", alert["annotations"]["summary"])
+        rule_doc = render("metrics.prometheusRule.enabled=true",
+                          "metrics.prometheusRule.smbClockOffsetSeconds=5")[("PrometheusRule", "omb")]
+        rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}
+        self.assertTrue(rules["OmbSmbClockOffset"]["expr"].endswith("> 5"))
+
     def test_certificate_expiry_alert_fires_before_the_configured_days(self):
         rule_doc = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
         rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}

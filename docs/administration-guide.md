@@ -390,13 +390,13 @@ refer to the [configuration reference](configuration-reference.md#dead-letters).
 |---|---|
 | Health | `/actuator/health/liveness` and `/actuator/health/readiness` on port 8081 |
 | Metrics | `/actuator/prometheus` on port 8081. Turn on `metrics.serviceMonitor.enabled` for a ServiceMonitor |
-| Alerts | Turn on `metrics.prometheusRule.enabled`. Alerts: `OmbDeadLetters`, `OmbTlsCertificateExpiresSoon` |
+| Alerts | Turn on `metrics.prometheusRule.enabled`. Alerts: `OmbDeadLetters`, `OmbTlsCertificateExpiresSoon`, `OmbSmbClockOffset` |
 | Audit trail | Log lines of the logger `omb.audit`. With `logging.structured.format.console: ecs`, send them to your SIEM |
 | Audit log in the web UI | *Audit log* (role `admin`) |
 
 Important metrics: `omb_dead_letters_total`, `omb_dead_letters_expired_total`,
 `omb_done_files_expired_total`, `omb_tls_certificate_expiry_seconds`,
-`camel_exchanges_succeeded_total`.
+`omb_smb_clock_offset_seconds`, `camel_exchanges_succeeded_total`.
 
 ## Update and roll back
 

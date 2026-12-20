@@ -100,7 +100,7 @@ Do the preparation in this sequence:
 |---|---|
 | [Prepare the VM](#prepare-the-vm), steps 1 to 4 | In the VM |
 | [Prepare the Mac](#prepare-the-mac), step 1 (start the brokers) | On the Mac |
-| [Prepare the VM](#prepare-the-vm), steps 5 and 6 | In the VM |
+| [Prepare the VM](#prepare-the-vm), steps 5 to 7 | In the VM |
 | [Prepare the Mac](#prepare-the-mac), steps 2 to 4 | On the Mac |
 | [Make the timetable](#make-the-timetable), [the check run](#do-a-short-check-run), [the 12-hour run](#do-the-12-hour-run) and [the results](#read-the-results) | On the Mac |
 | [Clean up](#clean-up) | In the VM |
@@ -166,6 +166,21 @@ sudo chmod 0440 /etc/sudoers.d/omb-netfault
 
    This setting breaks the CIS rule for `sudo` authentication. Remove the file after the test.
 
+7. **In the VM:** let chrony correct the clock immediately after each pause of the VM. When the Mac
+   sleeps, UTM stops the VM, and the clock of the VM falls behind. By default, chrony then corrects
+   the clock slowly, over many hours:
+
+```sh
+sudo sed -i 's/^makestep .*/makestep 1 -1/' /etc/chrony.conf
+sudo systemctl restart chronyd
+sudo chronyc makestep
+timedatectl | grep synchronized
+```
+
+   After one or two minutes, the last command shows `System clock synchronized: yes`. Before each
+   run, the load test compares the clock of the VM with the Mac. It stops when the difference is
+   more than 2 s.
+
 ## Prepare the Mac
 
 Do these steps on the Mac, in a checkout of the repository.
@@ -223,7 +238,7 @@ the bridge work. `--vm omb-vm` is the SSH name from [Prepare the Mac](#prepare-t
 
 ```sh
 python3 dev/loadtest/faultplan.py --duration 20m --seed 1 --mix delay=1,cut=1,flap=1 \
-  --baseline 3m --quiet-end 5m --min-gap 2m --bursts 1 > target/network-check-plan.txt
+  --baseline 3m --quiet-end 5m --min-gap 2m --bursts 1 --max-length 2m > target/network-check-plan.txt
 python3 dev/loadtest/loadtest.py --name network-check --duration 20m --burst-every 0 \
   --failures target/network-check-plan.txt --vm omb-vm --bridge-url http://192.168.64.5:8081
 ```

@@ -15,6 +15,8 @@ import org.springframework.test.context.DynamicPropertySource;
 /**
  * A file is read only after it has been unchanged for the configured {@code stable-for}.
  * See docs/testing/test-catalog.md (T-73).
+ * <p>
+ * The clock check of the bridge reads the time of the real Samba server (T-252).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=slow-files",
@@ -29,6 +31,12 @@ import org.springframework.test.context.DynamicPropertySource;
 class SmbStableForIT {
 
     private static BrokerClient brokers;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private SmbClockCheck clockCheck;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private io.micrometer.core.instrument.MeterRegistry meters;
 
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry registry) {
@@ -55,5 +63,15 @@ class SmbStableForIT {
         assertThat(brokers.receiveFromRabbit("omb.slow.files", 1, 3_000)).isEmpty();
         assertThat(brokers.receiveFromRabbit("omb.slow.files", 1, 15_000)).containsExactly("<order/>");
         assertThat(System.currentTimeMillis() - written).isGreaterThanOrEqualTo(5_000);
+    }
+
+    /** T-252 */
+    @Test
+    void theClockCheckReadsTheTimeOfTheSambaServer() {
+        clockCheck.check();
+        double offset = meters.get(SmbClockCheck.METRIC).tag("connection", "test").gauge().value();
+        // Samba runs in a container on the same host: the same clock.
+        assertThat(offset).isBetween(-5.0, 5.0);
+        assertThat(clockCheck.warning("test")).isNull();
     }
 }

@@ -141,12 +141,17 @@ create_smb_shares() {
     local script="set -e"$'\n'
     for pair in "${PAIRS[@]}"; do
         for share in "smb_to_$pair" "smb_from_$pair"; do
-            # /etc/samba.conf links to the configuration that smbd runs with.
+            # /etc/samba.conf links to the configuration that smbd runs with. The script writes each
+            # share again, so a share of an older run gets the current settings. The global settings
+            # of the image use fruit and streams_xattr, which need extended attributes. A folder of
+            # Docker Desktop on macOS does not always have them, and Samba then refuses new files
+            # with STATUS_NOT_SUPPORTED. The shares turn these features off.
             script+="mkdir -p /loopback/$share
 chown $SMB_USER:smb /loopback/$share
 chmod 0770 /loopback/$share
-grep -qxF '[$share]' /etc/samba.conf || cat >> /etc/samba.conf <<'SHARE'
-
+awk -v s='[$share]' '/^\\[/ { skip = (\$0 == s) } !skip' /etc/samba.conf > /tmp/samba.conf.new
+cat /tmp/samba.conf.new > /etc/samba.conf
+cat >> /etc/samba.conf <<'SHARE'
 [$share]
     path = /loopback/$share
     browseable = yes
@@ -154,11 +159,15 @@ grep -qxF '[$share]' /etc/samba.conf || cat >> /etc/samba.conf <<'SHARE'
     read only = no
     force user = $SMB_USER
     force group = smb
+    vfs objects =
+    ea support = no
+    store dos attributes = no
 SHARE
 "
         done
     done
-    script+="smbcontrol smbd reload-config"
+    # smbd of the image reads /etc/samba.conf, not /etc/samba/smb.conf.
+    script+="smbcontrol --configfile=/etc/samba.conf smbd reload-config"
     in_service samba "$script" sh
     if ! $DRY_RUN; then
         # smbd needs a moment to load the new shares.
@@ -175,8 +184,26 @@ SHARE
     fi
 }
 
+# The queue manager starts some time after the container. Before, runmqsc fails with AMQ8146E.
+wait_for_queue_manager() {
+    if $DRY_RUN; then
+        echo "wait for queue manager $QMGR"
+        return
+    fi
+    local _
+    for _ in $(seq 1 120); do
+        if docker compose exec -T ibmmq dspmq -m "$QMGR" 2>/dev/null | grep -q "STATUS(Running)"; then
+            return
+        fi
+        sleep 1
+    done
+    echo "IBM MQ queue manager $QMGR does not run after 120 seconds" >&2
+    exit 1
+}
+
 create_ibm_mq_objects() {
     step "IBM MQ: ibm_to_DPCU1, alias ibm_from_DPCU1 and dead-letter queues"
+    wait_for_queue_manager
     local mqsc="" queue
     mqsc+="DEFINE QLOCAL('ibm_to_DPCU1') DEFPSIST(YES) REPLACE"$'\n'
     mqsc+="DEFINE QALIAS('ibm_from_DPCU1') TARGET('ibm_to_DPCU1') DEFPSIST(YES) REPLACE"$'\n'

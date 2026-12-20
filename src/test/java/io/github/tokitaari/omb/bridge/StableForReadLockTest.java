@@ -1,0 +1,135 @@
+package io.github.tokitaari.omb.bridge;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation;
+import org.apache.camel.component.file.GenericFile;
+import org.junit.jupiter.api.Test;
+
+/**
+ * An SMB source reads a file only when its size and time stayed the same for {@code stable-for},
+ * measured with the timer of the bridge. The clock of the file server has no effect.
+ * See docs/testing/test-catalog.md (T-250).
+ */
+class StableForReadLockTest {
+
+    private static final long HOUR = TimeUnit.HOURS.toMillis(1);
+
+    private final AtomicLong nanos = new AtomicLong(1_000_000_000L);
+    private final StableForReadLock lock = new StableForReadLock(Duration.ofSeconds(1), nanos::get);
+
+    private static GenericFile<FileIdBothDirectoryInformation> file(String name, long length, long lastModified) {
+        GenericFile<FileIdBothDirectoryInformation> file = new GenericFile<>();
+        file.setAbsoluteFilePath("in/" + name);
+        file.setFileLength(length);
+        file.setLastModified(lastModified);
+        return file;
+    }
+
+    private void pass(long millis) {
+        nanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(millis));
+    }
+
+    private boolean acquire(GenericFile<FileIdBothDirectoryInformation> file) throws Exception {
+        return lock.acquireExclusiveReadLock(null, file, null);
+    }
+
+    @Test
+    void aNewFileIsReadOnlyAfterItStayedTheSameForStableFor() throws Exception {
+        long now = System.currentTimeMillis();
+        assertThat(acquire(file("a.txt", 10, now))).isFalse();
+        pass(999);
+        assertThat(acquire(file("a.txt", 10, now))).isFalse();
+        pass(1);
+        assertThat(acquire(file("a.txt", 10, now))).isTrue();
+    }
+
+    @Test
+    void aFileServerClockThatIsHoursAheadDoesNotBlockTheFile() throws Exception {
+        // The VM of the 12-hour test was 3.4 hours behind the file server. Before the correction,
+        // each file looked younger than stable-for until the clock of the bridge caught up.
+        long future = System.currentTimeMillis() + 3 * HOUR;
+        assertThat(acquire(file("a.txt", 10, future))).isFalse();
+        pass(1_000);
+        assertThat(acquire(file("a.txt", 10, future))).isTrue();
+    }
+
+    @Test
+    void aFileServerClockThatIsHoursBehindDoesNotSkipTheWait() throws Exception {
+        long past = System.currentTimeMillis() - 3 * HOUR;
+        assertThat(acquire(file("a.txt", 10, past))).isFalse();
+        pass(500);
+        assertThat(acquire(file("a.txt", 10, past))).isFalse();
+    }
+
+    @Test
+    void aChangeInSizeOrTimeStartsTheWaitAgain() throws Exception {
+        long now = System.currentTimeMillis();
+        assertThat(acquire(file("a.txt", 10, now))).isFalse();
+        pass(800);
+        assertThat(acquire(file("a.txt", 20, now))).isFalse();
+        pass(800);
+        assertThat(acquire(file("a.txt", 20, now + 1))).isFalse();
+        pass(800);
+        assertThat(acquire(file("a.txt", 20, now + 1))).isFalse();
+        pass(200);
+        assertThat(acquire(file("a.txt", 20, now + 1))).isTrue();
+    }
+
+    @Test
+    void eachFileHasItsOwnWait() throws Exception {
+        long now = System.currentTimeMillis();
+        assertThat(acquire(file("a.txt", 10, now))).isFalse();
+        pass(600);
+        assertThat(acquire(file("b.txt", 10, now))).isFalse();
+        pass(400);
+        assertThat(acquire(file("a.txt", 10, now))).isTrue();
+        assertThat(acquire(file("b.txt", 10, now))).isFalse();
+    }
+
+    @Test
+    void aFileIsForgottenAfterTheBridgeMovedItOrGaveUp() throws Exception {
+        long now = System.currentTimeMillis();
+        GenericFile<FileIdBothDirectoryInformation> a = file("a.txt", 10, now);
+        acquire(a);
+        pass(1_000);
+        assertThat(acquire(a)).isTrue();
+        lock.releaseExclusiveReadLockOnCommit(null, a, null);
+        assertThat(lock.watchedFiles()).isZero();
+
+        // A new file with the same name must wait again.
+        assertThat(acquire(a)).isFalse();
+        lock.releaseExclusiveReadLockOnRollback(null, a, null);
+        assertThat(lock.watchedFiles()).isZero();
+    }
+
+    @Test
+    void aSkippedFileKeepsItsWait() throws Exception {
+        // Camel calls the abort of the read lock for each file that it skips.
+        long now = System.currentTimeMillis();
+        GenericFile<FileIdBothDirectoryInformation> a = file("a.txt", 10, now);
+        assertThat(acquire(a)).isFalse();
+        lock.releaseExclusiveReadLockOnAbort(null, a, null);
+        pass(1_000);
+        assertThat(acquire(a)).isTrue();
+    }
+
+    @Test
+    void filesThatWereNotSeenForALongTimeAreForgotten() throws Exception {
+        long now = System.currentTimeMillis();
+        acquire(file("gone.txt", 10, now));
+        pass(TimeUnit.MINUTES.toMillis(11));
+        acquire(file("new.txt", 10, now));
+        assertThat(lock.watchedFiles()).isEqualTo(1);
+    }
+
+    @Test
+    void stableForZeroReadsAFileAtOnce() throws Exception {
+        StableForReadLock noWait = new StableForReadLock(Duration.ZERO, nanos::get);
+        assertThat(noWait.acquireExclusiveReadLock(null, file("a.txt", 10, 0), null)).isTrue();
+    }
+}
