@@ -25,6 +25,10 @@ change.
   `docker compose up`, the queue manager did not run yet, and `runmqsc` failed with `AMQ8146E`.
   The script also gives `smbcontrol` the configuration file of the Samba image. Before, it showed
   the warning "Can't load /etc/samba/smb.conf".
+- The check run of the network fault guide has faults again (#74). Its faults did not fit into 20
+  minutes, thus `faultplan.py` wrote no timetable. The new option `--max-length` of
+  `faultplan.py` caps the length of each fault, and the guide uses `--max-length 2m`. The load test
+  now refuses a timetable without steps.
 
 ## [0.3.8] - 2026-12-20
 

@@ -534,6 +534,9 @@ def parse_plan(path):
                 raise ValueError("unknown action '%s': %s" % (action, line))
             steps.append((int(at) if at == int(at) else at, action, target, int(down) if down == int(down) else down,
                           values))
+    if not steps and not bursts:
+        # For example, faultplan.py stopped with an error and wrote nothing.
+        raise ValueError("the failure plan %s has no steps" % path)
     steps.sort(key=lambda step: step[0])
     return steps, sorted(bursts)
 
@@ -693,7 +696,10 @@ def main():
         if not os.path.isdir(os.path.join(args.loopback, "smb_from_" + pair)):
             sys.exit("%s/smb_from_%s missing: start the stack with dev/loadtest/compose.loadtest.yml and run "
                      "dev/loopback-setup.sh" % (args.loopback, pair))
-    plan, plan_bursts = parse_plan(args.failures) if args.failures else ([], [])
+    try:
+        plan, plan_bursts = parse_plan(args.failures) if args.failures else ([], [])
+    except (OSError, ValueError) as e:
+        sys.exit("failure plan: %s" % e)
     if args.external_bridge and not remote and any(step[2] == "omb" for step in plan):
         sys.exit("--external-bridge cannot run the 'omb' steps of the failure plan (use --vm)")
     if not remote and any(step[1] in NETWORK_ACTIONS for step in plan):

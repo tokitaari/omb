@@ -46,8 +46,8 @@ class Plan:
     bursts: list
 
 
-def make_fault(kind, rng):
-    """One fault without its start time."""
+def make_fault(kind, rng, max_length=None):
+    """One fault without its start time. max_length caps the length of a network fault."""
     if kind == "broker":
         target = rng.choice(sorted(BROKERS))
         if rng.random() < 0.5:
@@ -59,6 +59,8 @@ def make_fault(kind, rng):
         raise ValueError("unknown fault kind: %s" % kind)
     lo, hi = LENGTHS[kind]
     length = rng.randint(lo // 10, hi // 10) * 10
+    if max_length:
+        length = min(length, max_length)
     target = "link-all" if rng.random() < ALL_LINKS_SHARE else rng.choice(LINKS)
     values = {}
     if kind == "delay":
@@ -73,7 +75,8 @@ def make_fault(kind, rng):
     return Fault(0, kind, target, length, values)
 
 
-def generate(duration, seed, mix=None, baseline=30 * M, quiet_end=60 * M, min_gap=10 * M, bursts=(8, 12)):
+def generate(duration, seed, mix=None, baseline=30 * M, quiet_end=60 * M, min_gap=10 * M, bursts=(8, 12),
+             max_length=None):
     """A timetable for a run of 'duration' seconds.
 
     No fault starts in the baseline at the start, and no fault is active in the quiet time at the end.
@@ -84,7 +87,7 @@ def generate(duration, seed, mix=None, baseline=30 * M, quiet_end=60 * M, min_ga
     window = duration - baseline - quiet_end
     kinds = [k for k, n in sorted(mix.items()) for _ in range(n)]
     for _attempt in range(200):
-        faults = [make_fault(k, rng) for k in kinds]
+        faults = [make_fault(k, rng, max_length) for k in kinds]
         rng.shuffle(faults)
         need = sum(f.length for f in faults) + min_gap * max(0, len(faults) - 1)
         if need <= window:
@@ -137,6 +140,8 @@ def main(argv=None):
     parser.add_argument("--quiet-end", type=parse_duration, default=parse_duration("60m"))
     parser.add_argument("--min-gap", type=parse_duration, default=parse_duration("10m"))
     parser.add_argument("--bursts", default="8-12", help="number of bursts, for example 8-12 or 2")
+    parser.add_argument("--max-length", type=parse_duration, default=None,
+                        help="maximum length of a network fault, for example 2m for a short check run")
     args = parser.parse_args(argv)
     mix = None
     if args.mix:
@@ -144,7 +149,8 @@ def main(argv=None):
     lo, _, hi = args.bursts.partition("-")
     try:
         plan = generate(int(args.duration), args.seed, mix, int(args.baseline), int(args.quiet_end),
-                        int(args.min_gap), (int(lo), int(hi or lo)))
+                        int(args.min_gap), (int(lo), int(hi or lo)),
+                        int(args.max_length) if args.max_length else None)
     except ValueError as e:
         sys.exit("faultplan: %s" % e)
     sys.stdout.write(format_plan(plan))

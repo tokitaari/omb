@@ -2309,3 +2309,8 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 - Class: `dev.LoopbackSetupTest` (tests `scriptCreatesTheIbmMqQueuesTheAliasAndTheAuthorities` and `scriptCreatesEverySmbShareThatTheConfigUses`).
 - Expected: the dry run waits for queue manager QM1 before the MQSC commands. `smbcontrol` gets `--configfile=/etc/samba.conf`.
 - First run: both tests failed before the correction. The product owner saw `AMQ8146E` and the Samba warning on the Mac, right after `docker compose up`. Live check after the correction: the script ran right after a restart of the IBM MQ and Samba containers. It waited for QM1, made all objects and showed no Samba warning.
+
+### T-248 The check run of the guide gets a timetable, and an empty timetable is refused
+- Classes: `test_faultplan.FaultPlanTest` (tests `test_the_check_run_of_the_guide_fits_with_a_maximum_length` and `test_maximum_length_caps_each_fault`) and `test_network_faults.EmptyPlanTest`.
+- Expected: the command of the 20-minute check run in `docs/testing/network-fault-test.md` makes 3 faults of 2 minutes or less. `--max-length` caps each network fault. The load test refuses a timetable without steps.
+- First run: all three tests failed before the correction. On the Mac of the product owner, the old command wrote no timetable, and the check run started without faults.

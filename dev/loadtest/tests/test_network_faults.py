@@ -92,6 +92,18 @@ class PlanParserTest(unittest.TestCase):
         self.assertEqual([100.0] * 5 + [300.0] * 2, times)
 
 
+class EmptyPlanTest(unittest.TestCase):
+    def test_a_plan_without_steps_is_refused(self):
+        """T-248: an empty timetable (for example after a faultplan error) stops the test at once."""
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write("# only a comment\n")
+        try:
+            with self.assertRaises(ValueError):
+                loadtest.parse_plan(f.name)
+        finally:
+            os.remove(f.name)
+
+
 class FaultStepTest(unittest.TestCase):
     """T-236 (part 2): the steps call the fault helper and systemctl on the VM and log each fault."""
 

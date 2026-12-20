@@ -2,6 +2,8 @@
 
 Run with: python3 -m unittest discover -s dev/loadtest/tests
 """
+import contextlib
+import io
 import os
 import re
 import sys
@@ -110,6 +112,23 @@ class FaultPlanTest(unittest.TestCase):
         self.assertEqual(4, len(plan.faults))
         self.assertEqual(2, len(plan.bursts))
         self.assertGreaterEqual(plan.faults[0].at, 5 * M)
+
+    def test_the_check_run_of_the_guide_fits_with_a_maximum_length(self):
+        """T-248: the 20-minute check run of docs/testing/network-fault-test.md."""
+        args = ["--duration", "20m", "--seed", "1", "--mix", "delay=1,cut=1,flap=1", "--baseline", "3m",
+                "--quiet-end", "5m", "--min-gap", "2m", "--bursts", "1", "--max-length", "2m"]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            faultplan.main(args)
+        lines = [l for l in out.getvalue().splitlines() if l and not l.startswith("#")]
+        faults = [l for l in lines if " burst " not in l]
+        self.assertEqual(3, len(faults))
+        for line in faults:
+            self.assertLessEqual(int(line.split()[3].rstrip("s")), 120, line)
+
+    def test_maximum_length_caps_each_fault(self):
+        plan = faultplan.generate(12 * H, 2, max_length=5 * M)
+        self.assertTrue(all(f.length <= 5 * M for f in plan.faults if f.action != "restart"))
 
 
 if __name__ == "__main__":

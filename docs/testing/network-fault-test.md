@@ -223,7 +223,7 @@ the bridge work. `--vm omb-vm` is the SSH name from [Prepare the Mac](#prepare-t
 
 ```sh
 python3 dev/loadtest/faultplan.py --duration 20m --seed 1 --mix delay=1,cut=1,flap=1 \
-  --baseline 3m --quiet-end 5m --min-gap 2m --bursts 1 > target/network-check-plan.txt
+  --baseline 3m --quiet-end 5m --min-gap 2m --bursts 1 --max-length 2m > target/network-check-plan.txt
 python3 dev/loadtest/loadtest.py --name network-check --duration 20m --burst-every 0 \
   --failures target/network-check-plan.txt --vm omb-vm --bridge-url http://192.168.64.5:8081
 ```
