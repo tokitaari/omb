@@ -2318,4 +2318,4 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 ### T-249 The loopback shares do not need extended attributes
 - Class: `dev.LoopbackSetupTest` (test `scriptCreatesEverySmbShareThatTheConfigUses`).
 - Expected: each loopback share has `vfs objects =` (empty), `ea support = no` and `store dos attributes = no`. The script writes each share again and does not duplicate it.
-- First run: failed before the correction. On the Mac of the product owner (Docker Desktop with VirtioFS), the load test got `STATUS_NOT_SUPPORTED` for each new file. Live check in the cloud after the correction: two runs of the script gave one block for each share, `smbclient put` worked, and a 2-minute load test with the bridge in `omb-vm` passed.
+- First run: failed before the correction. On the Mac of the product owner (Docker Desktop with VirtioFS), the load test got `STATUS_NOT_SUPPORTED` for each new file. Live check in the cloud after the correction: two runs of the script gave one block for each share, and `smbclient put` worked. A 2-minute load test with the bridge in `omb-vm` passed.
