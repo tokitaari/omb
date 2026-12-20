@@ -20,6 +20,8 @@ import loadtest  # noqa: E402
 S = 1_000_000_000
 
 
+H = loadtest.HELPER
+
 class FakeRecorder:
     def __init__(self, out):
         self.out = out
@@ -106,14 +108,14 @@ class FaultStepTest(unittest.TestCase):
 
     def test_network_fault_is_applied_for_its_length_and_then_cleared(self):
         self.chaos.step("delay", "link-rabbitmq", 300, {"delay": "250ms", "jitter": "50ms"})
-        self.assertEqual([["omb-netfault", "apply", "rabbitmq", "delay", "300", "delay=250ms", "jitter=50ms"],
-                          ["omb-netfault", "clear", "rabbitmq"]], self.runner.calls)
+        self.assertEqual([[H, "apply", "rabbitmq", "delay", "300", "delay=250ms", "jitter=50ms"],
+                          [H, "clear", "rabbitmq"]], self.runner.calls)
         self.assertEqual([300], self.slept)
 
     def test_all_links(self):
         self.chaos.step("cut", "link-all", 60, {})
-        self.assertEqual(["omb-netfault", "apply", "all", "cut", "60"], self.runner.calls[0])
-        self.assertEqual(["omb-netfault", "clear", "all"], self.runner.calls[1])
+        self.assertEqual([H, "apply", "all", "cut", "60"], self.runner.calls[0])
+        self.assertEqual([H, "clear", "all"], self.runner.calls[1])
 
     def test_each_fault_gets_a_row_in_faults_csv(self):
         self.chaos.step("loss", "link-ibmmq", 120, {"loss": "5%"})
@@ -145,7 +147,11 @@ class FaultStepTest(unittest.TestCase):
 
     def test_cleanup_clears_all_links(self):
         self.chaos.cleanup()
-        self.assertEqual([["omb-netfault", "clear", "all"]], self.runner.calls)
+        self.assertEqual([[H, "clear", "all"]], self.runner.calls)
+
+    def test_helper_is_called_with_its_full_path(self):
+        # sudo on Rocky Linux has a secure_path without /usr/local/sbin (T-246).
+        self.assertEqual("/usr/local/sbin/omb-netfault", H)
 
     def test_runner_prefix_for_ssh_and_for_a_container(self):
         ssh = loadtest.FaultRunner.for_args(vm="omb-vm", fault_cmd=None)
