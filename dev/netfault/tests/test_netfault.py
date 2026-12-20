@@ -222,6 +222,7 @@ class LiveTest(unittest.TestCase):
         run("teardown", env=cls.env, check=False)
         for s in cls.servers:
             s.kill()
+            s.wait()
         subprocess.run("ip netns del %s; ip link del ombnf0" % cls.NS, shell=True, capture_output=True)
         shutil.rmtree(cls.state)
 

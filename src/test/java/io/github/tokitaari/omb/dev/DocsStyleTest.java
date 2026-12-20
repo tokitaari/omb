@@ -129,7 +129,10 @@ class DocsStyleTest {
                 "",
                 "| a table row with e.g. a word | that is not checked |",
                 "",
-                "- A list item with `a very long code span that counts as one word` only.");
+                "- A list item with `a very long code span that counts as one word` only.",
+                "",
+                "[0.3.8]: https://github.com/tokitaari/omb/compare/0.3.7...0.3.8",
+                "[0.3.7]: https://github.com/tokitaari/omb/compare/0.3.6...0.3.7");
 
         List<String> sentences = sentencesOf(text);
 
@@ -147,6 +150,8 @@ class DocsStyleTest {
         return sentencesOf(Files.readString(doc));
     }
 
+    private static final Pattern LINK_DEFINITION = Pattern.compile("^\\[[^\\]]+\\]:\\s+\\S+$");
+
     static List<String> sentencesOf(String markdown) {
         String text = COMMENT.matcher(FENCE.matcher(markdown).replaceAll("")).replaceAll("");
         text = CODE_SPAN.matcher(text).replaceAll("X");
@@ -158,12 +163,14 @@ class DocsStyleTest {
         for (String line : text.split("\n", -1)) {
             String trimmed = line.trim();
             boolean starts = trimmed.isEmpty() || trimmed.startsWith("|") || HEADING.matcher(trimmed).matches()
-                    || trimmed.matches("^([-*+]|\\d+\\.)\\s.*");
+                    || LINK_DEFINITION.matcher(trimmed).matches() || trimmed.matches("^([-*+]|\\d+\\.)\\s.*");
             if (starts && block.length() > 0) {
                 blocks.add(block.toString());
                 block.setLength(0);
             }
-            if (trimmed.isEmpty() || trimmed.startsWith("|") || HEADING.matcher(trimmed).matches()) {
+            // Link reference definitions (such as the version links at the end of the CHANGELOG) are not text.
+            if (trimmed.isEmpty() || trimmed.startsWith("|") || HEADING.matcher(trimmed).matches()
+                    || LINK_DEFINITION.matcher(trimmed).matches()) {
                 continue;
             }
             block.append(block.length() > 0 ? " " : "").append(trimmed);

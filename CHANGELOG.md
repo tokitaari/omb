@@ -20,6 +20,8 @@ change.
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-20
+
 ### Added
 - A network fault test for long runs (#69). The helper `dev/netfault/omb-netfault.sh` makes
   network faults on the host of the bridge, for example a Rocky Linux 9 VM. The faults are delay,
@@ -54,6 +56,8 @@ change.
   message after the bridge connected again. The message arrived only after the timeout, behind
   newer messages. The bridge now reads each RabbitMQ source queue as an exclusive consumer. Thus
   RabbitMQ refuses other consumers on a source queue while the bridge reads it.
+- The live tests of the network fault helper wait for their echo servers to stop (#73). Before,
+  Python showed the warning "subprocess is still running" at the end.
 
 ## [0.3.7] - 2026-12-18
 
@@ -801,7 +805,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.7...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.8...HEAD
+[0.3.8]: https://github.com/tokitaari/omb/compare/0.3.7...0.3.8
 [0.3.7]: https://github.com/tokitaari/omb/compare/0.3.6...0.3.7
 [0.3.6]: https://github.com/tokitaari/omb/compare/0.3.5...0.3.6
 [0.3.5]: https://github.com/tokitaari/omb/compare/0.3.4...0.3.5
