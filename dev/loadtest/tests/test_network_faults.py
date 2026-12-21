@@ -71,7 +71,8 @@ class PlanParserTest(unittest.TestCase):
 
     def test_wrong_lines_are_refused(self):
         for line in ("5m cut link-kafka 60s", "5m cut link-rabbitmq", "5m melt link-rabbitmq 60s",
-                     "5m burst all", "5m delay link-rabbitmq 60s delay", "5m kill rabbitmq 60s loss=2%"):
+                     "5m burst all", "5m delay link-rabbitmq 60s delay", "5m kill rabbitmq 60s loss=2%",
+                     "5m pause omb-postgres 60s", "5m restart omb-postgres"):
             with self.assertRaises(ValueError, msg=line):
                 self.parse(line + "\n")
 
@@ -186,9 +187,28 @@ class FaultStepTest(unittest.TestCase):
         self.assertEqual([["systemctl", "stop", "omb.service"], ["systemctl", "start", "omb.service"]],
                          self.runner.calls)
 
+    def test_database_in_the_vm_is_killed_with_systemctl(self):
+        # T-271: the database of the role in the VM. systemd starts it again (Restart=always).
+        bridge = loadtest.RemoteBridge(self.runner, self.rec, "http://vm:8081", ready=lambda url: True)
+        self.chaos.bridge = bridge
+        self.chaos.step("kill", "omb-postgres", 30, {})
+        self.assertEqual([["systemctl", "kill", "--signal=SIGKILL", "omb-postgres.service"],
+                          ["systemctl", "start", "omb-postgres.service"]], self.runner.calls)
+        self.assertEqual([30], self.slept)
+        self.assertIn(("omb-ready", ""), self.rec.events)
+        self.assertEqual(("kill", "omb-postgres", 1), (self.rec.rows[-1][1]["action"], self.rec.rows[-1][1]["target"],
+                                                       self.rec.rows[-1][1]["ok"]))
+
     def test_cleanup_clears_all_links(self):
+        self.chaos.plan = [(60, "cut", "link-all", 30, {})]
         self.chaos.cleanup()
         self.assertEqual([[H, "clear", "all"]], self.runner.calls)
+
+    def test_cleanup_without_network_faults_does_not_call_the_helper(self):
+        # T-277: the scenario failures has no fault helper on the bridge host.
+        self.chaos.plan = [(60, "kill", "omb-postgres", 30, {})]
+        self.chaos.cleanup()
+        self.assertEqual([], self.runner.calls)
 
     def test_helper_is_called_with_its_full_path(self):
         # sudo on Rocky Linux has a secure_path without /usr/local/sbin (T-246).
@@ -201,6 +221,42 @@ class FaultStepTest(unittest.TestCase):
         docker = loadtest.FaultRunner.for_args(vm=None, fault_cmd="docker exec omb-vm")
         self.assertEqual(["docker", "exec", "omb-vm"], docker.prefix)
         self.assertIsNone(loadtest.FaultRunner.for_args(vm=None, fault_cmd=None))
+
+
+class BridgeHostCheckTest(unittest.TestCase):
+    """T-277: the check of the bridge host before the run needs the fault helper only for network faults."""
+
+    class Runner(FakeRunner):
+        def __init__(self, ok=True, clock=None):
+            super().__init__()
+            self.ok, self.clock = ok, clock
+
+        def run(self, *args, **kwargs):
+            self.calls.append(list(args))
+            return self.ok
+
+        def output(self, *args, **kwargs):
+            return "%.3f" % (self.clock if self.clock is not None else loadtest.time.time())
+
+    def test_network_faults_need_the_helper(self):
+        runner = self.Runner()
+        self.assertIsNone(loadtest.bridge_host_problem(runner, [(60, "cut", "link-all", 30, {})]))
+        self.assertEqual([H, "clear", "all"], runner.calls[0])
+
+    def test_without_network_faults_only_the_connection_is_checked(self):
+        runner = self.Runner()
+        self.assertIsNone(loadtest.bridge_host_problem(runner, [(60, "kill", "omb-postgres", 30, {})]))
+        self.assertEqual([["true"]], runner.calls)
+
+    def test_a_failed_connection_or_helper_stops_the_run(self):
+        self.assertIn("helper", loadtest.bridge_host_problem(self.Runner(ok=False), [(60, "cut", "link-all", 30, {})]))
+        problem = loadtest.bridge_host_problem(self.Runner(ok=False), [])
+        self.assertIn("cannot connect", problem)
+        self.assertNotIn("helper", problem)
+
+    def test_a_wrong_clock_stops_the_run(self):
+        runner = self.Runner(clock=loadtest.time.time() - 600)
+        self.assertIn("clock", loadtest.bridge_host_problem(runner, []))
 
 
 class PartialRunTest(unittest.TestCase):

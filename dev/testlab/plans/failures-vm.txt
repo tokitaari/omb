@@ -1,0 +1,16 @@
+# Failure plan of the scenario failures: the plan dev/loadtest/failures-all.txt for a bridge in a VM.
+# The database of the bridge is the container omb-postgres of the role in the VM. The load test kills
+# it with systemctl, and systemd starts it again. The compose service postgres is not used.
+# The traffic has bursts at 15m and 30m (default --burst-every 15m); two steps hit a burst.
+3m     kill     rabbitmq      60s
+7m     kill     ibmmq         60s
+11m    kill     servicebus    60s
+905s   kill     omb           15s
+19m    kill     omb-postgres  60s
+23m    kill     samba         60s
+27m    stop     omb           20s
+1805s  kill     rabbitmq      30s
+34m    pause    ibmmq         60s
+38m    kill     omb-postgres  30s
+41m    restart  servicebus
+44m    kill     omb           10s

@@ -43,6 +43,26 @@ change.
 - `dev/netfault/container-vm.sh --start-only` starts the Rocky Linux 9 container and loads the
   images, but does not install the bridge (#76). The installer then installs it with the profile
   `container`.
+- The installer has the scenarios `soak`, `failures`, `api-load` and `rhel-cis` (#77). `soak` and
+  `failures` do the load tests of `docs/testing/load-test.md` with the bridge in a VM. `api-load`
+  starts Keycloak on the broker host and does the API load test next to the traffic. `rhel-cis`
+  copies the release to the VM and starts the VM test of the role with the CIS scan.
+- The load test can kill the database `omb-postgres` of the role in the VM (#77). The failure plan
+  `dev/testlab/plans/failures-vm.txt` uses it.
+- The new guide `docs/testing/testlab-vmware.md` tells how to make the bridge VM and the broker VM in
+  VMware Fusion, VMware Workstation and ESXi (#77).
+
+### Changed
+- The installer adds the `sudo` rule and the chrony setting for each load test scenario, not only
+  for `network-fault` (#77).
+
+### Fixed
+- `dev/loopback-setup.sh` waits until the Samba container has written its configuration before it
+  adds the shares (#77). Before, a setup immediately after the start of Samba failed.
+- The installer stops when it cannot read the state of the bridge host (#77). Before, an unreachable
+  host was the same as a host without an installation, and the installer started a reinstall.
+- The load test with `--vm` or `--fault-cmd` needs the fault helper `omb-netfault` only for a plan
+  with network faults (#77). A plan with other steps only needs the connection to the bridge host.
 
 ## [0.3.9] - 2026-12-21
 

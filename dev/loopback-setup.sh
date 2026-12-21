@@ -136,8 +136,26 @@ require_services() {
     done
 }
 
+# The samba image writes /etc/samba.conf some seconds after the container starts.
+wait_for_samba_config() {
+    if $DRY_RUN; then
+        echo "wait for /etc/samba.conf in the samba container"
+        return
+    fi
+    local _
+    for _ in $(seq 1 60); do
+        if docker compose exec -T samba test -f /etc/samba.conf 2>/dev/null; then
+            return
+        fi
+        sleep 1
+    done
+    echo "the samba container has no /etc/samba.conf after 60 seconds" >&2
+    exit 1
+}
+
 create_smb_shares() {
     step "Samba: shares smb_to_DPCUn and smb_from_DPCUn"
+    wait_for_samba_config
     local script="set -e"$'\n'
     for pair in "${PAIRS[@]}"; do
         for share in "smb_to_$pair" "smb_from_$pair"; do

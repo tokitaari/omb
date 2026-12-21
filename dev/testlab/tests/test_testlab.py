@@ -6,6 +6,7 @@ Run with: python3 -m unittest discover -s dev/testlab/tests
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import testlab  # noqa: E402
+import yaml  # noqa: E402
 
 TAGS = ["0.1.0", "0.2.0", "0.2.1", "0.3.7", "0.3.8", "0.3.9", "0.3.10-rc1", "latest"]
 
@@ -152,11 +154,25 @@ class ScenarioTest(unittest.TestCase):
 
     def test_list(self):
         names = [s.name for s in testlab.list_scenarios()]
-        self.assertEqual(["loopback", "network-fault"], names)
+        self.assertEqual(["api-load", "failures", "loopback", "network-fault", "rhel-cis", "soak"], names)
         for s in testlab.list_scenarios():
             self.assertTrue(s.description)
-            self.assertEqual("dev/netfault/omb-vm-vars.yml", s.bridge_vars)
-            self.assertEqual("0.3.8", s.minimum_version)
+            if s.name != "rhel-cis":
+                self.assertEqual("dev/netfault/omb-vm-vars.yml", s.bridge_vars)
+                self.assertEqual("0.3.8", s.minimum_version)
+                self.assertTrue(s.brokers)
+
+    def test_rhel_cis_needs_no_brokers_and_runs_the_vm_test_of_the_release(self):
+        s = testlab.load_scenario("rhel-cis")
+        self.assertFalse(s.brokers)
+        self.assertEqual("rhel-vm-test", s.run["type"])
+        self.assertEqual("0.3.4", s.minimum_version)
+
+    def test_load_test_scenarios_get_the_sudo_rule(self):
+        for name, expected in (("loopback", False), ("rhel-cis", False), ("soak", True), ("failures", True),
+                               ("network-fault", True), ("api-load", True)):
+            with self.subTest(name=name):
+                self.assertEqual(expected, testlab.load_scenario(name).sudo_rule)
 
     def test_only_network_fault_needs_the_fault_helper(self):
         self.assertFalse(testlab.load_scenario("loopback").netfault)
@@ -171,8 +187,24 @@ class ScenarioTest(unittest.TestCase):
 
     def test_unknown_scenario(self):
         with self.assertRaises(testlab.ConfigError) as error:
-            testlab.load_scenario("soak")
-        self.assertIn("loopback, network-fault", str(error.exception))
+            testlab.load_scenario("kafka")
+        self.assertIn("api-load, failures, loopback, network-fault, rhel-cis, soak", str(error.exception))
+
+
+class FailurePlanTest(unittest.TestCase):
+    """T-272: the failure plan for a bridge in a VM kills the database in the VM, not on the broker host."""
+
+    def test_plan_is_valid_and_uses_the_database_in_the_vm(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "loadtest"))
+        import loadtest
+        path = os.path.join(testlab.REPO, "dev", "testlab", "plans", "failures-vm.txt")
+        steps, _ = loadtest.parse_plan(path)
+        targets = [step[2] for step in steps]
+        self.assertIn("omb-postgres", targets)
+        self.assertNotIn("postgres", targets)
+        for target in ("rabbitmq", "ibmmq", "servicebus", "samba", "omb"):
+            self.assertIn(target, targets)
+        self.assertLess(max(step[0] + step[3] for step in steps), 47 * 60)
 
 
 class VersionTest(unittest.TestCase):
@@ -250,6 +282,7 @@ class InstallTest(LabTestCase):
         self.assertEqual("192.168.64.1", install["omb_netfault_broker_host"])
         self.assertEqual("192.168.64.1", install["testlab_broker_address"])
         self.assertTrue(install["testlab_netfault"])
+        self.assertTrue(install["testlab_sudo_rule"])
         self.assertEqual("network-fault", install["testlab_scenario"])
         self.assertTrue(any("version 0.3.8 -> 0.3.9" in line for line in self.out))
 
@@ -259,6 +292,7 @@ class InstallTest(LabTestCase):
         self.assertEqual(["active", "state", "ansible uninstall", "brokers up", "brokers clean",
                           "ansible install", "brokers verify"], self.runner.steps())
         self.assertFalse(self.runner.vars[1]["testlab_netfault"])
+        self.assertFalse(self.runner.vars[1]["testlab_sudo_rule"])
         self.assertEqual("0.3.9", self.runner.vars[1]["omb_version"])
 
     def test_a_matching_installation_is_only_started_and_checked(self):
@@ -312,6 +346,80 @@ class InstallTest(LabTestCase):
             self.assertTrue(call.startswith("ssh -o BatchMode=yes omb-brokers cd omb-testlab && "), call)
 
 
+class RhelCisTest(LabTestCase):
+    """T-273: the scenario rhel-cis copies the release to the bridge host and runs its VM test there."""
+
+    def test_install_removes_the_old_installation_and_copies_the_release(self):
+        lab = self.lab([(testlab.STATE_FILE, state("0.3.9", "network-fault"))])
+        lab.release_archive = lambda version: "/tmp/omb-%s.tar.gz" % version
+        lab.install("rhel-cis", "0.3.9")
+        self.assertEqual(["active", "state", "ansible uninstall", "ansible rhel-prepare"], self.runner.steps())
+        self.assertEqual("/tmp/omb-0.3.9.tar.gz", self.runner.vars[1]["testlab_release_archive"])
+        self.assertEqual("rhel-cis", self.runner.vars[1]["testlab_scenario"])
+
+    def test_run_starts_the_vm_test_with_sudo_and_copies_the_results(self):
+        lab = self.lab([(testlab.STATE_FILE, state("0.3.9", "rhel-cis"))])
+        lab.run("rhel-cis", None)
+        test = [c for c in self.runner.calls if "rhel-vm-test.sh" in c][0]
+        self.assertEqual("ssh -t omb-vm sudo /var/lib/omb-testlab/release/e2e/rhel-vm-test.sh", test)
+        fetch = [c for c in self.runner.calls if "cis-results" in c][0]
+        self.assertIn("e2e-cis.log cis-results", fetch)
+        self.assertIn(os.path.join(self.dir, "rhel-cis-0.3.9"), fetch)
+
+    def test_container_runs_the_test_with_docker_exec(self):
+        lab = self.lab([(testlab.STATE_FILE, state("0.3.9", "rhel-cis"))], """
+            bridge: {container: omb-vm, address: 172.17.0.2}
+            brokers: {host: local, address: 172.17.0.1}
+        """)
+        lab.run("rhel-cis", None)
+        test = [c for c in self.runner.calls if "rhel-vm-test.sh" in c][0]
+        self.assertEqual("docker exec omb-vm /var/lib/omb-testlab/release/e2e/rhel-vm-test.sh", test)
+
+    def test_cleanup_is_refused_for_rhel_cis(self):
+        lab = self.lab([(testlab.STATE_FILE, state("0.3.9", "rhel-cis"))])
+        with self.assertRaises(testlab.ConfigError) as error:
+            lab.cleanup()
+        self.assertIn("rhel-cis", str(error.exception))
+
+
+class ApiLoadTest(LabTestCase):
+    """T-275: the scenario api-load uses Keycloak on the broker host and the bridge in database mode."""
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.dir, "dev", "netfault"))
+        shutil.copy(os.path.join(testlab.REPO, "dev", "netfault", "omb-vm-vars.yml"),
+                    os.path.join(self.dir, "dev", "netfault", "omb-vm-vars.yml"))
+
+    def test_install_starts_keycloak_and_adds_database_mode_users_and_tokens(self):
+        lab = self.lab([(testlab.STATE_FILE, state("0.3.9", "soak"))])
+        lab.install("api-load", "0.3.9")
+        self.assertIn("bash dev/testlab/brokers.sh up --keycloak", " ".join(self.runner.calls))
+        config = yaml.safe_load(self.runner.vars[-1]["omb_config"])
+        self.assertEqual({"source": "database", "seed-file": "file:/config/application.yml"}, config["omb"]["config"])
+        self.assertEqual(["ada", "otto", "vera"], [u["username"] for u in config["omb"]["ui"]["users"]])
+        jwt = config["spring"]["security"]["oauth2"]["resourceserver"]["jwt"]
+        self.assertEqual("http://{{ omb_netfault_broker_host }}:8180/realms/omb", jwt["issuer-uri"])
+        self.assertEqual(["omb-api"], jwt["audiences"])
+        # The routes of the release stay: they are the first version in the database.
+        self.assertEqual(6, len(config["omb"]["routes"]))
+        self.assertEqual("${OMB_LOOPBACK_SMB_PASSWORD}", config["omb"]["smb"]["smb_to_DPCU1"]["password"])
+
+    def test_other_scenarios_keep_the_configuration_of_the_release(self):
+        lab = self.lab([(testlab.STATE_FILE, state("0.3.9", "api-load"))])
+        lab.install("soak", "0.3.9")
+        self.assertNotIn("omb_config", self.runner.vars[-1])
+        self.assertNotIn("--keycloak", " ".join(self.runner.calls))
+
+    def test_run_starts_the_api_load_next_to_the_traffic(self):
+        lab = self.lab([(testlab.STATE_FILE, state("0.3.9", "api-load"))])
+        lab.run("api-load", None)
+        call = [c for c in self.runner.calls if "brokers.sh run" in c][0]
+        self.assertIn("--name api --duration 20m --vm omb-vm --bridge-url http://192.168.64.5:8081", call)
+        self.assertIn("--api --base http://192.168.64.5:8080 --keycloak http://192.168.64.1:8180 --duration 900",
+                      call)
+
+
 class CleanupAndUninstallTest(LabTestCase):
 
     def test_cleanup_stops_the_bridge_cleans_and_resets_the_database(self):
@@ -320,8 +428,16 @@ class CleanupAndUninstallTest(LabTestCase):
         self.assertEqual(["active", "state", "ansible stop", "brokers clean", "brokers up",
                           "ansible reset", "brokers verify"], self.runner.steps())
 
+    def test_an_unreachable_bridge_host_stops_the_command(self):
+        # Only a missing state file means "nothing installed". A failed connection is an error.
+        lab = self.lab([(testlab.STATE_FILE, Result(255, "", "ssh: connect to host omb-vm port 22: No route to host"))])
+        with self.assertRaises(testlab.ConfigError) as error:
+            lab.install("loopback", "0.3.9")
+        self.assertIn("No route to host", str(error.exception))
+        self.assertNotIn("ansible uninstall", self.runner.steps())
+
     def test_cleanup_without_installation_is_refused(self):
-        lab = self.lab([(testlab.STATE_FILE, Result(1))])
+        lab = self.lab([(testlab.STATE_FILE, Result(1, "", "cat: /var/lib/omb-testlab/state.json: No such file or directory"))])
         with self.assertRaises(testlab.ConfigError):
             lab.cleanup()
 
@@ -332,7 +448,7 @@ class CleanupAndUninstallTest(LabTestCase):
         self.assertEqual("0.3.9", self.runner.vars[0]["testlab_old_version"])
 
     def test_uninstall_bridge_only_keeps_the_brokers(self):
-        lab = self.lab([(testlab.STATE_FILE, Result(1))])
+        lab = self.lab([(testlab.STATE_FILE, Result(1, "", "No such file or directory"))])
         lab.uninstall(bridge_only=True)
         self.assertEqual(["active", "state", "ansible uninstall"], self.runner.steps())
 
@@ -429,6 +545,22 @@ class RunTest(LabTestCase):
         lab.run("network-fault", "check")
         call = [c for c in self.runner.calls if "brokers.sh run" in c][0]
         self.assertIn("--fault-cmd 'docker exec omb-vm'", call)
+
+    def test_soak_uses_the_default_bursts(self):
+        lab = self.lab([(testlab.STATE_FILE, state("0.3.9", "soak"))])
+        lab.run("soak", None)
+        call = [c for c in self.runner.calls if "brokers.sh run" in c][0]
+        self.assertIn("--name soak --duration 60m --vm omb-vm", call)
+        self.assertNotIn("--burst-every", call)
+        self.assertNotIn("--plan", call)
+
+    def test_failures_uses_the_plan_for_a_bridge_in_a_vm(self):
+        lab = self.lab([(testlab.STATE_FILE, state("0.3.9", "failures"))])
+        lab.run("failures", None)
+        call = [c for c in self.runner.calls if "brokers.sh run" in c][0]
+        self.assertIn("--name failures --duration 47m", call)
+        self.assertIn("--failures dev/testlab/plans/failures-vm.txt", call)
+        self.assertNotIn("--plan", call)
 
     def test_unknown_mode(self):
         lab = self.lab([(testlab.STATE_FILE, state("0.3.9"))])

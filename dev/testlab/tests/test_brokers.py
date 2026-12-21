@@ -29,6 +29,10 @@ class BrokerScriptTest(unittest.TestCase):
     def test_up_starts_the_stack_and_creates_the_shares(self):
         self.assertEqual([COMPOSE + " up -d", "dev/loopback-setup.sh"], commands(run("up")))
 
+    def test_up_with_keycloak(self):
+        self.assertEqual([COMPOSE + " --profile keycloak up -d", "dev/loopback-setup.sh"],
+                         commands(run("up", "--keycloak")))
+
     def test_clean_empties_shares_queues_and_the_service_bus_emulator(self):
         cmds = commands(run("clean"))
         self.assertEqual(COMPOSE + " up -d", cmds[0])
@@ -51,7 +55,7 @@ class BrokerScriptTest(unittest.TestCase):
     def test_down_deletes_the_files_and_the_volumes(self):
         cmds = commands(run("down"))
         self.assertEqual([COMPOSE + " exec -T samba sh -c find /loopback -mindepth 1 -delete",
-                          COMPOSE + " down -v"], cmds)
+                          COMPOSE + " --profile keycloak down -v"], cmds)
 
     def test_run_makes_the_timetable_and_starts_the_load_test(self):
         result = run("run", "--name", "network-check", "--duration", "20m", "--vm", "omb-vm",
@@ -61,6 +65,26 @@ class BrokerScriptTest(unittest.TestCase):
                          "target/testlab/network-check-plan.txt", cmds[0])
         self.assertTrue(cmds[1].endswith("python3 dev/loadtest/loadtest.py --name network-check --duration 20m "
                                          "--vm omb-vm --failures target/testlab/network-check-plan.txt"), cmds[1])
+
+    def test_run_with_a_fixed_plan_makes_no_timetable(self):
+        cmds = commands(run("run", "--name", "failures", "--failures", "dev/testlab/plans/failures-vm.txt"))
+        self.assertEqual(1, len(cmds))
+        self.assertTrue(cmds[0].endswith("python3 dev/loadtest/loadtest.py --name failures --failures "
+                                         "dev/testlab/plans/failures-vm.txt"), cmds[0])
+
+    def test_api_run_starts_the_api_load_when_the_traffic_begins(self):
+        out = run("run", "--name", "api", "--duration", "20m", "--api", "--base", "http://vm:8080", "--duration", "900")
+        cmds = commands(out)
+        self.assertEqual("python3 dev/loadtest/loadtest.py --name api --duration 20m > target/testlab/api.log 2>&1 &",
+                         cmds[0])
+        self.assertIn("wait for traffic-begin in target/testlab/api.log", out.stdout)
+        self.assertEqual("python3 dev/loadtest/apiload.py --base http://vm:8080 --duration 900 "
+                         "--out target/testlab/api-requests", cmds[1])
+
+    def test_background_api_run_starts_the_script_again_in_the_background(self):
+        cmds = commands(run("run", "--background", "--name", "api", "--api", "--duration", "900"))
+        self.assertEqual("nohup bash dev/testlab/brokers.sh run --name api --api --duration 900 > "
+                         "target/testlab/api-run.log 2>&1 &", cmds[0])
 
     def test_background_run_writes_a_log(self):
         cmds = commands(run("run", "--background", "--name", "network-12h", "--plan", "--seed", "7"))
@@ -74,7 +98,8 @@ class BrokerScriptTest(unittest.TestCase):
         self.assertEqual('main "$@"; exit $?', lines[-1])
 
     def test_run_without_plan_and_unknown_commands_are_refused(self):
-        self.assertEqual(2, run("run", "--name", "x", check=False).returncode)
+        self.assertEqual(2, run("run", check=False).returncode)
+        self.assertEqual(2, run("run", "--name", "x", "--plan", check=False).returncode)
         self.assertEqual(2, run("explode", check=False).returncode)
 
 

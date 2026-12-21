@@ -11,14 +11,24 @@ installer `dev/testlab/testlab.py` installs a test scenario on two hosts:
 The installer runs on your computer. It connects to the bridge host over SSH and runs Ansible from
 your computer. The broker host can be your computer (`local`) or a Linux VM that the installer
 reaches over SSH. A profile file names the two hosts. Thus the installer works with UTM, VMware
-Fusion, VMware Workstation, ESXi, vSphere and other hypervisors.
+Fusion, VMware Workstation, ESXi, vSphere and other hypervisors. To make the VMs in VMware, refer
+to [testlab-vmware.md](testlab-vmware.md).
 
 ## Scenarios
 
 | Scenario | What the installer installs | What `run` does |
 |---|---|---|
 | `loopback` | The bridge with the six loopback routes of DPCU1 to DPCU3, and the brokers | Sends one file through each pair and waits until it comes back |
-| `network-fault` | The same routes with retries forever, and the fault helper `omb-netfault` with its `sudo` rule, the tc netem modules and the clock setting of chrony | Starts the load test with network faults of [network-fault-test.md](network-fault-test.md) |
+| `network-fault` | The routes with retries forever, and the fault helper `omb-netfault` with the tc netem modules | Starts the load test with network faults of [network-fault-test.md](network-fault-test.md) |
+| `soak` | The routes with retries forever | Starts the soak test of [load-test.md](load-test.md): constant traffic with a burst each 15 minutes |
+| `failures` | The routes with retries forever | Starts the failure test of [load-test.md](load-test.md). It kills, pauses and restarts the brokers, the bridge and its database in the VM. |
+| `api-load` | The routes with retries forever, the test users `ada`, `otto` and `vera`, the routes in the database, and Keycloak on the broker host | Starts 20 minutes of traffic. After the start of the traffic, the API load test sends web UI requests, bearer token requests and configuration changes for 15 minutes. |
+| `rhel-cis` | A copy of the release in `/var/lib/omb-testlab/release` on the bridge host. No bridge and no brokers. | Starts the VM test of the role (`e2e/rhel-vm-test.sh`) with SELinux and the CIS Level 2 scan, and copies the results to your computer |
+
+The load test scenarios are `network-fault`, `soak`, `failures` and `api-load`. For each of them, the
+installer adds a `sudo` rule on the bridge host for the helper, `systemctl` and `journalctl`. It sets chrony to correct the clock
+immediately after a pause of the VM. The load test stops when the clock of the VM is wrong by more
+than 2 s.
 
 The scenario `network-fault` has three modes:
 
@@ -27,6 +37,11 @@ The scenario `network-fault` has three modes:
 | `check` (default) | 20 minutes | One delay, one cut and one flap |
 | `check-basic` | 20 minutes | One cut, one reject and one flap. Use it on a bridge host without tc netem. |
 | `full` | 12 hours | About 30 faults, seed 7 |
+
+The scenario `soak` has the modes `check` (10 minutes), `hour` (60 minutes, default) and `long`
+(8 hours). The scenario `failures` has one mode `full` (47 minutes) with the plan
+`dev/testlab/plans/failures-vm.txt`. This plan is the plan `dev/loadtest/failures-all.txt`, but it
+kills the database `omb-postgres` in the VM, not the `postgres` container on the broker host.
 
 Show the scenarios with:
 
@@ -185,6 +200,51 @@ After the run, copy the results to your computer:
 scp -r omb-brokers:omb-testlab/target/loadtest target/loadtest-broker-vm
 ```
 
+## Do the VM test of the role
+
+The scenario `rhel-cis` does procedure 2 of [rhel-vm.md](rhel-vm.md) from your computer. The VM
+test installs its own bridge and broker on the bridge host. Thus the installer first removes the
+test lab installation.
+
+1. **In the VM:** install Ansible for your user. The VM test uses it:
+
+```sh
+python3.12 -m pip install --user ansible
+```
+
+2. **On your computer:** copy the release to the VM, then start the test. `sudo` in the VM asks for
+   your password:
+
+```sh
+python3 dev/testlab/testlab.py --profile default install rhel-cis
+python3 dev/testlab/testlab.py --profile default run rhel-cis
+```
+
+The test shows `All <n> end-to-end checks passed.` at the end. The installer copies `e2e-cis.log`
+and `cis-results/` to `target/testlab/<profile>/rhel-cis-<version>/`. `cleanup` does not apply to
+this scenario. To do a load test again, install the other scenario. The installer then removes the
+bridge and the broker of the VM test.
+
+## Do the API load test
+
+The scenario `api-load` does the API load test of [load-test.md](load-test.md) with the bridge in
+the VM. Keycloak runs on the broker host. The bridge VM and the load test both get the tokens from
+`http://<brokers.address>:8180`. Thus the issuer in the tokens is the issuer that the bridge expects.
+The bridge VM must reach port 8180 of the broker host.
+
+**On your computer:**
+
+```sh
+python3 dev/testlab/testlab.py --profile default install api-load
+python3 dev/testlab/testlab.py --profile default run api-load
+```
+
+The routes retry forever. Thus the outage of IBM MQ in the API load test gives no dead letters, and
+the resend step finds none. The installer starts the compose profile `keycloak`. The bridge reads the routes into its database
+as version 1. The API load test changes the configuration. Thus do `cleanup` before the next run.
+The results of the requests are in `target/testlab/api-requests` in the folder of the brokers. The
+report of the traffic is in `target/loadtest`.
+
 ## Update to a new release
 
 **On your computer:** after a new release, get the tags and install the newest release:
@@ -231,7 +291,8 @@ rule for `sudo` authentication again.
 
 ## Tests
 
-The tests are in `dev/testlab/tests` (T-260 to T-268 in the [test catalog](test-catalog.md)). The live checks are T-269 and T-270. The tests
+The tests are in `dev/testlab/tests` (T-260 to T-268, T-271 to T-275 and T-277 in the [test catalog](test-catalog.md)). The live
+checks are T-269, T-270 and T-276. The tests
 need Python, PyYAML and bash. The lint test also needs ansible-lint:
 
 ```sh

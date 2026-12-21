@@ -36,8 +36,8 @@ class BridgePlaybookTest(unittest.TestCase):
         tasks = load("tasks/uninstall.yml")
         order = names(tasks)
         stop = tasks[0]
-        self.assertEqual(["omb.service", "omb-postgres-backup.timer", "omb-postgres.service",
-                          "omb-network.service", "omb-postgres-volume.service"], stop["loop"])
+        self.assertEqual(["omb.service", "rabbitmq.service", "registry.service", "omb-postgres-backup.timer",
+                          "omb-postgres.service", "omb-network.service", "omb-postgres-volume.service"], stop["loop"])
         self.assertLess(order.index("Stop the services of the bridge"), order.index("Remove the network"))
         self.assertLess(order.index("Stop the services of the bridge"), order.index("Remove the database volume"))
         self.assertLess(order.index("Remove all faults"),
@@ -51,6 +51,22 @@ class BridgePlaybookTest(unittest.TestCase):
                      "{{ testlab_state_file }}"):
             self.assertIn(path, files)
 
+    def test_uninstall_removes_what_the_rhel_vm_test_leaves(self):
+        tasks = {t["name"]: t for t in load("tasks/uninstall.yml")}
+        files = tasks["Remove the units, the configuration, the backups and the files of the test lab"]["loop"]
+        for path in ("/etc/containers/systemd/rabbitmq.container", "/etc/containers/systemd/registry.container",
+                     "/etc/containers/registries.conf.d/50-e2e.conf", "/var/lib/omb-testlab/release"):
+            self.assertIn(path, files)
+        self.assertEqual(["omb", "omb-postgres", "rabbitmq", "registry"], tasks["Remove the containers"]["loop"])
+
+    def test_sudo_rule_and_clock_for_every_load_test(self):
+        play = load("bridge.yml")[0]
+        task = next(t for t in play["tasks"] if t["name"] == "Prepare the host for the load test")
+        self.assertIn("testlab_sudo_rule", task["when"])
+        names = [t["name"] for t in load("tasks/loadtest-host.yml")]
+        self.assertIn("Let the load test use sudo without a password for the helper, systemctl and journalctl", names)
+        self.assertIn("Let chrony correct the clock immediately after a pause of the VM", names)
+
     def test_uninstall_keeps_the_image_of_a_reinstall_of_the_same_version(self):
         task = next(t for t in load("tasks/uninstall.yml") if t["name"] == "Remove the image of the old version")
         self.assertIn("testlab_old_version != testlab_version or testlab_purge | bool", task["when"])
@@ -62,7 +78,7 @@ class BridgePlaybookTest(unittest.TestCase):
     def test_actions_and_their_tasks(self):
         play = load("bridge.yml")[0]
         tasks = {t["name"]: t for t in play["tasks"]}
-        self.assertIn("testlab_action in ['install', 'uninstall', 'start', 'stop', 'reset']",
+        self.assertIn("testlab_action in ['install', 'uninstall', 'start', 'stop', 'reset', 'rhel-prepare']",
                       tasks["Check the action"]["ansible.builtin.assert"]["that"])
         self.assertEqual("tokitaari.omb.omb_rhel",
                          tasks["Install the bridge with the role omb_rhel of the release"]
@@ -75,9 +91,10 @@ class BridgePlaybookTest(unittest.TestCase):
         tasks = {t["name"]: t for t in load("tasks/netfault.yml")}
         conf = tasks["Give the helper the address of the broker host"]["ansible.builtin.copy"]
         self.assertEqual("OMB_NETFAULT_HOST={{ testlab_broker_address }}\n", conf["content"])
+        self.assertIn("ansible.builtin.reboot", tasks["Restart the VM when tc netem is missing"])
+        tasks = {t["name"]: t for t in load("tasks/loadtest-host.yml")}
         sudo = tasks["Let the load test use sudo without a password for the helper, systemctl and journalctl"]
         self.assertEqual("visudo -cf %s", sudo["ansible.builtin.copy"]["validate"])
-        self.assertIn("ansible.builtin.reboot", tasks["Restart the VM when tc netem is missing"])
 
     def test_state_file_has_version_scenario_and_profile(self):
         task = load("tasks/state.yml")[1]
