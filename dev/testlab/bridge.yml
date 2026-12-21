@@ -6,6 +6,7 @@
 #   start      start the bridge and wait until it is ready
 #   stop       stop the bridge
 #   reset      delete the database volume, then start the bridge with an empty database
+#   rhel-prepare  copy the release to the bridge host for its VM test (scenario rhel-cis)
 #
 # The installer gives the variables of the scenario (from the release tag) and testlab-vars.json.
 - name: Test lab on the bridge host
@@ -18,6 +19,8 @@
     # Remove the image of the old version when the version changes or on uninstall.
     testlab_remove_images: true
     testlab_purge: false
+    testlab_sudo_rule: false
+    testlab_release_dir: /var/lib/omb-testlab/release
     testlab_container: "{{ ansible_facts['virtualization_type'] in ['docker', 'podman', 'container', 'containerd'] }}"
   handlers:
     - name: Restart chrony
@@ -29,8 +32,8 @@
     - name: Check the action
       ansible.builtin.assert:
         that:
-          - testlab_action in ['install', 'uninstall', 'start', 'stop', 'reset']
-        fail_msg: testlab_action must be install, uninstall, start, stop or reset.
+          - testlab_action in ['install', 'uninstall', 'start', 'stop', 'reset', 'rhel-prepare']
+        fail_msg: testlab_action must be install, uninstall, start, stop, reset or rhel-prepare.
         quiet: true
 
     - name: Remove the installation
@@ -44,6 +47,10 @@
 
     - name: Restart the bridge now when the role changed its configuration
       ansible.builtin.meta: flush_handlers
+
+    - name: Prepare the host for the load test
+      ansible.builtin.include_tasks: tasks/loadtest-host.yml
+      when: testlab_action == 'install' and (testlab_sudo_rule | bool or testlab_netfault | bool)
 
     - name: Install the fault helper
       ansible.builtin.include_tasks: tasks/netfault.yml
@@ -74,6 +81,10 @@
       delay: 2
       when: testlab_action in ['install', 'start', 'reset']
 
+    - name: Copy the release for its VM test
+      ansible.builtin.include_tasks: tasks/rhel-prepare.yml
+      when: testlab_action == 'rhel-prepare'
+
     - name: Write the state file
       ansible.builtin.include_tasks: tasks/state.yml
-      when: testlab_action == 'install'
+      when: testlab_action in ['install', 'rhel-prepare']

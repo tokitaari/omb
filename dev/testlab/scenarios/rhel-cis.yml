@@ -1,0 +1,10 @@
+# Scenario rhel-cis: the VM test of the role omb_rhel (docs/testing/rhel-vm.md, procedure 2). The
+# installer copies the release to the bridge host. run starts e2e/rhel-vm-test.sh of the release
+# there and copies e2e-cis.log and cis-results/ back. The test installs its own bridge and broker.
+description: The VM test of the role omb_rhel with SELinux and the CIS Level 2 scan. Needs no brokers.
+bridge-vars: dev/netfault/omb-vm-vars.yml
+# The first release with e2e/rhel-vm-test.sh.
+minimum-version: 0.3.4
+brokers: false
+run:
+  type: rhel-vm-test

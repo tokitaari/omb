@@ -48,6 +48,8 @@ NETWORK_ACTIONS = ("delay", "loss", "rate", "flap", "cut", "reject")
 NEEDS_NETEM = ("delay", "loss", "rate")
 LINK_TARGETS = ("link-ibmmq", "link-rabbitmq", "link-servicebus", "link-samba", "link-all")
 FAULT_VALUES = ("delay", "jitter", "loss", "rate", "down", "up")
+# The PostgreSQL container of the RHEL role on the bridge host (a systemd service).
+VM_DATABASE = "omb-postgres"
 
 
 def now_ns():
@@ -166,6 +168,31 @@ def clock_difference(runner):
         return float(out.strip()) - (before + after) / 2
     except (AttributeError, ValueError):
         return None
+
+
+def has_network_faults(plan):
+    """True when the failure plan has a step for the fault helper omb-netfault."""
+    return any(step[1] in NETWORK_ACTIONS for step in plan)
+
+
+def bridge_host_problem(runner, plan):
+    """The reason to stop before the run when the bridge host is not ready, or None.
+
+    The fault helper is necessary only for network faults. Other plans only need the connection.
+    """
+    prefix = " ".join(runner.prefix) if hasattr(runner, "prefix") else ""
+    if has_network_faults(plan):
+        if not runner.run(HELPER, "clear", "all", quiet=True):
+            return "cannot run omb-netfault on the bridge host: check SSH (%s) and the helper" % prefix
+    elif not runner.run("true", quiet=True):
+        return "cannot connect to the bridge host: check SSH (%s)" % prefix
+    problem = clock_problem(clock_difference(runner))
+    if problem:
+        return problem
+    if any(step[1] in NEEDS_NETEM for step in plan) and not runner.run(HELPER, "check", quiet=True):
+        return ("the bridge host has no netem: install kernel-modules-extra and reboot "
+                "(see docs/testing/network-fault-test.md)")
+    return None
 
 
 def clock_problem(difference, tolerance=2.0):
@@ -550,6 +577,8 @@ def parse_plan(path):
             elif action in OLD_ACTIONS:
                 if values:
                     raise ValueError("%s takes no values: %s" % (action, line))
+                if target == VM_DATABASE and action != "kill":
+                    raise ValueError("%s on the bridge host takes only kill: %s" % (VM_DATABASE, line))
             else:
                 raise ValueError("unknown action '%s': %s" % (action, line))
             steps.append((int(at) if at == int(at) else at, action, target, int(down) if down == int(down) else down,
@@ -569,6 +598,8 @@ class Chaos(threading.Thread):
       restart <service>         docker compose restart (graceful stop, then start)
       pause <service> <down>    docker compose pause, wait <down>, unpause (a hung server)
       kill omb <down>           kill -9 the bridge, wait <down>, start it again
+      kill omb-postgres <down>  kill -9 the database of the role on the bridge host; systemd starts
+                                it again; wait <down>, make sure that it runs, wait for the bridge
       stop omb <down>           SIGTERM the bridge (graceful), wait <down>, start it again
       restart omb               stop the bridge (graceful) and start it again
       delay|loss|rate|flap|cut|reject link-<name> <down> [values]
@@ -608,6 +639,8 @@ class Chaos(threading.Thread):
             ok = self.network_fault(action, target[len("link-"):], down, values)
             if not ok:
                 self.rec.event("chaos-error", "%s: the fault helper failed" % label)
+        elif target == VM_DATABASE:
+            self.kill_vm_database(down)
         elif target == "omb":
             if action == "restart":
                 self.bridge.restart()
@@ -647,9 +680,20 @@ class Chaos(threading.Thread):
             ok = False
         return ok
 
+    def kill_vm_database(self, down):
+        if self.runner is None:
+            raise RuntimeError("%s needs --vm or --fault-cmd" % VM_DATABASE)
+        service = VM_DATABASE + ".service"
+        self.runner.run("systemctl", "kill", "--signal=SIGKILL", service)
+        self.sleep(down)
+        # Restart=always starts the database again. start does nothing when it runs already.
+        self.runner.run("systemctl", "start", service, timeout=400)
+        if isinstance(self.bridge, RemoteBridge):
+            self.bridge.wait_ready()
+
     def cleanup(self):
         """Removes all network faults (at the end of the run and after Ctrl-C)."""
-        if self.runner is not None:
+        if self.runner is not None and has_network_faults(self.plan):
             self.runner.run(HELPER, "clear", "all")
 
     def wait_healthy(self, target):
@@ -728,15 +772,9 @@ def main():
     rec = Recorder(args.out)
     runner = FaultRunner.for_args(args.vm, args.fault_cmd, rec)
     if runner is not None:
-        if not runner.run(HELPER, "clear", "all", quiet=True):
-            sys.exit("cannot run omb-netfault on the bridge host: check SSH (%s) and the helper"
-                     % " ".join(runner.prefix))
-        problem = clock_problem(clock_difference(runner))
+        problem = bridge_host_problem(runner, plan)
         if problem:
             sys.exit(problem)
-        if any(step[1] in NEEDS_NETEM for step in plan) and not runner.run(HELPER, "check", quiet=True):
-            sys.exit("the bridge host has no netem: install kernel-modules-extra and reboot "
-                     "(see docs/testing/network-fault-test.md)")
     settings = {k: v for k, v in vars(args).items()}
     settings.update(run_id=run_id, failure_plan=plan, plan_bursts=plan_bursts,
                     started=time.strftime("%Y-%m-%dT%H:%M:%S%z"))

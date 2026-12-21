@@ -8,6 +8,8 @@
     state: stopped
   loop:
     - omb.service
+    - rabbitmq.service
+    - registry.service
     - omb-postgres-backup.timer
     - omb-postgres.service
     - omb-network.service
@@ -20,7 +22,8 @@
   containers.podman.podman_container:
     name: "{{ item }}"
     state: absent
-  loop: [omb, omb-postgres]
+  # rabbitmq and registry come from the VM test e2e/rhel-vm-test.sh of the scenario rhel-cis.
+  loop: [omb, omb-postgres, rabbitmq, registry]
 
 - name: Remove the network
   containers.podman.podman_network:
@@ -62,6 +65,9 @@
     - /etc/containers/systemd/omb.network
     - /etc/containers/systemd/omb-postgres.container
     - /etc/containers/systemd/omb-postgres.volume
+    - /etc/containers/systemd/rabbitmq.container
+    - /etc/containers/systemd/registry.container
+    - /etc/containers/registries.conf.d/50-e2e.conf
     - /etc/systemd/system/omb-postgres-backup.service
     - /etc/systemd/system/omb-postgres-backup.timer
     - /etc/omb
@@ -70,13 +76,16 @@
     - /etc/omb-netfault.conf
     - /etc/sudoers.d/omb-netfault
     - "{{ testlab_state_file }}"
+    - /var/lib/omb-testlab/release
 
 - name: Remove the generated services
   ansible.builtin.systemd_service:
     daemon_reload: true
 
 - name: Forget failed services of the bridge
-  ansible.builtin.command: systemctl reset-failed omb.service omb-postgres.service omb-network.service omb-postgres-volume.service
+  ansible.builtin.command: >-
+    systemctl reset-failed omb.service omb-postgres.service omb-network.service omb-postgres-volume.service
+    rabbitmq.service registry.service
   changed_when: false
   failed_when: false
 

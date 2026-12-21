@@ -2389,9 +2389,9 @@ The tests of the installer use a fake command runner. They need no SSH, Docker o
 - Expected: three profiles load with the correct values: SSH bridge with local brokers, SSH bridge with a broker VM, and a container bridge. A container needs no `sudo` password. The broker VM reaches the bridge over SSH with `bridge.address` when `ssh-from-brokers` is not set. The installer refuses these profiles and tells the reason: no bridge or broker address, both `ssh` and `container`, a wrong `become` value, an unknown key. The installer looks for a profile name first in `~/.omb-testlab/`, then in `dev/testlab/profiles/`. The three example profiles load.
 - First run: failed before the installer existed (no module `testlab`).
 
-### T-261 The scenarios loopback and network-fault
+### T-261 The scenarios of the installer
 - Class: `test_testlab.ScenarioTest`.
-- Expected: `list` shows `loopback` and `network-fault`. Both use the variables `dev/netfault/omb-vm-vars.yml` of the release and need 0.3.8 or later. Only `network-fault` installs the fault helper. Its default mode `check` takes 20 minutes, `full` takes 12 hours, and `check-basic` has no delay, loss or rate. An unknown scenario gives the list of the scenarios.
+- Expected: `list` shows `api-load`, `failures`, `loopback`, `network-fault`, `rhel-cis` and `soak`. `loopback` and `network-fault` use the variables `dev/netfault/omb-vm-vars.yml` of the release and need 0.3.8 or later. Only `network-fault` installs the fault helper. Its default mode `check` takes 20 minutes, `full` takes 12 hours, and `check-basic` has no delay, loss or rate. An unknown scenario gives the list of the scenarios.
 - First run: failed before the scenario files existed.
 
 ### T-262 The default version is the newest release
@@ -2443,3 +2443,33 @@ The tests of the installer use a fake command runner. They need no SSH, Docker o
 - Manual: the same bridge container. The broker host is the same computer, but the installer reaches it over SSH (port 2222) and uses the folder `omb-testlab-remote`. The profile has `brokers.ssh`.
 - Expected: before the first command, the installer copies the files of the checkout to the folder. `install network-fault` passes. `upgrade` keeps the installation (`keep: version 0.3.9 and scenario network-fault are installed`) and the check passes. `run network-fault check-basic` starts the load test in the background and returns. `status` shows the run, and `install loopback` stops with `a load test runs on the broker host`. The report on the broker host shows no loss, no duplicates and no wrong order.
 - Result (2026-12-21): passed. The installation took 2 min 46 s. `run` returned immediately, and the load test continued on the broker host. The report: 2,752 messages (DPCU1 929, DPCU2 930, DPCU3 893), 0 lost, 0 duplicates, 0 out of order, 0 dead letters.
+
+### T-271 The load test kills the database in the VM
+- Class: `dev/loadtest/tests/test_network_faults.FaultStepTest`, test `test_database_in_the_vm_is_killed_with_systemctl`.
+- Expected: the plan target `omb-postgres` sends `systemctl kill --signal=SIGKILL omb-postgres.service` to the bridge host. After the down time, it sends `systemctl start omb-postgres.service` and waits until the bridge is ready. The report has the step. The plan refuses `pause` and `restart` for `omb-postgres`.
+- First run: failed before the target existed.
+
+### T-272 The failure plan for a bridge in a VM
+- Class: `test_testlab.FailurePlanTest`.
+- Expected: `dev/testlab/plans/failures-vm.txt` is a valid plan. It kills `omb-postgres` and not the `postgres` container of the broker host. It has steps for RabbitMQ, IBM MQ, the Service Bus emulator, Samba and the bridge. All steps end before 47 minutes.
+- First run: failed before the plan existed.
+
+### T-273 The scenario rhel-cis copies the release and starts the VM test
+- Class: `test_testlab.RhelCisTest`.
+- Expected: `install rhel-cis` removes the old installation and copies the archive of the release tag to `/var/lib/omb-testlab/release`. It does not start the brokers. `run rhel-cis` starts `e2e/rhel-vm-test.sh` with `ssh -t <bridge> sudo`, or with `docker exec` for a container. Then it copies `e2e-cis.log` and `cis-results` to `rhel-cis-<version>`. `cleanup` refuses this scenario. The bridge playbook has the action `rhel-prepare`, and the removal also removes the leftovers of the VM test (RabbitMQ, registry, `50-e2e.conf`).
+- First run: failed before the scenario existed.
+
+### T-274 The loopback setup waits for the Samba configuration
+- Class: `LoopbackSetupTest`.
+- Expected: the dry run shows `wait for /etc/samba.conf in the samba container` before the first share `[smb_to_DPCU1]`.
+- First run: in a live check, `brokers.sh up` failed with `awk: /etc/samba.conf: No such file`. The Samba container had started, but it had not yet written its configuration. The test failed before the wait existed.
+
+### T-275 The scenario api-load uses Keycloak on the broker host
+- Class: `test_testlab.ApiLoadTest`, and `test_brokers.BrokerScriptTest` for `up --keycloak` and `run --api`.
+- Expected: `install api-load` starts the brokers with `up --keycloak`. The installer adds the configuration of the scenario to `omb_config` of the release. This is the database mode with the seed file and the users `ada`, `otto` and `vera`. It also has the issuer `http://<broker address>:8180/realms/omb` with the audience `omb-api`. The six routes and their passwords stay. Other scenarios keep the configuration of the release. `run api-load` starts the traffic, waits for its start, then starts `apiload.py` with the bridge address and the Keycloak address of the broker host. The run waits for both and fails when one fails.
+- First run: failed before the scenario existed.
+
+### T-277 The load test needs the fault helper only for network faults
+- Classes: `dev/loadtest/tests/test_network_faults.BridgeHostCheckTest`, and `FaultStepTest` for the cleanup.
+- Expected: before the run, a plan with network faults clears the faults with the helper. A plan without network faults only runs `true` on the bridge host. A failed connection stops the run with `cannot connect to the bridge host`. A wrong clock stops the run. At the end, the cleanup calls the helper only for a plan with network faults.
+- First run: in the live check of the scenario `failures`, the load test stopped with `cannot run omb-netfault on the bridge host`. This scenario has no helper. It only needs `systemctl` for the database in the VM. The tests failed before the change.

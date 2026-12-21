@@ -4,12 +4,14 @@
 # The installer starts it over SSH or on this computer. See docs/testing/testlab.md.
 #
 # Usage: dev/testlab/brokers.sh <command>
-#   up       start the brokers and Samba, create the shares, queues and exchanges (idempotent)
+#   up [--keycloak]
+#            start the brokers and Samba (and Keycloak), create the shares, queues and exchanges
 #   clean    delete all files in the shares, all messages in the queues and the Service Bus entities
 #   verify   send one file through each pair and wait until it comes back, then delete it
 #   down     delete the files, stop and remove the containers and their volumes
-#   run [--background] <load test options> --plan <timetable options>
-#            make a timetable with dev/loadtest/faultplan.py and start dev/loadtest/loadtest.py
+#   run [--background] <load test options> [--plan <timetable options>] [--api <API load options>]
+#            start dev/loadtest/loadtest.py; with --plan, first make a timetable with dev/loadtest/faultplan.py;
+#            with --api, also start dev/loadtest/apiload.py when the traffic begins
 #
 # With OMB_TESTLAB_DRY_RUN=1, the script prints the commands and does not run them.
 # Runs with the bash 3.2 of macOS.
@@ -40,11 +42,15 @@ step() {
 
 compose_up() {
     step "start the containers"
-    x "${COMPOSE[@]}" up -d
+    x "${COMPOSE[@]}" "$@" up -d
 }
 
 cmd_up() {
-    compose_up
+    if [ "${1:-}" = "--keycloak" ]; then
+        compose_up --profile keycloak
+    else
+        compose_up
+    fi
     step "create the shares, queues and exchanges"
     x dev/loopback-setup.sh
 }
@@ -96,13 +102,19 @@ cmd_down() {
         x "${COMPOSE[@]}" exec -T samba sh -c 'find /loopback -mindepth 1 -delete'
     fi
     step "stop and remove the containers and their volumes"
-    x "${COMPOSE[@]}" down -v
+    x "${COMPOSE[@]}" --profile keycloak down -v
 }
 
 cmd_run() {
-    local background=0 name="run" load=() plan=() in_plan=0
+    local background=0 name="run" load=() plan=() api=() in_plan=0 in_api=0 all=()
     while [ $# -gt 0 ]; do
-        if [ "$in_plan" = 1 ]; then
+        [ "$1" = "--background" ] || all+=("$1")
+        if [ "$1" = "--api" ]; then
+            in_api=1
+            in_plan=0
+        elif [ "$in_api" = 1 ]; then
+            api+=("$1")
+        elif [ "$in_plan" = 1 ]; then
             plan+=("$1")
         elif [ "$1" = "--background" ]; then
             background=1
@@ -116,20 +128,39 @@ cmd_run() {
         fi
         shift
     done
-    if [ "${#load[@]}" = 0 ] || [ "${#plan[@]}" = 0 ]; then
-        echo "run needs load test options and --plan <timetable options>" >&2
+    if [ "${#load[@]}" = 0 ] || { [ "$in_plan" = 1 ] && [ "${#plan[@]}" = 0 ]; }; then
+        echo "run needs load test options, and after --plan the timetable options" >&2
         exit 2
     fi
     mkdir -p target/testlab
-    local plan_file="target/testlab/$name-plan.txt" log="target/testlab/$name.log"
-    step "timetable $plan_file"
-    if [ "$DRY_RUN" = 1 ]; then
-        echo "+ python3 dev/loadtest/faultplan.py ${plan[*]} > $plan_file"
-    else
-        python3 dev/loadtest/faultplan.py "${plan[@]}" > "$plan_file"
-        cat "$plan_file"
+    local log="target/testlab/$name.log"
+    if [ "$in_api" = 1 ] && [ "$background" = 1 ]; then
+        # The whole run, with the wait for the traffic, continues in the background.
+        step "start the run in the background, log target/testlab/$name-run.log"
+        if [ "$DRY_RUN" = 1 ]; then
+            echo "+ nohup bash dev/testlab/brokers.sh run ${all[*]} > target/testlab/$name-run.log 2>&1 &"
+            return
+        fi
+        nohup bash dev/testlab/brokers.sh run "${all[@]}" > "target/testlab/$name-run.log" 2>&1 < /dev/null &
+        echo "process $!. The results go into target/loadtest/$name-<date>-<time>/ in $PWD"
+        return
     fi
-    local cmd=(python3 dev/loadtest/loadtest.py "${load[@]}" --failures "$plan_file")
+    if [ "${#plan[@]}" -gt 0 ]; then
+        local plan_file="target/testlab/$name-plan.txt"
+        step "timetable $plan_file"
+        if [ "$DRY_RUN" = 1 ]; then
+            echo "+ python3 dev/loadtest/faultplan.py ${plan[*]} > $plan_file"
+        else
+            python3 dev/loadtest/faultplan.py "${plan[@]}" > "$plan_file"
+            cat "$plan_file"
+        fi
+        load+=(--failures "$plan_file")
+    fi
+    local cmd=(python3 dev/loadtest/loadtest.py "${load[@]}")
+    if [ "$in_api" = 1 ]; then
+        run_with_api "$name" "$log" "${cmd[@]}" -- "${api[@]}"
+        return
+    fi
     if [ "$background" = 1 ]; then
         step "start the load test in the background, log $log"
         if [ "$DRY_RUN" = 1 ]; then
@@ -146,6 +177,40 @@ cmd_run() {
         step "start the load test"
         x "${cmd[@]}"
     fi
+}
+
+# Starts the load test, waits until its traffic begins, then runs the API load next to it.
+run_with_api() {
+    local name="$1" log="$2" cmd=() api=()
+    shift 2
+    while [ "$1" != "--" ]; do
+        cmd+=("$1")
+        shift
+    done
+    shift
+    api=("$@")
+    step "start the load test, log $log"
+    if [ "$DRY_RUN" = 1 ]; then
+        echo "+ ${cmd[*]} > $log 2>&1 &"
+        echo "-- wait for traffic-begin in $log"
+        echo "+ python3 dev/loadtest/apiload.py ${api[*]} --out target/testlab/$name-requests"
+        return
+    fi
+    "${cmd[@]}" > "$log" 2>&1 < /dev/null &
+    local pid=$! _
+    step "wait for traffic-begin in $log"
+    for _ in $(seq 1 600); do
+        grep -q traffic-begin "$log" 2>/dev/null && break
+        kill -0 "$pid" 2>/dev/null || { cat "$log" >&2; echo "the load test stopped before the traffic began" >&2; exit 1; }
+        sleep 1
+    done
+    step "start the API load"
+    local api_result=0 load_result=0
+    python3 dev/loadtest/apiload.py "${api[@]}" --out "target/testlab/$name-requests" || api_result=$?
+    step "wait for the end of the load test"
+    wait "$pid" || load_result=$?
+    tail -5 "$log"
+    [ "$load_result" = 0 ] && [ "$api_result" = 0 ]
 }
 
 # The queue manager starts some time after the container. Before, runmqsc fails with AMQ8146E.
@@ -179,7 +244,7 @@ main() {
     local command="${1:-}"
     [ $# -gt 0 ] && shift
     case "$command" in
-        up) cmd_up ;;
+        up) cmd_up "$@" ;;
         clean) cmd_clean ;;
         verify) cmd_verify ;;
         down) cmd_down ;;

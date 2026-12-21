@@ -13,15 +13,19 @@ run:
     check:
       name: network-check
       duration: 20m
+      # The timetable has its own bursts.
+      load-args: [--burst-every, 0]
       plan: [--duration, 20m, --seed, 1, --mix, "delay=1,cut=1,flap=1", --baseline, 3m, --quiet-end, 5m,
              --min-gap, 2m, --bursts, 1, --max-length, 2m]
     # The same check without delay, loss and rate. For a bridge host without tc netem, for example a container.
     check-basic:
       name: network-check-basic
       duration: 20m
+      load-args: [--burst-every, 0]
       plan: [--duration, 20m, --seed, 1, --mix, "cut=1,reject=1,flap=1", --baseline, 3m, --quiet-end, 5m,
              --min-gap, 2m, --bursts, 1, --max-length, 2m]
     full:
       name: network-12h
       duration: 12h
+      load-args: [--burst-every, 0]
       plan: [--duration, 12h, --seed, 7]

@@ -1,0 +1,42 @@
+# Scenario api-load: web UI and configuration API load next to the traffic (docs/testing/load-test.md,
+# "Do a load test of the API and the web UI"). Keycloak runs on the broker host. The bridge and the
+# load test both use the address of the broker host. Thus the tokens have the issuer that the bridge expects.
+description: Web UI users, bearer token clients and configuration changes during 20 minutes of traffic. Keycloak runs on the broker host.
+bridge-vars: dev/netfault/omb-vm-vars.yml
+minimum-version: 0.3.8
+# Start the compose profile keycloak on the broker host.
+keycloak: true
+# Added to omb_config of bridge-vars. The bridge stores the routes as version 1 in its database.
+config-extra:
+  spring:
+    security:
+      oauth2:
+        resourceserver:
+          jwt:
+            issuer-uri: "http://{{ omb_netfault_broker_host }}:8180/realms/omb"
+            audiences: [omb-api]
+  omb:
+    config:
+      source: database
+      seed-file: file:/config/application.yml
+    ui:
+      # The test users of config/dev-local.yml (password: <name>-pass).
+      users:
+        - username: ada
+          password: "{bcrypt}$2a$10$UyD50JuzKjFHDOewex2QnOmRMbLQP40iVGISwlMPBRAe8KRsfzVrC"
+          roles: [admin]
+        - username: otto
+          password: "{bcrypt}$2a$10$1.PaDkf.kEEtKHsTRzU0u..pxve9mGpDqSvVBPSG5.6.WoInlfI5W"
+          roles: [operator]
+        - username: vera
+          password: "{bcrypt}$2a$10$NgOEvaLwhEI7L2GWbV/KC.wYVDnxrb2T93l35cfiATCND6cAecnlq"
+          roles: [viewer]
+run:
+  type: loadtest
+  default: full
+  modes:
+    full:
+      name: api
+      duration: 20m
+      # dev/loadtest/apiload.py starts when the traffic begins and runs for 15 minutes.
+      api-args: [--duration, 900]

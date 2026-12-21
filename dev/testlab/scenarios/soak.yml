@@ -1,0 +1,18 @@
+# Scenario soak: the loopback routes with constant traffic and bursts, without faults
+# (docs/testing/load-test.md, "Do a soak test").
+description: Constant traffic with a burst each 15 minutes, without faults. Check 10 minutes, hour 60 minutes, long 8 hours.
+bridge-vars: dev/netfault/omb-vm-vars.yml
+minimum-version: 0.3.8
+run:
+  type: loadtest
+  default: hour
+  modes:
+    check:
+      name: soak-check
+      duration: 10m
+    hour:
+      name: soak
+      duration: 60m
+    long:
+      name: soak-8h
+      duration: 8h

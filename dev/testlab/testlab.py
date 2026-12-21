@@ -33,6 +33,8 @@ import yaml
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 HERE = os.path.join(REPO, "dev", "testlab")
 STATE_FILE = "/var/lib/omb-testlab/state.json"
+# The copy of the release for the scenario rhel-cis on the bridge host.
+RELEASE_ON_BRIDGE = "/var/lib/omb-testlab/release"
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 SSH = ["ssh", "-o", "BatchMode=yes"]
 PROFILE_KEYS = {"bridge", "brokers", "ansible-vars"}
@@ -147,7 +149,14 @@ class Scenario:
         self.bridge_vars = data["bridge-vars"]
         self.minimum_version = data["minimum-version"]
         self.netfault = bool(data.get("netfault", False))
+        # False: the scenario needs no brokers (the VM test of the role brings its own broker).
+        self.brokers = bool(data.get("brokers", True))
+        self.keycloak = bool(data.get("keycloak", False))
+        # Settings that the installer adds to omb_config of bridge-vars.
+        self.config_extra = data.get("config-extra")
         self.run = data["run"]
+        # A load test with a bridge in a VM uses sudo for systemctl and journalctl, and needs a correct clock.
+        self.sudo_rule = self.run["type"] == "loadtest"
 
 
 def scenario_names():
@@ -188,6 +197,17 @@ def choose_version(requested, tags, minimum):
     if version_key(version) < version_key(minimum):
         raise ConfigError("version %s is too old: the scenario needs %s or later" % (version, minimum))
     return version
+
+
+def merge(base, extra):
+    """base with the keys of extra; mappings are merged, other values replaced."""
+    result = dict(base)
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = merge(result[key], value)
+        else:
+            result[key] = value
+    return result
 
 
 def install_plan(state, version, scenario, profile, reinstall):
@@ -264,7 +284,12 @@ class Lab:
         else:
             cmd = ["docker", "exec", self.profile.bridge_container, "cat", STATE_FILE]
         result = self.runner.run(cmd, check=False)
-        if result.returncode != 0 or not result.stdout.strip():
+        if result.returncode != 0:
+            # Only a missing file means "nothing installed". A failed connection must not start a reinstall.
+            if "No such file" in (result.stderr or ""):
+                return None
+            raise ConfigError("cannot read the state of the bridge host: %s" % (result.stderr or result.stdout).strip())
+        if not result.stdout.strip():
             return None
         try:
             return json.loads(result.stdout)
@@ -307,7 +332,15 @@ class Lab:
             open(done, "w").close()
         return folder
 
-    def ansible(self, action, version, scenario=None, old_version=None, state=None, purge=False):
+    def release_archive(self, version):
+        """A tar.gz file of the complete release tag, for the scenario rhel-cis."""
+        path = os.path.join(REPO, "target", "testlab", "releases", "omb-%s.tar.gz" % version)
+        if not os.path.exists(path):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            self.runner.run(["git", "archive", "--format=tar.gz", "-o", path, "refs/tags/" + version], cwd=REPO)
+        return path
+
+    def ansible(self, action, version, scenario=None, old_version=None, state=None, purge=False, archive=""):
         """Runs dev/testlab/bridge.yml with one action on the bridge host."""
         release = self.prepare_release(version)
         values = {
@@ -317,6 +350,8 @@ class Lab:
             "testlab_scenario": scenario.name if scenario else (state or {}).get("scenario", ""),
             "testlab_profile": self.profile.name,
             "testlab_netfault": bool(scenario and scenario.netfault),
+            "testlab_sudo_rule": bool(scenario and scenario.sudo_rule),
+            "testlab_release_archive": archive,
             "testlab_netfault_helper": os.path.join(REPO, "dev", "netfault", "omb-netfault.sh"),
             "testlab_broker_address": self.profile.brokers_address,
             "testlab_commit": self.commit(),
@@ -324,11 +359,16 @@ class Lab:
             "omb_version": version,
             "omb_netfault_broker_host": self.profile.brokers_address,
         }
+        bridge_vars = (scenario.bridge_vars if scenario else "dev/netfault/omb-vm-vars.yml")
+        if scenario and scenario.config_extra:
+            with open(os.path.join(release, bridge_vars)) as f:
+                config = yaml.safe_load(yaml.safe_load(f)["omb_config"])
+            values["omb_config"] = yaml.safe_dump(merge(config, scenario.config_extra), sort_keys=False,
+                                                  default_flow_style=False, width=200)
         values.update(self.profile.ansible_vars)
         vars_file = os.path.join(self.work, "testlab-vars.json")
         with open(vars_file, "w") as f:
             json.dump(values, f, indent=2)
-        bridge_vars = (scenario.bridge_vars if scenario else "dev/netfault/omb-vm-vars.yml")
         cmd = ["ansible-playbook", "-i", self.inventory(), os.path.join(HERE, "bridge.yml"),
                "-e", "@" + os.path.join(release, bridge_vars), "-e", "@" + vars_file]
         env = dict(os.environ, ANSIBLE_COLLECTIONS_PATH=os.path.join(release, "collections"),
@@ -373,12 +413,20 @@ class Lab:
         state = self.state()
         plan, reason = install_plan(state, version, scenario.name, self.profile.name, reinstall)
         self.say("== %s: %s" % ("keep" if plan == "keep" else "reinstall", reason))
+        if not scenario.brokers:
+            if plan != "keep":
+                self.ansible("uninstall", version, scenario, old_version=(state or {}).get("version"))
+                self.ansible("rhel-prepare", version, scenario, archive=self.release_archive(version))
+            self.say("== installed: scenario %s, version %s. Start the test with: run %s"
+                     % (scenario.name, version, scenario.name))
+            return
+        up = ["up", "--keycloak"] if scenario.keycloak else ["up"]
         if plan == "keep":
-            self.step_brokers("up")
+            self.step_brokers(*up)
             self.ansible("start", version, scenario)
         else:
             self.ansible("uninstall", version, scenario, old_version=(state or {}).get("version"))
-            self.step_brokers("up")
+            self.step_brokers(*up)
             self.step_brokers("clean")
             self.ansible("install", version, scenario)
         self.step_brokers("verify")
@@ -394,9 +442,11 @@ class Lab:
         state = self.installed()
         version = state["version"]
         scenario = load_scenario(state["scenario"])
+        if not scenario.brokers:
+            raise ConfigError("scenario %s has nothing to clean. Install another scenario, or run uninstall" % scenario.name)
         self.ansible("stop", version, scenario)
         self.step_brokers("clean")
-        self.step_brokers("up")
+        self.step_brokers(*(["up", "--keycloak"] if scenario.keycloak else ["up"]))
         self.ansible("reset", version, scenario)
         self.step_brokers("verify")
         self.say("== clean: empty shares and queues, new database, bridge %s ready" % version)
@@ -422,6 +472,9 @@ class Lab:
         if scenario.run["type"] == "verify":
             self.step_brokers("verify")
             return
+        if scenario.run["type"] == "rhel-vm-test":
+            self.rhel_vm_test(state)
+            return
         modes = scenario.run["modes"]
         mode = mode or scenario.run["default"]
         if mode not in modes:
@@ -430,16 +483,46 @@ class Lab:
         args = ["run"]
         if self.profile.brokers_ssh:
             args.append("--background")
-        args += ["--name", settings["name"], "--duration", settings["duration"], "--burst-every", "0"]
+        args += ["--name", settings["name"], "--duration", settings["duration"]]
+        args += [str(a) for a in settings.get("load-args", [])]
         if self.profile.bridge_container:
             args += ["--fault-cmd", "docker exec %s" % self.profile.bridge_container]
         else:
             args += ["--vm", self.profile.bridge_ssh_from_brokers if self.profile.brokers_ssh else self.profile.bridge_ssh]
-        args += ["--bridge-url", "http://%s:8081" % self.bridge_address(), "--plan"] + [str(a) for a in settings["plan"]]
+        args += ["--bridge-url", "http://%s:8081" % self.bridge_address()]
+        if settings.get("failures"):
+            args += ["--failures", settings["failures"]]
+        if settings.get("plan"):
+            args += ["--plan"] + [str(a) for a in settings["plan"]]
+        if settings.get("api-args"):
+            args += ["--api", "--base", "http://%s:8080" % self.bridge_address(),
+                     "--keycloak", "http://%s:8180" % self.profile.brokers_address]
+            args += [str(a) for a in settings["api-args"]]
         self.say("== broker host: %s run of %s (%s)" % (mode, scenario.name, settings["duration"]))
         self.brokers(*args, capture=False)
         if self.profile.brokers_ssh:
             self.say("== the run continues on the broker host. See it with: status")
+
+    def rhel_vm_test(self, state):
+        """Runs e2e/rhel-vm-test.sh of the release on the bridge host and copies the results here."""
+        script = RELEASE_ON_BRIDGE + "/e2e/rhel-vm-test.sh"
+        if self.profile.bridge_ssh:
+            # -t: sudo asks for the password in this terminal.
+            prefix = ["ssh", "-t", self.profile.bridge_ssh, "sudo"]
+            fetch = SSH + [self.profile.bridge_ssh]
+        else:
+            prefix = ["docker", "exec", self.profile.bridge_container]
+            fetch = ["docker", "exec", self.profile.bridge_container]
+        self.say("== bridge host: VM test of the role, version %s (takes 10 to 30 minutes)" % state["version"])
+        result = self.runner.run(prefix + [script], check=False, capture=False)
+        target = os.path.join(self.work, "rhel-cis-%s" % state["version"])
+        os.makedirs(target, exist_ok=True)
+        copy = " ".join(shlex.quote(a) for a in fetch + ["tar", "-C", RELEASE_ON_BRIDGE, "-czf", "-",
+                                                         "--ignore-failed-read", "e2e-cis.log", "cis-results"])
+        self.runner.run(["bash", "-c", "%s | tar -xzf - -C %s" % (copy, shlex.quote(target))], check=False)
+        self.say("== results: %s" % target)
+        if result.returncode != 0:
+            raise CommandError(prefix + [script], result)
 
     def status(self):
         state = self.state()
@@ -457,9 +540,9 @@ class Lab:
             raise ConfigError("nothing is installed on the bridge host. First run: install <scenario>")
         return state
 
-    def step_brokers(self, command):
-        self.say("== broker host: %s" % command)
-        self.brokers(command, capture=False)
+    def step_brokers(self, *command):
+        self.say("== broker host: %s" % " ".join(command))
+        self.brokers(*command, capture=False)
 
 
 def main(argv=None):

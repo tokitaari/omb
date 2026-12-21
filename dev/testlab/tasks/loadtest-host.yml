@@ -1,0 +1,29 @@
+# Prepares the bridge host for a load test from the broker host. The load test uses sudo for
+# systemctl, journalctl and the fault helper. It stops when the clock of the VM is wrong by more than 2 s.
+- name: Install chrony
+  ansible.builtin.dnf:
+    name: chrony
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat' and not testlab_container
+
+# This rule breaks the CIS rule for sudo authentication. The uninstall removes it.
+- name: Let the load test use sudo without a password for the helper, systemctl and journalctl
+  ansible.builtin.copy:
+    content: "{{ ansible_env.SUDO_USER }} ALL=(root) NOPASSWD: /usr/local/sbin/omb-netfault, /usr/bin/systemctl, /usr/bin/journalctl\n"
+    dest: /etc/sudoers.d/omb-netfault
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+  when: ansible_env.SUDO_USER | default('root') != 'root'
+
+- name: Let chrony correct the clock immediately after a pause of the VM
+  ansible.builtin.lineinfile:
+    path: /etc/chrony.conf
+    regexp: "^makestep "
+    line: makestep 1 -1
+  when: not testlab_container
+  notify: Restart chrony
+
+- name: Restart chrony now
+  ansible.builtin.meta: flush_handlers

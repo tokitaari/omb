@@ -1,0 +1,14 @@
+# Scenario failures: the loopback routes with retries forever. The load test kills, pauses and
+# restarts the brokers, the bridge and its database (docs/testing/load-test.md, "Do a failure test").
+description: Kills, pauses and restarts each broker, the bridge and its database during 47 minutes of traffic.
+bridge-vars: dev/netfault/omb-vm-vars.yml
+minimum-version: 0.3.8
+run:
+  type: loadtest
+  default: full
+  modes:
+    full:
+      name: failures
+      duration: 47m
+      # A file in this checkout, on the broker host.
+      failures: dev/testlab/plans/failures-vm.txt
