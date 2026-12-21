@@ -51,6 +51,8 @@ change.
   `dev/testlab/plans/failures-vm.txt` uses it.
 - The new guide `docs/testing/testlab-vmware.md` tells how to make the bridge VM and the broker VM in
   VMware Fusion, VMware Workstation and ESXi (#77).
+- The guides of the test lab have diagrams (#78). They show the hosts, the message path of the
+  loopback routes, the scenarios, the steps of `install`, the profiles and the VMware setups. GitHub shows the Mermaid diagrams as pictures.
 
 ### Changed
 - The installer adds the `sudo` rule and the chrony setting for each load test scenario, not only
