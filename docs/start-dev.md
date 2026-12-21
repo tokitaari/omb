@@ -136,6 +136,22 @@ Addresses and logins of the services:
 | Keycloak admin console | http://localhost:8180 | `admin` / `admin` |
 | Azure Service Bus emulator (profile `servicebus`) | `localhost:5673` | connection string in section 7 |
 
+```mermaid
+flowchart TB
+    bridge["Bridge<br/>java -jar or mvn spring-boot:run<br/>ports 8080, 8081"]
+    subgraph compose["docker compose"]
+        pg[("PostgreSQL<br/>5432")]
+        rmq["RabbitMQ<br/>5672, UI 15672"]
+        mq["IBM MQ QM1<br/>1414, console 9443"]
+        smb["Samba<br/>1445"]
+        kc["Keycloak<br/>8180 (profile keycloak)"]
+        sb["Service Bus emulator<br/>5673 (profile servicebus)"]
+        tls["RabbitMQ 5671 and IBM MQ 1415<br/>with TLS (profile tls)"]
+    end
+    bridge --> pg & rmq & mq & smb
+    bridge -.-> kc & sb & tls
+```
+
 When RabbitMQ starts, it makes the user `omb` and the queues `omb.in`, `omb.out`, `omb.files`
 and `omb.to.files` (`dev/rabbitmq/definitions.json`). IBM MQ has the queues `DEV.QUEUE.1`,
 `DEV.QUEUE.2`, `DEV.QUEUE.3` and `DEV.DEAD.LETTER.QUEUE`.

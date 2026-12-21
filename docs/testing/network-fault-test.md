@@ -230,6 +230,29 @@ You can change the lines:
 python3 dev/loadtest/faultplan.py --duration 12h --seed 7 > target/network-12h-plan.txt
 ```
 
+The timetable has no faults in the first 30 minutes and in the last 60 minutes. A gap of at
+least 10 minutes separates two faults. Example of the first hours:
+
+```mermaid
+gantt
+    title Example of a 12-hour timetable (the first 3 hours)
+    dateFormat HH:mm
+    axisFormat %H:%M
+    section Traffic
+    Constant traffic (1.16 msg/s)   :active, 00:00, 3h
+    section Faults
+    No faults (baseline)            :done, 00:00, 30m
+    delay link-rabbitmq             :crit, 00:41, 8m
+    cut link-ibmmq                  :crit, 01:12, 4m
+    flap link-samba                 :crit, 01:47, 10m
+    restart rabbitmq                :crit, 02:30, 1m
+    section Bursts
+    burst 300                       :milestone, 00:55, 0m
+    burst 200                       :milestone, 02:05, 0m
+```
+
+After the traffic, the test waits until all messages arrived. This is the drain.
+
 Each line has one step: `<at> <action> <target> [<length>] [<name>=<value> ...]`. A burst line is
 `<at> burst all <messages for each pair>`. Use `--help` to see the options, for example `--mix`
 for a different number of faults.
