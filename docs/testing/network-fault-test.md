@@ -15,6 +15,9 @@ The test checks the same conditions as the load test (see [load-test.md](load-te
 It also measures the recovery time after each fault and records the warnings and errors of the
 bridge. The test catalog has the results (T-233 to T-240).
 
+The test lab installer can do the preparation, the runs, the updates and the cleanup with one
+command for each step (see [testlab.md](testlab.md)). This guide shows the manual steps.
+
 ## How the test works
 
 | Part | Where it runs |

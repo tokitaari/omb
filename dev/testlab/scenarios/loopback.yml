@@ -1,0 +1,10 @@
+# Scenario loopback: the six DPCU loopback routes. The test sends one file through each pair and
+# waits until it comes back (dev/loopback-setup.sh --verify).
+description: The six loopback routes of DPCU1 to DPCU3. The test sends one file through each pair.
+# The Ansible variables of the role omb_rhel, from the release tag.
+bridge-vars: dev/netfault/omb-vm-vars.yml
+# The first release with the file of bridge-vars.
+minimum-version: 0.3.8
+netfault: false
+run:
+  type: verify

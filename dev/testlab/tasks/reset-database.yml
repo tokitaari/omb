@@ -1,0 +1,12 @@
+# Deletes the database volume. omb-postgres-volume.service must stop too. Otherwise systemd keeps it
+# active, and the next start of the database finds no volume.
+- name: Stop the database and its volume service
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+  loop: [omb-postgres.service, omb-postgres-volume.service]
+
+- name: Remove the database volume
+  containers.podman.podman_volume:
+    name: omb-postgres
+    state: absent

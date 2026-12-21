@@ -1,0 +1,27 @@
+# Scenario network-fault: the loopback routes with retries forever, the fault helper omb-netfault on
+# the bridge host and a load test with network faults (docs/testing/network-fault-test.md).
+description: The loopback routes with network faults between the bridge and the brokers. Check run 20 minutes, full run 12 hours.
+bridge-vars: dev/netfault/omb-vm-vars.yml
+minimum-version: 0.3.8
+# Install the fault helper, its sudo rule, the tc netem modules and the clock setting of chrony.
+netfault: true
+run:
+  type: loadtest
+  default: check
+  modes:
+    # The check run shows that SSH, the helper and the bridge work. The values are the values of the guide.
+    check:
+      name: network-check
+      duration: 20m
+      plan: [--duration, 20m, --seed, 1, --mix, "delay=1,cut=1,flap=1", --baseline, 3m, --quiet-end, 5m,
+             --min-gap, 2m, --bursts, 1, --max-length, 2m]
+    # The same check without delay, loss and rate. For a bridge host without tc netem, for example a container.
+    check-basic:
+      name: network-check-basic
+      duration: 20m
+      plan: [--duration, 20m, --seed, 1, --mix, "cut=1,reject=1,flap=1", --baseline, 3m, --quiet-end, 5m,
+             --min-gap, 2m, --bursts, 1, --max-length, 2m]
+    full:
+      name: network-12h
+      duration: 12h
+      plan: [--duration, 12h, --seed, 7]

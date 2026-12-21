@@ -1,0 +1,91 @@
+# Removes the bridge of the role omb_rhel and the files of the test lab. It also works for an
+# installation without the test lab, and when nothing is installed. The services stop before the
+# network and the volume go. Otherwise systemd keeps omb-network.service and
+# omb-postgres-volume.service active, and the next start does not create the network and the volume.
+- name: Stop the services of the bridge
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+  loop:
+    - omb.service
+    - omb-postgres-backup.timer
+    - omb-postgres.service
+    - omb-network.service
+    - omb-postgres-volume.service
+  register: testlab_stop
+  # A service that does not exist gives an error. That is correct here.
+  failed_when: testlab_stop is failed and 'Could not find the requested service' not in (testlab_stop.msg | default(''))
+
+- name: Remove the containers
+  containers.podman.podman_container:
+    name: "{{ item }}"
+    state: absent
+  loop: [omb, omb-postgres]
+
+- name: Remove the network
+  containers.podman.podman_network:
+    name: omb
+    state: absent
+
+- name: Remove the database volume
+  containers.podman.podman_volume:
+    name: omb-postgres
+    state: absent
+
+- name: Find the secrets of the bridge
+  ansible.builtin.command: podman secret ls --noheading --format "{% raw %}{{.Name}}{% endraw %}"
+  register: testlab_secrets
+  changed_when: false
+
+- name: Remove the secrets of the bridge
+  containers.podman.podman_secret:
+    name: "{{ item }}"
+    state: absent
+  loop: "{{ testlab_secrets.stdout_lines | select('match', '^omb-') | list }}"
+
+- name: Check for the fault helper
+  ansible.builtin.stat:
+    path: /usr/local/sbin/omb-netfault
+  register: testlab_helper
+
+- name: Remove all faults
+  ansible.builtin.command: /usr/local/sbin/omb-netfault teardown
+  changed_when: true
+  when: testlab_helper.stat.exists
+
+- name: Remove the units, the configuration, the backups and the files of the test lab
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/containers/systemd/omb.container
+    - /etc/containers/systemd/omb.network
+    - /etc/containers/systemd/omb-postgres.container
+    - /etc/containers/systemd/omb-postgres.volume
+    - /etc/systemd/system/omb-postgres-backup.service
+    - /etc/systemd/system/omb-postgres-backup.timer
+    - /etc/omb
+    - /var/lib/omb
+    - /usr/local/sbin/omb-netfault
+    - /etc/omb-netfault.conf
+    - /etc/sudoers.d/omb-netfault
+    - "{{ testlab_state_file }}"
+
+- name: Remove the generated services
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Forget failed services of the bridge
+  ansible.builtin.command: systemctl reset-failed omb.service omb-postgres.service omb-network.service omb-postgres-volume.service
+  changed_when: false
+  failed_when: false
+
+- name: Remove the image of the old version
+  containers.podman.podman_image:
+    name: "{{ omb_image | default('ghcr.io/tokitaari/omb') }}"
+    tag: "{{ testlab_old_version }}"
+    state: absent
+  when:
+    - testlab_remove_images | bool
+    - testlab_old_version | length > 0
+    - testlab_old_version != testlab_version or testlab_purge | bool
