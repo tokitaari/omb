@@ -586,4 +586,5 @@ The data is in the containers. This data stays after `stop`, but not after `down
 - [Configuration reference](configuration-reference.md): all configuration keys.
 - [Test catalog](testing/test-catalog.md): all tests and live checks.
 - [Load test](testing/load-test.md): load, soak and failure test of all routes.
+- [Test lab installer](testing/testlab.md): install, update, clean and remove a test scenario with one command.
 - [Architecture decisions](adr): the decision records.

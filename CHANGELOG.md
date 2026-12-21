@@ -20,6 +20,30 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The test lab installer `dev/testlab/testlab.py` installs a test scenario with one command (#76).
+  The first scenarios are `loopback` and `network-fault`. Guide: `docs/testing/testlab.md`.
+- A profile of the installer names the bridge host and the broker host (#76). The bridge host is a
+  VM over SSH or a container. The broker host is Docker on the same computer or a Linux VM over SSH.
+  Thus the tests also run in VMware and other hypervisors, not only in UTM on a Mac.
+- The installer writes the installed version, scenario and profile to the bridge host (#76). When
+  one of them changes, it removes the old installation, empties the shares and queues, deletes the
+  database and installs again. It uses the Ansible collection of the release tag, not a copy that
+  `ansible-galaxy` installed.
+- The removal stops `omb-network.service` and `omb-postgres-volume.service` before it removes the
+  network and the volume (#76). Thus the next start creates them again, also after a manual
+  `podman network rm omb`.
+- The command `cleanup` of the installer empties the shares, the `.done` folders and the queues,
+  and starts the bridge with an empty database (#76). The command `uninstall` removes the bridge,
+  the brokers and the `sudo` rule of the fault helper.
+- No command of the installer changes the setup while a load test runs on the broker host, unless
+  you add `--force` (#76). This also applies to a load test that started without the installer.
+- The scenario `network-fault` has the mode `check-basic`: a check run of 20 minutes with cut,
+  reject and flap only (#76). It works on a bridge host without tc netem.
+- `dev/netfault/container-vm.sh --start-only` starts the Rocky Linux 9 container and loads the
+  images, but does not install the bridge (#76). The installer then installs it with the profile
+  `container`.
+
 ## [0.3.9] - 2026-12-21
 
 ### Added

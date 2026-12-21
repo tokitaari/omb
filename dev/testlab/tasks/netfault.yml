@@ -1,0 +1,67 @@
+# Installs the fault helper omb-netfault of the network fault test. These are the steps "Prepare
+# the VM" of docs/testing/network-fault-test.md.
+- name: Install tc, nftables, chrony and the kernel modules of tc netem
+  ansible.builtin.dnf:
+    name: [kernel-modules-extra, iproute-tc, nftables, chrony]
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat' and not testlab_container
+
+- name: Install the fault helper
+  ansible.builtin.copy:
+    src: "{{ testlab_netfault_helper }}"
+    dest: /usr/local/sbin/omb-netfault
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Give the helper the address of the broker host
+  ansible.builtin.copy:
+    content: "OMB_NETFAULT_HOST={{ testlab_broker_address }}\n"
+    dest: /etc/omb-netfault.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+# This rule breaks the CIS rule for sudo authentication. The uninstall removes it.
+- name: Let the load test use sudo without a password for the helper, systemctl and journalctl
+  ansible.builtin.copy:
+    content: "{{ ansible_env.SUDO_USER }} ALL=(root) NOPASSWD: /usr/local/sbin/omb-netfault, /usr/bin/systemctl, /usr/bin/journalctl\n"
+    dest: /etc/sudoers.d/omb-netfault
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+  when: ansible_env.SUDO_USER | default('root') != 'root'
+
+- name: Let chrony correct the clock immediately after a pause of the VM
+  ansible.builtin.lineinfile:
+    path: /etc/chrony.conf
+    regexp: "^makestep "
+    line: makestep 1 -1
+  when: not testlab_container
+  notify: Restart chrony
+
+- name: Restart chrony now
+  ansible.builtin.meta: flush_handlers
+
+- name: Test tc netem
+  ansible.builtin.shell: /usr/local/sbin/omb-netfault teardown && /usr/local/sbin/omb-netfault check
+  register: testlab_netem
+  changed_when: false
+  failed_when: false
+
+# New kernel modules need the kernel of the same version. dnf can install a newer kernel.
+- name: Restart the VM when tc netem is missing
+  ansible.builtin.reboot:
+    msg: The test lab restarts the VM for the kernel modules of tc netem.
+  when: "'netem: ok' not in testlab_netem.stdout and testlab_require_netem | bool and not testlab_container"
+
+- name: Test tc netem again
+  ansible.builtin.shell: /usr/local/sbin/omb-netfault teardown && /usr/local/sbin/omb-netfault check
+  register: testlab_netem
+  changed_when: false
+  failed_when: "'netem: ok' not in testlab_netem.stdout and testlab_require_netem | bool"
+
+- name: Show the result of the netem test
+  ansible.builtin.debug:
+    msg: "{{ testlab_netem.stdout | default('') }} {{ testlab_netem.stderr | default('') }}"
