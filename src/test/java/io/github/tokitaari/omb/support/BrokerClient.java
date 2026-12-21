@@ -119,6 +119,14 @@ public final class BrokerClient implements AutoCloseable {
         rabbit.send("", queue, new Message(body.getBytes(java.nio.charset.StandardCharsets.UTF_8), properties));
     }
 
+    /** Publishes a message without message id, but with the source message id header of the bridge. */
+    public void publishBytesToRabbitWithSourceId(String queue, String body, String sourceId) {
+        org.springframework.amqp.core.MessageProperties properties = new org.springframework.amqp.core.MessageProperties();
+        properties.setContentType(null);
+        properties.setHeader(io.github.tokitaari.omb.bridge.ReliableRabbitSender.SOURCE_MESSAGE_ID, sourceId);
+        rabbit.send("", queue, new Message(body.getBytes(java.nio.charset.StandardCharsets.UTF_8), properties));
+    }
+
     /** Writes a file to the test SMB share, creating the directory if needed. */
     public void writeSmbFile(String directory, String name, String content) {
         writeSmbFile(directory, name, content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -210,6 +218,22 @@ public final class BrokerClient implements AutoCloseable {
                     .sorted()
                     .toList();
         });
+    }
+
+    /**
+     * Lists the moved files of an SMB source as paths {@code <day>/<hour>/<name>}, below
+     * {@code <directory>/.done}.
+     */
+    public List<String> listDoneFiles(String directory) {
+        List<String> paths = new ArrayList<>();
+        for (String day : listSmbFolders(directory + "/.done")) {
+            for (String hour : listSmbFolders(directory + "/.done/" + day)) {
+                for (String name : listSmbFiles(directory + "/.done/" + day + "/" + hour)) {
+                    paths.add(day + "/" + hour + "/" + name);
+                }
+            }
+        }
+        return paths;
     }
 
     public String readSmbFile(String directory, String name) {

@@ -88,16 +88,17 @@ class SmbDoneRetentionIT {
         smb.close();
     }
 
-    /** T-219 */
+    /** T-219, T-257 */
     @Test
-    void aDeliveredFileGoesToTheFolderOfTheDay() {
+    void aDeliveredFileGoesToTheFolderOfTheHour() {
         smb.writeSmbFile("dr-in", "today.txt", "hello");
 
         String today = LocalDate.now(ZoneId.systemDefault()).toString();
         await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
             assertThat(smb.listSmbFiles("dr-out")).contains("today.txt");
-            assertThat(smb.listSmbFiles("dr-in/.done/" + today)).contains("today.txt");
+            assertThat(smb.listDoneFiles("dr-in")).anyMatch(path -> path.matches(today + "/\\d\\d/today.txt"));
         });
+        assertThat(smb.listSmbFiles("dr-in/.done/" + today)).doesNotContain("today.txt");
         assertThat(smb.listSmbFiles("dr-in")).doesNotContain("today.txt");
         assertThat(smb.listSmbFiles("dr-in/.done")).doesNotContain("today.txt");
     }
@@ -107,7 +108,7 @@ class SmbDoneRetentionIT {
     void deletesDayFoldersAndLooseFilesOlderThanTheRetention() {
         Instant old = Instant.parse("2025-12-01T00:00:00Z");
         smb.writeSmbFile("dr-in/.done/2026-01-02", "a.txt", "a", old);
-        smb.writeSmbFile("dr-in/.done/2026-01-02", "b.txt", "b", old);
+        smb.writeSmbFile("dr-in/.done/2026-01-02/07", "b.txt", "b", old);
         smb.writeSmbFile("dr-in/.done/2026-01-03", "c.txt", "c", old);
         smb.writeSmbFile("dr-in/.done/archive", "d.txt", "d", old);
         smb.writeSmbFile("dr-in/.done", "loose-old.txt", "e", old);

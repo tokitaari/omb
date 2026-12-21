@@ -436,20 +436,23 @@ You define each share one time under `omb.smb.<name>`. Endpoints use it with `co
   time. A difference of more than 60 s gives a warning in the log and in the health details of
   `smb`. The status stays `UP`. Change the limit with `omb.smb-clock-check.tolerance` and the
   interval with `omb.smb-clock-check.interval`. Use NTP on the bridge host and on the file
-  servers. If not, the times in the log and the day folders under `.done` are wrong.
+  servers. If not, the times in the log and the folders under `.done` are wrong.
 - The bridge ignores hidden files (name starts with `.`). Thus a writer must write to a hidden or
   temporary name and change the name when the file is complete. If a writer pauses for longer
   than `stable-for` during an upload, the bridge can read the file too early.
-- The bridge moves delivered files to `directory/.done/<yyyy-MM-dd>` (`after-read: move`,
-  default), or deletes them (`after-read: delete`). The date is the day of the move, in the time
-  zone of the bridge.
-- Each day has its own folder, because Samba moves a file into a folder with many files slowly.
+- The bridge moves delivered files to `directory/.done/<yyyy-MM-dd>/<HH>` (`after-read: move`,
+  default), or deletes them (`after-read: delete`). The date and the hour (00 to 23) are the time
+  of the move, in the time zone of the bridge.
+- Each hour has its own folder, because Samba moves a file into a folder with many files slowly.
   In the load test, a move took 71 ms with 26,800 files in the folder and 2 ms with an empty
-  folder.
+  folder. On Docker Desktop for Mac, a folder with 16,000 files decreased the speed of a route to
+  0.2 files per second.
+- A bridge before 0.3.9 moved files to `directory/.done/<yyyy-MM-dd>`, without hour folders.
 
 To delete moved files after a time, set `done-retention` on the source, for example
 `source: {type: smb, connection: nas, directory: outbox, done-retention: 30d}` (minimum `1d`). A
-job then deletes each day folder when its day is older than the retention:
+job then deletes each day folder, with its hour folders, when its day is older than the
+retention:
 
 - By default, the job runs each hour (`omb.done-retention.interval`).
 - The first run is `omb.done-retention.initial-delay` after the start (default `5m`).
@@ -554,10 +557,28 @@ For Service Bus as dead-letter endpoint, refer to
 The bridge removes duplicates by the source message id (IBM MQ `MsgId`, RabbitMQ `message_id`,
 Service Bus `MessageId`, for files name + modification time + size).
 
+- A RabbitMQ message without `message_id` can have the header `omb-source-message-id`. Then the
+  bridge uses the value of this header. A bridge before 0.3.9 sent this header without a
+  `message_id`.
 - The bridge stores the ids of processed messages in PostgreSQL (table `CAMEL_MESSAGEPROCESSED`,
   made at start).
 - It deletes the ids after `omb.idempotency.retention` (default `7d`).
 - Messages without an id are never duplicates.
+
+### RabbitMQ as target
+
+The bridge sends each message to RabbitMQ with a fixed `message_id`. This is the id of the
+message at its source, as for [Service Bus as target](#service-bus-as-target). The header
+`omb-source-message-id` has the same value. A message without an id at its source gets an id
+that is unique to one delivery. A retry of that delivery sends the same id.
+
+A broken link can cause RabbitMQ to keep a message two times:
+
+- The bridge did not get the publisher confirm, and sends the message again.
+- The consumer acknowledgement is lost, and RabbitMQ delivers the message again.
+
+Both copies have the same `message_id`. Thus a route that reads the queue delivers the message
+only one time.
 
 | Setting | Default |
 |---|---|

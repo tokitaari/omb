@@ -2342,3 +2342,34 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 - Expected: the load test reads the clock of the bridge host with `date +%s.%N`. It stops when the difference to the computer of the test is more than 2 s. The message tells the user to run `chronyc makestep`.
 - First run: failed before the correction.
 
+
+## Duplicates after a broken RabbitMQ link
+
+### T-254 The duplicate key uses the source message id header as fallback
+- Class: `bridge.SourceMessageIdsTest`.
+- Expected: the key is the IBM MQ, RabbitMQ or Service Bus message id. A RabbitMQ message without `message_id` uses the header `omb-source-message-id`. An empty header has no effect. A file uses name, time and size. A message without an id uses the id of its exchange: a retry has the same key, a new message does not. A key of more than 100 characters becomes a SHA-256 hash.
+- First run: the class did not exist before the correction.
+
+### T-255 Each message to RabbitMQ has a fixed message id
+- Class: `bridge.ReliableRabbitSenderTest`.
+- Expected: the AMQP `message_id` and the header `omb-source-message-id` are the key of T-254, for example the JMS message id or the file key. Two sends of the same exchange have the same id.
+- First run: the test did not compile before the correction. Before, the bridge sent no `message_id`. In the second 12-hour network fault test on the Mac of the product owner, 8 messages of DPCU2 arrived two or three times. All came during the cut and the flapping link of RabbitMQ.
+
+### T-256 A RabbitMQ message with only the header is delivered one time
+- Class: `bridge.DuplicateDetectionIT` (test `aMessageWithoutIdButWithTheSourceMessageIdHeaderIsDeliveredOnlyOnce`).
+- Expected: two RabbitMQ messages without `message_id`, but with the same `omb-source-message-id`, give one IBM MQ message. Messages without id and without header are still never duplicates.
+- First run: passed after the correction. The other tests of `DuplicateDetectionIT` and `ServiceBusBridgeIT` still pass.
+
+## Hourly folders under .done
+
+### T-257 An SMB source moves a delivered file to a folder for the hour
+- Classes: `bridge.SmbSourceUriTest` (test `movesDeliveredFilesToAFolderForEachHourOfTheDay`), `bridge.SmbDoneRetentionIT`, `bridge.SmbToRabbitMqBridgeIT`, `deadletter.DeadLetterResendIT`.
+- Expected: the endpoint has `move=.done/${date:now:yyyy-MM-dd/HH}/${file:name}`. With real Samba, a delivered file is in `.done/<today>/<hour>`. The retention deletes a day folder with its hour folders and counts their files.
+- First run: `SmbSourceUriTest` failed before the correction. In the second 12-hour network fault test, a route read 0.2 files per second with more than 13,000 files in the day folder. With an empty folder, it read 2.9 files per second.
+
+## Load test report
+
+### T-258 The memory chart shows a gap while a container is down
+- Class: `test_checker.ContainerMemoryTest`.
+- Expected: a container with 0 bytes or no value in `docker stats`, or a missing container, gives no point. The line of the chart has a gap there. Samples without container data are left out.
+- First run: failed before the correction. Before, a stopped container showed 0 MiB. Check: the report of the 60-minute cloud run shows a gap for IBM MQ after `kill ibmmq`.
