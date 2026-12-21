@@ -2360,6 +2360,11 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 - Expected: two RabbitMQ messages without `message_id`, but with the same `omb-source-message-id`, give one IBM MQ message. Messages without id and without header are still never duplicates.
 - First run: passed after the correction. The other tests of `DuplicateDetectionIT` and `ServiceBusBridgeIT` still pass.
 
+### T-259 Live check: no duplicates with RabbitMQ link faults
+- Manual: a 20-minute load test with the bridge in the Rocky 9 container `omb-vm`. The RabbitMQ link had a cut of 120 s, a flap for 180 s, a reject of 60 s and a flap for 120 s. Each fault had a burst of 200 messages for each pair.
+- Expected: no lost, duplicate or out-of-order messages. The duplicate table has the file key for each message of the route `DPCU2-rabbit-to-smb`, not `no-id:`. Files go to `.done/<day>/<hour>`.
+- Result (2026-12-21): passed. 6,077 messages (DPCU2: 1,957), 0 lost, 0 duplicates, 0 out of order. All 1,957 keys of `DPCU2-rabbit-to-smb` were file keys. The files went to `.done/2026-12-21/11` and `.done/2026-12-21/12`.
+
 ## Hourly folders under .done
 
 ### T-257 An SMB source moves a delivered file to a folder for the hour
