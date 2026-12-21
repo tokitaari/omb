@@ -239,7 +239,8 @@ python3 dev/testlab/testlab.py --profile default install api-load
 python3 dev/testlab/testlab.py --profile default run api-load
 ```
 
-The installer starts the compose profile `keycloak`. The bridge reads the routes into its database
+The routes retry forever. Thus the outage of IBM MQ in the API load test gives no dead letters, and
+the resend step finds none. The installer starts the compose profile `keycloak`. The bridge reads the routes into its database
 as version 1. The API load test changes the configuration. Thus do `cleanup` before the next run.
 The results of the requests are in `target/testlab/api-requests` in the folder of the brokers. The
 report of the traffic is in `target/loadtest`.

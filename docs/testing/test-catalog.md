@@ -2469,6 +2469,19 @@ The tests of the installer use a fake command runner. They need no SSH, Docker o
 - Expected: `install api-load` starts the brokers with `up --keycloak`. The installer adds the configuration of the scenario to `omb_config` of the release. This is the database mode with the seed file and the users `ada`, `otto` and `vera`. It also has the issuer `http://<broker address>:8180/realms/omb` with the audience `omb-api`. The six routes and their passwords stay. Other scenarios keep the configuration of the release. `run api-load` starts the traffic, waits for its start, then starts `apiload.py` with the bridge address and the Keycloak address of the broker host. The run waits for both and fails when one fails.
 - First run: failed before the scenario existed.
 
+### T-276 Live check: the scenarios failures, soak, api-load and rhel-cis
+- Manual: the bridge host is the Rocky Linux 9 container `omb-vm`, as in T-269. The brokers run in Docker on the same computer. The profile is `container` with the local image of PostgreSQL. The release is 0.3.9.
+- Steps and expected results:
+  1. `install failures`, then `run failures` (47 minutes): each step ends, and the bridge is ready again after it. No message is lost or duplicated.
+  2. `install soak` tells `scenario failures -> soak` and installs again. `run soak check` (10 minutes): no loss, no duplicates and no wrong order.
+  3. `install api-load` starts Keycloak. The bridge has the issuer of the broker host and reads its routes from the database. `run api-load` (20 minutes): no request fails, and no message is lost or duplicated.
+  4. `install rhel-cis` removes the bridge and copies the release to `/var/lib/omb-testlab/release`.
+- Result (2026-12-21): passed, with one known order error.
+  1. The first try stopped with `cannot run omb-netfault on the bridge host`, because the scenario has no fault helper (T-277). After the correction: 5,847 messages (DPCU1 1,966, DPCU2 1,965, DPCU3 1,916), 0 lost, 0 duplicates, 0 dead letters. The database in the VM restarted after each kill, and the bridge was ready after 60 s and 30 s. DPCU3 message 373 arrived 34 s late. The test sent it 4 s before `kill -9` of the bridge. The lock of Service Bus held it back for 60 s. The queues of the loopback setup have no sessions. This is the documented limit of Service Bus without sessions (`docs/configuration-reference.md`, "Strict order needs sessions").
+  2. 694 messages, 0 lost, 0 duplicates, 0 out of order.
+  3. 2,245 messages, 0 lost, 0 duplicates, 0 out of order. 27,365 requests, 0 errors, 13,238 of them with a bearer token of Keycloak. 14 configuration changes. The routes of the scenario retry forever, thus the outage of IBM MQ gave no dead letters, and the resend found none.
+  4. The installation passed. The VM test itself needs a VM with SELinux and was not done in the cloud.
+
 ### T-277 The load test needs the fault helper only for network faults
 - Classes: `dev/loadtest/tests/test_network_faults.BridgeHostCheckTest`, and `FaultStepTest` for the cleanup.
 - Expected: before the run, a plan with network faults clears the faults with the helper. A plan without network faults only runs `true` on the bridge host. A failed connection stops the run with `cannot connect to the bridge host`. A wrong clock stops the run. At the end, the cleanup calls the helper only for a plan with network faults.
