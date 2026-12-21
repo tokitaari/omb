@@ -156,6 +156,16 @@ When RabbitMQ starts, it makes the user `omb` and the queues `omb.in`, `omb.out`
 and `omb.to.files` (`dev/rabbitmq/definitions.json`). IBM MQ has the queues `DEV.QUEUE.1`,
 `DEV.QUEUE.2`, `DEV.QUEUE.3` and `DEV.DEAD.LETTER.QUEUE`.
 
+The RabbitMQ management UI shows the queues. After `dev/loopback-setup.sh`, it also shows the
+queues of the loopback setup:
+
+![RabbitMQ management UI with the queues](images/dev-rabbitmq-queues.png)
+
+The IBM MQ web console shows the queue manager `QM1`. In this example, `ibm_dlq_to_DPCU1` has
+three dead letters, and the bridge is connected:
+
+![IBM MQ web console with the queue manager QM1](images/dev-ibmmq-queues.png)
+
 ## 4. Start the bridge
 
 1. Build the jar and start the bridge:

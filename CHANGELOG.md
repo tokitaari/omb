@@ -59,6 +59,10 @@ change.
   Quadlet units. Other diagrams show the configuration editor, the local stack, the load test,
   the network fault timetable and the VM test. The release flow and duplicate detection also have
   diagrams.
+- The guides have screenshots (#80). The administration guide shows the login page, the overview,
+  a stopped route, the dead letters and the configuration editor. It also shows the TLS form, the
+  audit log and an example branding. The load and network fault guides show graphs and the recovery table of real
+  runs. The development guide shows the RabbitMQ and IBM MQ consoles.
 
 ### Changed
 - The installer adds the `sudo` rule and the chrony setting for each load test scenario, not only

@@ -306,6 +306,12 @@ The recovery is the time from the end of a fault until all messages that the tes
 end arrived. The report marks a recovery of more than 2 minutes as **slow**. It marks a fault with
 a missing message as **incomplete**.
 
+Examples from a run of 60 minutes in a container. A red band is a network fault:
+
+![Latency graph with network fault bands](../images/report-network-latency.png)
+
+![Recovery table of the network fault test](../images/report-network-recovery.png)
+
 If the run stops before its end, run the report again on the Mac. It makes the summary from the files of the
 run:
 
