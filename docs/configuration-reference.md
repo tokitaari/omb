@@ -49,6 +49,33 @@ java -jar target/omb-*.jar \
 | `redelivery` | `max-redeliveries` (default `-1` = always), `initial-delay` (1s), `max-delay` (1m), exponential back-off; `dead-letter-immediately-on`: your own error classes that go to the dead-letter endpoint immediately (see [Message errors](#message-errors)) |
 | `dead-letter` | Endpoint for messages that fail after the last retry. Necessary when `max-redeliveries` is not `-1` |
 
+### The path of a message
+
+The diagram shows what a route does with each message. The route acknowledges the source message
+only at the end, after the target or the dead-letter endpoint accepted it.
+
+```mermaid
+flowchart TD
+    src(["Source: queue, topic or SMB share"]) --> dup{"Is the source id<br/>in the database?"}
+    dup -- "yes: duplicate" --> ack
+    dup -- "no" --> flt{"filter matches?"}
+    flt -- "no" --> ack
+    flt -- "yes" --> tr["transform"]
+    tr --> tgt["Send to the target"]
+    tgt -- "accepted" --> store["Store the source id"]
+    store --> ack(["Acknowledge the source message"])
+    tgt -- "failed" --> kind{"Message error?"}
+    kind -- "yes" --> dl["Move to the dead-letter endpoint"]
+    kind -- "no" --> retry{"Retries left?<br/>(max-redeliveries)"}
+    retry -- "yes: wait, then try again" --> tgt
+    retry -- "no" --> dl
+    dl --> ack
+    flt -. "the filter or transform fails:<br/>message error" .-> dl
+```
+
+A route with `max-redeliveries: -1` (default) retries until the target accepts the message. The
+route does not read the next message while it retries. Thus the order stays the same.
+
 ### Camel expressions
 
 Write Camel expressions as `$simple{...}`, for example `$simple{body}` or
@@ -112,6 +139,17 @@ this value.
 When the last retry fails, the bridge moves the message to the `dead-letter` endpoint. The bridge
 does not change the message. Then the route continues with the next message. No process works on
 dead letters automatically.
+
+```mermaid
+flowchart LR
+    route["Route"] -- "message error:<br/>immediately" --> dlq[("Dead-letter endpoint<br/>with the ombDeadLetter* headers")]
+    route -- "target failed after<br/>the last retry" --> dlq
+    dlq -- "Resend (operator):<br/>to the end of the source" --> src["Source of the route"]
+    dlq -- "Delete (operator)" --> gone(["Removed"])
+    dlq -- "retention expired" --> gone
+    src --> route
+```
+
 
 Each dead letter has these headers (RabbitMQ message headers, IBM MQ message properties, Service
 Bus application properties):
@@ -241,6 +279,15 @@ endpoints have the same system, connection and queue. Notes:
 - Service Bus queue names ignore upper and lower case.
 - The bridge does not know that two connection names go to the same broker. Thus use the same
   connection name.
+
+```mermaid
+flowchart LR
+    r1["Route orders"] --> q[("OMB.DLQ")]
+    r2["Route invoices"] --> q
+    q -- "ombDeadLetterRoute = orders" --> p1["Dead letters of orders"]
+    q -- "ombDeadLetterRoute = invoices" --> p2["Dead letters of invoices"]
+    q -- "no route header" --> p3["Only counted:<br/>remove with broker tools"]
+```
 
 In a shared queue, each route operates only on the dead letters whose `ombDeadLetterRoute` has its
 id. This applies to the list, resend, delete and expiry. Thus the `retention` of a route applies
@@ -422,6 +469,17 @@ You define each share one time under `omb.smb.<name>`. Endpoints use it with `co
 
 ### SMB as source
 
+```mermaid
+flowchart LR
+    poll["Poll the directory<br/>oldest file first"] --> hid{"Hidden file?"}
+    hid -- "yes" --> skip(["Ignore"])
+    hid -- "no" --> stable{"No change for<br/>stable-for?"}
+    stable -- "no: look again<br/>at the next poll" --> poll
+    stable -- "yes" --> send["Read the file<br/>and send it"]
+    send -- "target accepted" --> move["Move to<br/>.done/yyyy-MM-dd/HH<br/>or delete"]
+    move --> ret["done-retention:<br/>delete old day folders"]
+```
+
 - Each file in `directory` becomes one message (body = file content). The oldest file comes
   first.
 - The bridge reads a file only when it did not change for `stable-for` (default `1s`). For slow
@@ -599,6 +657,25 @@ settings. You can turn them off there (refer to
 | `file` (default) | From the configuration files, for example the Helm value `config` in Git. You deploy changes like all other configuration changes. While the bridge runs, you can export and validate the configuration, but not change it |
 | `database` | Versions in PostgreSQL (table `OMB_CONFIG_VERSION`). Admins change it while the bridge runs, through the API or the web UI |
 
+File mode:
+
+```mermaid
+flowchart LR
+    git["Git: Helm value config"] --> deploy["Deployment"] --> b1["Bridge reads the files<br/>at start"]
+    b1 -.-> ro["Web UI and API:<br/>validate and export only"]
+```
+
+Database mode:
+
+```mermaid
+flowchart LR
+    seed["Seed file"] -- "first start: version 1" --> table[("OMB_CONFIG_VERSION")]
+    admin["Admin: web UI or API"] -- "validate, apply" --> table
+    table -- "new version" --> reload["Stop, build and start<br/>only the changed routes"]
+    table -. "restore an earlier version" .-> table
+```
+
+
 In database mode, the first start fills the table. The seed file is `omb.config.seed-file`, for
 example `file:/config/application.yml`. When the table has no version, the `omb.routes` and named
 connections of the seed file become version 1. After this, the bridge ignores the files.
@@ -708,6 +785,22 @@ The bridge has a web UI on its HTTP port (8080). The pages and their roles:
 | **Configuration** | `admin` | The configuration editor (see the [administration guide](administration-guide.md#change-the-configuration-in-the-web-ui)) |
 
 A role includes the lower roles (`admin` > `operator` > `viewer`).
+
+The diagram shows how persons and scripts log in and which pages each role opens:
+
+```mermaid
+flowchart LR
+    person["Person in a browser"] -- "OIDC login" --> idp["Identity provider<br/>Keycloak, Entra ID, ADFS"]
+    person -- "login form" --> local["Local users<br/>omb.ui.users"]
+    script["Script or CI job"] -- "Bearer token<br/>(client credentials)" --> idp
+    script -. "HTTP Basic<br/>(can be turned off)" .-> local
+    idp -- "roles or groups<br/>in the token" --> map{"Bridge role"}
+    local --> map
+    map --> v["viewer:<br/>Overview"]
+    map --> o["operator:<br/>stop and start routes,<br/>dead letters"]
+    map --> a["admin:<br/>audit log, configuration,<br/>configuration API"]
+```
+
 
 ### Dead-letter content
 

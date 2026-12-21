@@ -213,6 +213,19 @@ cannot apply a change. You must be an admin.
 5. Click *Apply* and write a comment. The draft becomes a new version.
 6. Make sure that the overview shows the changed routes as *Started*.
 
+```mermaid
+flowchart LR
+    draft["Draft:<br/>forms, YAML or JSON,<br/>Import file"] --> val["Validate:<br/>errors or diff"]
+    val -- "errors" --> draft
+    val --> test["Test connections"]
+    test -- "failed" --> draft
+    test --> apply["Apply with a comment"]
+    apply --> ver[("New version")]
+    ver --> run["Changed routes start again,<br/>other routes continue"]
+    run -- "a route cannot start:<br/>HTTP 409, old routes stay" --> draft
+    ver -. "restore an earlier version" .-> ver
+```
+
 Notes:
 
 - The export links download the active configuration.

@@ -53,6 +53,12 @@ change.
   VMware Fusion, VMware Workstation and ESXi (#77).
 - The guides of the test lab have diagrams (#78). They show the hosts, the message path of the
   loopback routes, the scenarios, the steps of `install`, the profiles and the VMware setups. GitHub shows the Mermaid diagrams as pictures.
+- The other guides have diagrams too (#79). The README shows the architecture. The configuration
+  reference shows the path of a message, dead letters, SMB sources, the configuration source and
+  the login. The installation guide shows the choice of method, the Kubernetes objects and the
+  Quadlet units. Other diagrams show the configuration editor, the local stack, the load test,
+  the network fault timetable and the VM test. The release flow and duplicate detection also have
+  diagrams.
 
 ### Changed
 - The installer adds the `sudo` rule and the chrony setting for each load test scenario, not only

@@ -31,6 +31,18 @@ the change as **Breaking**. Version 1.0.0 is for the first production use at the
 
 ## How to make a release
 
+```mermaid
+flowchart LR
+    pr1["First PR after a release:<br/>increase the version"] --> prs["Each PR: entry under<br/>[Unreleased]"]
+    prs --> cut["Last PR: cut<br/>[version] - date"]
+    cut -- "merge to main" --> wf["release.yml:<br/>section for the pom version<br/>and no tag?"]
+    wf -- "no" --> none(["No release"])
+    wf -- "yes" --> tests["All tests,<br/>Trivy scan"]
+    tests --> img["Image amd64 + arm64,<br/>signed, SBOM"]
+    tests --> chart["Helm chart OCI,<br/>signed"]
+    img & chart --> rel["GitHub release and tag:<br/>jar, chart, SBOM, SHA256SUMS"]
+```
+
 1. **The pom always has the next release.** The first pull request after a release increases
    the version by the rules above. It changes these files:
    - `pom.xml`.

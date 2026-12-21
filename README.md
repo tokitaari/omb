@@ -14,6 +14,39 @@ Main properties:
 - Installation on Kubernetes (Helm chart, Argo CD, Ansible) or on Red Hat Enterprise Linux 9
   (Podman Quadlet).
 
+## Architecture
+
+The bridge reads messages from a source and writes them to a target. Each route has one source and
+one target. PostgreSQL keeps the ids of delivered messages, the configuration versions and the
+audit log.
+
+```mermaid
+flowchart LR
+    subgraph sys["Message systems"]
+        smb["SMB shares<br/>(Samba, Windows)"]
+        mq["IBM MQ"]
+        rmq["RabbitMQ"]
+        sb["Azure Service Bus"]
+    end
+    subgraph omb["Open Message Bridge"]
+        routes["Routes<br/>source → filter → transform → target"]
+        dlq["Dead-letter handling<br/>resend, delete"]
+        ui["Web UI and API<br/>port 8080"]
+        mgmt["Health and metrics<br/>port 8081"]
+    end
+    pg[("PostgreSQL<br/>message ids, configuration,<br/>audit log")]
+    idp["OIDC provider<br/>or local users"]
+    prom["Prometheus"]
+    users["Operators and admins,<br/>scripts"]
+    smb & mq & rmq & sb <--> routes
+    routes --> dlq
+    routes --- pg
+    ui --- pg
+    users --> ui
+    ui -. "login, tokens" .-> idp
+    prom --> mgmt
+```
+
 ## Guides
 
 | Guide | For | Content |

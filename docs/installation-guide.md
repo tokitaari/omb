@@ -44,6 +44,21 @@ values in `deploy/helm/omb/values.yaml` and in the
 | Ansible role `tokitaari.omb.omb_rhel` | Red Hat Enterprise Linux 9 hosts without Kubernetes |
 | `docker run` | A short local test of a released image |
 
+```mermaid
+flowchart TD
+    start(["Install the bridge"]) --> k8s{"Kubernetes<br/>or OpenShift?"}
+    k8s -- "no" --> rhel{"RHEL 9 host?"}
+    rhel -- "yes" --> quadlet["Ansible role omb_rhel<br/>(Podman Quadlet)"]
+    rhel -- "no, only a test" --> docker["docker run"]
+    k8s -- "yes" --> prod{"Production?"}
+    prod -- "yes, with GitOps" --> argo["Argo CD or Flux"]
+    prod -- "yes, with Ansible" --> ansk["Ansible role<br/>omb_kubernetes"]
+    prod -- "no, a test" --> helm["helm upgrade --install"]
+    argo & ansk & helm --> db{"PostgreSQL?"}
+    db -- "the database of the customer" --> ext["External database (default)"]
+    db -- "the chart makes it" --> cnpg["Built-in PostgreSQL<br/>with CloudNativePG"]
+```
+
 The Kubernetes methods install the same chart. Thus you can change to a different method later.
 
 ## Prerequisites
@@ -125,6 +140,25 @@ request that increases `targetRevision`. Other options:
 ## Install on Kubernetes with Helm
 
 Use this method for tests and installations for one time.
+
+The chart makes these objects:
+
+```mermaid
+flowchart LR
+    subgraph ns["Namespace omb"]
+        cm["ConfigMap<br/>routes and settings"] -- "/config" --> pod
+        sec["Secret omb-credentials<br/>passwords"] -- "environment" --> pod
+        pod["Deployment: 1 replica<br/>omb container"]
+        svc["Service<br/>8080 web, 8081 management"] --> pod
+        np["NetworkPolicy<br/>(optional)"] -.-> pod
+        sm["ServiceMonitor and<br/>PrometheusRule (optional)"] -.-> svc
+        cluster[("CloudNativePG Cluster<br/>(optional)")]
+    end
+    pod --> cluster
+    pod --> extdb[("External PostgreSQL")]
+    pod --> brokers["IBM MQ, RabbitMQ,<br/>Service Bus, SMB"]
+```
+
 
 1. Make the namespace and the Secret:
 
@@ -284,6 +318,28 @@ The role `omb_rhel` does these steps:
 - It opens the ports in firewalld.
 - It turns on `podman auto-update`. If a new image does not become healthy, it rolls back to the
   previous image.
+
+```mermaid
+flowchart LR
+    subgraph host["RHEL 9 host"]
+        net["omb-network.service<br/>Podman network omb"]
+        vol["omb-postgres-volume.service<br/>Podman volume"]
+        pg["omb-postgres.service<br/>(optional)"]
+        omb["omb.service<br/>bridge container"]
+        bk["omb-postgres-backup.timer<br/>daily dump"]
+        etc["/etc/omb<br/>application.yml"]
+        sec["Podman secrets<br/>passwords"]
+        au["podman-auto-update.timer<br/>rollback if not healthy"]
+    end
+    net --> pg
+    vol --> pg
+    net --> omb
+    pg -- "Requires and After" --> omb
+    etc -- "/config, read-only" --> omb
+    sec -- "environment" --> omb
+    bk --> pg
+    au -.-> omb
+```
 
 The role needs RHEL 9.5 or later (Podman 5).
 
