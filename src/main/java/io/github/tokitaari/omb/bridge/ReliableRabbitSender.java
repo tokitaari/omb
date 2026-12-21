@@ -60,20 +60,20 @@ public class ReliableRabbitSender {
         }
     }
 
-    private static Message toAmqpMessage(Exchange exchange) {
+    /**
+     * Makes the AMQP message. Its message id is the key of the source message. A copy after a broken
+     * link thus has the same id, and the duplicate check of the next route drops it.
+     */
+    static Message toAmqpMessage(Exchange exchange) {
         org.apache.camel.Message in = exchange.getMessage();
         Object body = in.getBody();
         MessageProperties properties = new MessageProperties();
         properties.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
         properties.setContentType(body instanceof String
                 ? MessageProperties.CONTENT_TYPE_TEXT_PLAIN : MessageProperties.CONTENT_TYPE_BYTES);
-        String sourceId = in.getHeader("JMSMessageID", String.class);
-        if (sourceId == null) {
-            sourceId = in.getHeader("CamelSpringRabbitmqMessageId", String.class);
-        }
-        if (sourceId != null) {
-            properties.setHeader(SOURCE_MESSAGE_ID, sourceId);
-        }
+        String sourceId = SourceMessageIds.key(exchange);
+        properties.setMessageId(sourceId);
+        properties.setHeader(SOURCE_MESSAGE_ID, sourceId);
         // Failure details of dead-lettered messages travel as AMQP headers.
         in.getHeaders().forEach((name, value) -> {
             if (name.startsWith(DeadLetterDetails.PREFIX) && value != null) {

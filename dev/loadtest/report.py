@@ -210,9 +210,10 @@ def main(out):
     names = sorted({n for s in samples for n in (s.get("containers") or {})})
     for i, name in enumerate(names[:len(EXTRA) + 3]):
         color = (list(COLOR.values()) + EXTRA)[i]
-        xs, ys = series(lambda s, n=name: (s["containers"][n]["mem"] or 0) / 2 ** 20 if s.get("containers") else None)
+        # A gap shows the time when the container was down.
+        xs, ys = checker.memory_series(samples, name, t0)
         ax.plot(xs, ys, color=color, linewidth=1.8, label=name)
-    style(ax, "Container memory", "MiB")
+    style(ax, "Container memory (a gap: the container was down)", "MiB")
     ax.set_ylim(bottom=0)
     mark_events(ax, events, t0)
     ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3)

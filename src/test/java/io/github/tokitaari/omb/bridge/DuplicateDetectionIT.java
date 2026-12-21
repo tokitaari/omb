@@ -17,7 +17,7 @@ import org.springframework.test.context.DynamicPropertySource;
 /**
  * A message can arrive again with the same source message id, for example after a crash between
  * delivery and acknowledgement. The bridge delivers it only one time. PostgreSQL stores the processed
- * ids, so this also works after restarts. See docs/testing/test-catalog.md (T-14, T-15).
+ * ids, so this also works after restarts. See docs/testing/test-catalog.md (T-14, T-15, T-256).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=dedup",
@@ -70,5 +70,15 @@ class DuplicateDetectionIT {
         brokers.publishBytesToRabbit("omb.dedup", "no id", null);
 
         assertThat(brokers.receiveFromMq("DEV.OMB.DEDUP", 3, 5_000)).containsExactly("no id", "no id");
+    }
+
+    @Test
+    void aMessageWithoutIdButWithTheSourceMessageIdHeaderIsDeliveredOnlyOnce() {
+        brokers.publishBytesToRabbitWithSourceId("omb.dedup", "from an older bridge", "file:a.txt:1:2");
+        brokers.publishBytesToRabbitWithSourceId("omb.dedup", "copy from an older bridge", "file:a.txt:1:2");
+        brokers.publishBytesToRabbit("omb.dedup", "after", "id-3");
+
+        assertThat(brokers.receiveFromMq("DEV.OMB.DEDUP", 3, 10_000))
+                .containsExactly("from an older bridge", "after");
     }
 }

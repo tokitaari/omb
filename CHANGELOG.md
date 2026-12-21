@@ -20,6 +20,8 @@ change.
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-21
+
 ### Added
 - The bridge compares its clock with each SMB file server every 5 minutes (#74). The gauge
   `omb_smb_clock_offset_seconds` shows the difference. A difference of more than 60 s
@@ -29,6 +31,20 @@ change.
 - The load test stops when the clock of the bridge host differs from the computer of the test by
   more than 2 s (#74). The network fault guide has a new step: chrony corrects the clock of the VM
   immediately after a pause.
+- The bridge sends each message to RabbitMQ with a fixed `message_id`: the id of the message at its
+  source (#75). The header `omb-source-message-id` has the same value. A copy after a broken link
+  thus has the same id, and the next route delivers it only one time. Before, 8 messages arrived
+  two or three times in the 12-hour network fault test, all during RabbitMQ link faults.
+- A RabbitMQ message without `message_id` uses the header `omb-source-message-id` for duplicate
+  detection (#75). Thus messages from a bridge before 0.3.9 also get duplicate detection.
+
+### Changed
+- An SMB source moves a delivered file to `.done/<yyyy-MM-dd>/<HH>`, a folder for each hour (#75).
+  Before, all files of a day went to one folder. With 16,000 files in that folder, a route on
+  Docker Desktop for Mac read only 0.2 files per second. `done-retention` still deletes whole day
+  folders. Scripts that read `.done/<yyyy-MM-dd>` must now look in the hour folders.
+- The container memory chart of the load test report shows a gap while a container is down (#75).
+  Before, it showed 0 MiB.
 
 ### Fixed
 - An SMB source no longer depends on the clock of the file server (#74). The timer of the bridge
@@ -835,7 +851,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.8...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.9...HEAD
+[0.3.9]: https://github.com/tokitaari/omb/compare/0.3.8...0.3.9
 [0.3.8]: https://github.com/tokitaari/omb/compare/0.3.7...0.3.8
 [0.3.7]: https://github.com/tokitaari/omb/compare/0.3.6...0.3.7
 [0.3.6]: https://github.com/tokitaari/omb/compare/0.3.5...0.3.6

@@ -2,6 +2,7 @@
 
 Run with: python3 -m unittest discover -s dev/loadtest/tests
 """
+import math
 import os
 import random
 import sys
@@ -125,6 +126,29 @@ class ScheduleTest(unittest.TestCase):
         self.assertTrue(all(200 <= s <= 200_000 for s in sizes))
         self.assertTrue(sum(1 for s in sizes if s > 50_000) > 50)
 
+
+
+class ContainerMemoryTest(unittest.TestCase):
+    """T-258: the memory chart shows a gap while a container is down, not 0 MiB."""
+
+    def test_a_stopped_or_missing_container_gives_a_gap(self):
+        samples = [
+            {"t_ns": 0, "containers": {"rabbitmq": {"mem": 100 * 2 ** 20}}},
+            {"t_ns": 60e9, "containers": {"rabbitmq": {"mem": 0}}},
+            {"t_ns": 120e9, "containers": {"other": {"mem": 1}}},
+            {"t_ns": 180e9, "containers": {"rabbitmq": {"mem": None}}},
+            {"t_ns": 240e9, "containers": {"rabbitmq": {"mem": 50 * 2 ** 20}}},
+        ]
+        xs, ys = checker.memory_series(samples, "rabbitmq", 0)
+        self.assertEqual([0, 1, 2, 3, 4], xs)
+        self.assertEqual(100, ys[0])
+        self.assertTrue(all(math.isnan(y) for y in ys[1:4]))
+        self.assertEqual(50, ys[4])
+
+    def test_samples_without_container_stats_are_left_out(self):
+        samples = [{"t_ns": 0}, {"t_ns": 60e9, "containers": None},
+                   {"t_ns": 120e9, "containers": {"rabbitmq": {"mem": 2 ** 20}}}]
+        self.assertEqual(([2], [1]), checker.memory_series(samples, "rabbitmq", 0))
 
 if __name__ == "__main__":
     unittest.main()

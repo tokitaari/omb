@@ -309,45 +309,14 @@ public class BridgeRoutes extends RouteBuilder {
         return uri.toString();
     }
 
-    /**
-     * The id the source system gave the message; messages without one get a unique key and are
-     * therefore never treated as duplicates.
-     */
+    /** The key of the message for duplicate detection, see {@link SourceMessageIds}. */
     private static Expression sourceMessageId() {
         return new org.apache.camel.support.ExpressionAdapter() {
             @Override
             public Object evaluate(org.apache.camel.Exchange exchange) {
-                org.apache.camel.Message message = exchange.getMessage();
-                String id = message.getHeader("JMSMessageID", String.class);
-                if (id == null) {
-                    id = message.getHeader("CamelSpringRabbitmqMessageId", String.class);
-                }
-                if (id == null) {
-                    id = message.getHeader("CamelAzureServiceBusMessageId", String.class);
-                }
-                if (id == null && message.getHeader(Exchange.FILE_NAME_CONSUMED) != null) {
-                    // A file is identified by name, modification time and size; a changed file is a new message.
-                    id = "file:" + message.getHeader(Exchange.FILE_NAME_CONSUMED) + ":"
-                            + message.getHeader(Exchange.FILE_LAST_MODIFIED, Long.class) + ":"
-                            + message.getHeader(Exchange.FILE_LENGTH, Long.class);
-                }
-                if (id == null) {
-                    return "no-id:" + exchange.getExchangeId();
-                }
-                // The id column has 100 characters. The bridge stores long ids (for example file paths) as a hash.
-                return id.length() <= 100 ? id : "sha256:" + sha256(id);
+                return SourceMessageIds.key(exchange);
             }
         };
-    }
-
-    private static String sha256(String value) {
-        try {
-            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return java.util.HexFormat.of().formatHex(hash);
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     String sourceUri(EndpointDefinition source) {
@@ -370,8 +339,8 @@ public class BridgeRoutes extends RouteBuilder {
             // The bridge reads only files that did not change for stable-for (default 1 s). Other files
             // can still be in upload. The timer of the bridge measures the time, not the clock of the
             // file server (see StableForReadLock). The bridge skips hidden files.
-            // Oldest first, then by name, keeps the order. The bridge moves delivered files to .done/<day> or deletes them.
-            // A folder for each day stays small: Samba renames into a folder with many files slowly.
+            // Oldest first, then by name, keeps the order. The bridge moves delivered files to .done/<day>/<hour> or deletes them.
+            // A folder for each hour stays small: Samba renames into a folder with many files slowly.
             case SMB -> smbUri(source)
                     + "&exclusiveReadLockStrategy=#" + StableForReadLock.beanName(routeId)
                     + "&sortBy=file:modified;file:name&delay=1000"
@@ -380,8 +349,11 @@ public class BridgeRoutes extends RouteBuilder {
         };
     }
 
-    /** Where an SMB source moves a delivered file: a folder for each day (bridge time zone) under .done. */
-    static final String DONE_MOVE = SmbDoneRetention.DONE + "/${date:now:" + SmbDoneRetention.DAY_PATTERN + "}/${file:name}";
+    /**
+     * Where an SMB source moves a delivered file: a folder for each hour in a folder for each day
+     * (bridge time zone) under .done. One date pattern gives both, so the hour always belongs to the day.
+     */
+    static final String DONE_MOVE = SmbDoneRetention.DONE + "/${date:now:" + SmbDoneRetention.DAY_PATTERN + "/HH}/${file:name}";
 
     /** Sessions a Service Bus source processes in parallel. */
     static final int SERVICE_BUS_SESSIONS = 8;

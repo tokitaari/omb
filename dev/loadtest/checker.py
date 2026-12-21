@@ -321,3 +321,20 @@ def log_problems(lines, top=20):
         counts[key] = counts.get(key, 0) + 1
     ranked = sorted(order, key=lambda k: (-counts[k], order.index(k)))
     return [(k, counts[k]) for k in ranked[:top]]
+
+
+def memory_series(samples, name, t0):
+    """Memory of one container in MiB, by minute since t0.
+
+    A stopped container shows 0 bytes in docker stats. The series has NaN there, and also when the
+    container is missing, so the chart shows a gap. Samples without container stats are left out.
+    """
+    xs, ys = [], []
+    for sample in samples:
+        containers = sample.get("containers")
+        if not containers:
+            continue
+        mem = (containers.get(name) or {}).get("mem")
+        xs.append((sample["t_ns"] - t0) / 60e9)
+        ys.append(mem / 2 ** 20 if mem else float("nan"))
+    return xs, ys

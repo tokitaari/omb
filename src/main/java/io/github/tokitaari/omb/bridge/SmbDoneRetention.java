@@ -33,8 +33,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 
 /**
  * Deletes moved files of SMB sources with a {@code done-retention}, by default every hour. An SMB
- * source moves a delivered file to {@code .done/<yyyy-MM-dd>/} (the day in the time zone of the
- * bridge). A day folder is deleted when its last day is older than the retention. Files directly in
+ * source moves a delivered file to {@code .done/<yyyy-MM-dd>/<HH>/} (the day and hour in the time
+ * zone of the bridge). A day folder, with its hour folders, is deleted when its last day is older
+ * than the retention. Day folders without hour folders come from a bridge before 0.3.9. Files directly in
  * {@code .done} (moved by a bridge before 0.3.7) are deleted when their last write is older. Other
  * folders stay. Each deletion is written to the audit log (user {@code system}) and counted in
  * {@code omb_done_files_expired_total}.

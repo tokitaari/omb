@@ -253,7 +253,7 @@ docker compose exec samba smbclient //localhost/Shared -U omb%omb-secret -c 'cd 
 ```
 
 2. Make sure that the message is in `omb.files`. The bridge moves the file to
-   `outbox/.done/<date of today>`.
+   `outbox/.done/<date of today>/<hour>`.
 
 `smbclient` shows the warning `Can't load /etc/samba/smb.conf`. You can ignore this warning.
 

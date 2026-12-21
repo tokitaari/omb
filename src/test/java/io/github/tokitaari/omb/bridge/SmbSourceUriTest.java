@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Test;
  * An SMB endpoint uses the SMB client settings of the bridge, which switch off directory leases.
  * With directory leases, the client gave old directory listings (T-216).
  * <p>
- * A delivered file goes to a folder for each day under {@code .done}, so no folder grows without
- * limit. Samba renames into a big folder slowly (T-219).
+ * A delivered file goes to a folder for each hour in a folder for each day under {@code .done}. Thus
+ * no folder grows without limit. Samba renames into a big folder slowly (T-219, T-257).
  */
 class SmbSourceUriTest {
 
@@ -59,11 +59,11 @@ class SmbSourceUriTest {
                 .isInstanceOf(com.hierynomus.protocol.commons.socket.ProxySocketFactory.class);
     }
 
-    /** T-219 */
+    /** T-219, T-257 */
     @Test
-    void movesDeliveredFilesToAFolderForEachDay() {
+    void movesDeliveredFilesToAFolderForEachHourOfTheDay() {
         assertThat(routes.sourceUri(source(null), "orders"))
-                .contains("&move=.done/${date:now:yyyy-MM-dd}/${file:name}")
+                .contains("&move=.done/${date:now:yyyy-MM-dd/HH}/${file:name}")
                 .doesNotContain("delete=true");
     }
 

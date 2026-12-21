@@ -142,7 +142,8 @@ class DeadLetterResendIT {
         assertThat(brokers.receiveFromRabbit("omb.rs3.out", 1, 15_000)).containsExactly("file content");
         assertThat(deadLetters.list("rs-smb", 10)).isEmpty();
         await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
-                assertThat(brokers.listSmbFiles("rs-in/.done/" + java.time.LocalDate.now())).contains("order-1.txt"));
+                assertThat(brokers.listDoneFiles("rs-in")).anyMatch(path -> path.startsWith(java.time.LocalDate.now() + "/")
+                        && path.endsWith("/order-1.txt")));
     }
 
     @Test
