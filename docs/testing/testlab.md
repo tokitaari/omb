@@ -14,6 +14,60 @@ reaches over SSH. A profile file names the two hosts. Thus the installer works w
 Fusion, VMware Workstation, ESXi, vSphere and other hypervisors. To make the VMs in VMware, refer
 to [testlab-vmware.md](testlab-vmware.md).
 
+## How the hosts work together
+
+The diagram shows the three computers and the connections between them. In the profile
+`mac-utm`, the computer of the installer and the broker host are the same Mac.
+
+```mermaid
+flowchart LR
+    subgraph ctl["Computer of the installer"]
+        tl["testlab.py<br/>Ansible"]
+    end
+    subgraph bh["Bridge host: Rocky Linux 9 VM"]
+        omb["Bridge omb<br/>(Podman, systemd)"]
+        pg[("omb-postgres<br/>database")]
+        nf["omb-netfault<br/>(network faults)"]
+        omb --- pg
+    end
+    subgraph brk["Broker host: Docker"]
+        mq["IBM MQ<br/>port 1414"]
+        rmq["RabbitMQ<br/>port 5672"]
+        sb["Service Bus emulator<br/>port 5673"]
+        smb["Samba<br/>port 1445"]
+        kc["Keycloak<br/>port 8180<br/>(api-load only)"]
+        lt["loadtest.py<br/>apiload.py"]
+    end
+    tl -- "SSH: install, remove,<br/>state file" --> bh
+    tl -- "local or SSH:<br/>docker compose" --> brk
+    omb -- "messages" --> mq & rmq & sb & smb
+    omb -. "tokens" .-> kc
+    lt -- "SSH: faults, kills,<br/>health and metrics" --> bh
+    lt -- "writes and reads<br/>the files" --> smb
+```
+
+The bridge connects only to the broker host. The load test runs on the broker host. It writes the
+files into the shares, and it finds the files that come back. It reaches the bridge host over SSH
+for the faults and over HTTP for the health and the metrics.
+
+### The message path of the loopback routes
+
+Each pair sends a file from a Samba share through one broker and back to another share. The load
+test writes the files and compares the files that come back.
+
+```mermaid
+flowchart LR
+    subgraph p3["DPCU3: Service Bus"]
+        a3["smb_to_DPCU3"] -->|bridge| b3["topic asb_to_DPCU3"] -->|subscription| c3["asb_from_DPCU3"] -->|bridge| d3["smb_from_DPCU3"]
+    end
+    subgraph p2["DPCU2: RabbitMQ"]
+        a2["smb_to_DPCU2"] -->|bridge| b2["exchange rabbit_to_DPCU2"] -->|binding| c2["rabbit_from_DPCU2"] -->|bridge| d2["smb_from_DPCU2"]
+    end
+    subgraph p1["DPCU1: IBM MQ"]
+        a1["smb_to_DPCU1"] -->|bridge| b1["ibm_to_DPCU1"] -->|QM1 sends it on| c1["ibm_from_DPCU1"] -->|bridge| d1["smb_from_DPCU1"]
+    end
+```
+
 ## Scenarios
 
 | Scenario | What the installer installs | What `run` does |
@@ -43,6 +97,50 @@ The scenario `soak` has the modes `check` (10 minutes), `hour` (60 minutes, defa
 `dev/testlab/plans/failures-vm.txt`. This plan is the plan `dev/loadtest/failures-all.txt`, but it
 kills the database `omb-postgres` in the VM, not the `postgres` container on the broker host.
 
+### How the scenarios work
+
+All scenarios except `rhel-cis` use the same bridge and the same brokers. They are different in
+what the test does during the run:
+
+```mermaid
+flowchart TB
+    subgraph traffic["Same for loopback, network-fault, soak, failures and api-load"]
+        direction LR
+        lt["loadtest.py on the broker host"] -- "files" --> shares["Samba shares"] --> bridge["Bridge in the VM"] --> brokers["IBM MQ, RabbitMQ,<br/>Service Bus"] --> bridge2["Bridge in the VM"] --> back["Samba shares"] -- "compare" --> lt
+    end
+    loop["loopback:<br/>one file for each pair"]
+    soak["soak:<br/>constant traffic and a burst<br/>each 15 minutes, no faults"]
+    nf["network-fault:<br/>omb-netfault in the VM cuts, delays<br/>or rejects one link at a time"]
+    fail["failures:<br/>kills, pauses and restarts the brokers,<br/>the bridge and omb-postgres"]
+    api["api-load:<br/>web UI users, Keycloak tokens<br/>and configuration changes"]
+    loop & soak & nf & fail & api --> traffic
+```
+
+The scenario `rhel-cis` does not use the brokers of the test lab:
+
+```mermaid
+flowchart LR
+    tl["testlab.py"] -- "copies the release tag" --> rel["/var/lib/omb-testlab/release<br/>in the VM"]
+    rel --> test["e2e/rhel-vm-test.sh with sudo:<br/>role, SELinux checks,<br/>CIS Level 2 scan"]
+    test -- "e2e-cis.log, cis-results/" --> tl
+```
+
+The network faults of `network-fault` are on the links of the bridge host. Each link is one port
+of the broker host:
+
+```mermaid
+flowchart LR
+    subgraph vm["Bridge host"]
+        omb["Bridge"]
+        nf{{"omb-netfault:<br/>tc netem and nftables"}}
+    end
+    omb --> nf
+    nf -- "link ibmmq: 1414" --> mq["IBM MQ"]
+    nf -- "link rabbitmq: 5672" --> rmq["RabbitMQ"]
+    nf -- "link servicebus: 5673" --> sb["Service Bus emulator"]
+    nf -- "link samba: 1445" --> smb["Samba"]
+```
+
 Show the scenarios with:
 
 ```sh
@@ -59,6 +157,24 @@ python3 dev/testlab/testlab.py list
 | `status` | Shows the installed version, scenario and profile, and the load tests that run. It changes nothing. |
 | `cleanup` | Stops the bridge, empties the shares, the `.done` folders and the queues, deletes the database and starts the bridge again |
 | `uninstall` | Removes the bridge and the brokers. With `--bridge-only`, the brokers stay. |
+
+The installer compares the request with the state file on the bridge host:
+
+```mermaid
+flowchart TD
+    start(["install scenario --version v"]) --> lock{"Does a load test<br/>run on the broker host?"}
+    lock -- "yes, and no --force" --> stop(["Stop: nothing changes"])
+    lock -- "no" --> state["Read /var/lib/omb-testlab/state.json"]
+    state --> same{"Same version, scenario<br/>and profile?"}
+    same -- "yes" --> keep["Start the brokers and the bridge"]
+    same -- "no, or --reinstall" --> rm["Remove the old installation:<br/>units, network, volume,<br/>secrets, database"]
+    rm --> up["Start the brokers, create<br/>the shares and queues, empty them"]
+    up --> ans["Install the release with the Ansible<br/>collection of the release tag"]
+    ans --> write["Write the state file"]
+    keep --> check
+    write --> check["Send one file through each pair"]
+    check --> done(["Installed"])
+```
 
 The installer writes the installed version, scenario and profile into
 `/var/lib/omb-testlab/state.json` on the bridge host. `install` compares this file with the
@@ -135,6 +251,34 @@ A profile is a YAML file. The installer looks for `--profile <name>` in this seq
 
 Without `--profile`, the name is `default`, or the value of `OMB_TESTLAB_PROFILE`. Copy an example
 profile to `~/.omb-testlab/default.yml` and change the values:
+
+The diagrams show the three example profiles.
+
+**mac-utm**: the Mac runs the installer and the brokers.
+
+```mermaid
+flowchart LR
+    macA["Mac: installer and<br/>Docker Desktop with the brokers"] -- SSH --> vmA["UTM VM: bridge"]
+    vmA -- "messages" --> macA
+```
+
+**broker-vm**: the brokers run in a second VM.
+
+```mermaid
+flowchart LR
+    ctlB["Your computer: installer"] -- SSH --> vmB["VM: bridge"]
+    ctlB -- SSH --> brB["Linux VM: Docker<br/>with the brokers"]
+    vmB -- "messages" --> brB
+    brB -- "SSH: load test" --> vmB
+```
+
+**container**: a Rocky Linux 9 container is the bridge host.
+
+```mermaid
+flowchart LR
+    hostC["Linux computer: installer<br/>and Docker with the brokers"] -- "docker exec" --> ctC["Rocky Linux 9 container:<br/>bridge"]
+    ctC -- "messages" --> hostC
+```
 
 | Example | Bridge host | Broker host |
 |---|---|---|

@@ -12,6 +12,34 @@ steps after the VMs are the same for each hypervisor.
 | B: VMware Workstation on a PC | Rocky Linux 9 VM | Ubuntu 24.04 VM with Docker | The broker VM |
 | C: ESXi or vSphere | Rocky Linux 9 VM | Ubuntu 24.04 VM with Docker | The broker VM, or a computer with SSH to the two VMs |
 
+The diagrams show where each part runs.
+
+**Setup A: VMware Fusion on a Mac**
+
+```mermaid
+flowchart LR
+    macA["Mac: installer and Docker Desktop<br/>(IBM MQ and SQL Server with Rosetta)"] -- SSH --> vmA["Fusion VM, ARM64:<br/>Rocky Linux 9 and the bridge"]
+    vmA -- "messages over NAT" --> macA
+```
+
+**Setup B: VMware Workstation on a PC**
+
+```mermaid
+flowchart LR
+    brB["Ubuntu 24.04 VM: installer<br/>and Docker with the brokers"] -- SSH --> vmB["Rocky Linux 9 VM:<br/>the bridge"]
+    vmB -- "messages over NAT" --> brB
+```
+
+**Setup C: ESXi or vSphere**
+
+```mermaid
+flowchart LR
+    ctlC["Computer with SSH<br/>(optional)"] -. SSH .-> brC["Ubuntu 24.04 VM:<br/>Docker with the brokers"]
+    ctlC -. SSH .-> vmC["Rocky Linux 9 VM:<br/>the bridge"]
+    brC -- SSH --> vmC
+    vmC -- "messages over the port group" --> brC
+```
+
 These are the rules:
 
 - IBM MQ and SQL Server (for the Service Bus emulator) have images for x86-64 only. On a Mac with
