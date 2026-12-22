@@ -156,6 +156,7 @@ online() {
   step "T-294 A second run changes the port and keeps the database and the passwords"
   before=$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-db-password)
   answers 9090 "$(images)"
+  docker cp -q "$WORK" "$HOST:/root/answers"
   sed -i '/password-file/d' "$WORK/answers.ini"
   docker cp -q "$WORK/answers.ini" "$HOST:/root/answers.ini"
   installer install --answers /root/answers.ini --yes || fail "the second run failed"
@@ -169,6 +170,8 @@ online() {
   id=$(on podman inspect --format '{{.Id}}' omb)
   installer install --answers /root/answers.ini --yes > "$WORK/same.log" || fail "the third run failed"
   [ "$(on podman inspect --format '{{.Id}}' omb)" = "$id" ] || fail "a run without a change restarted the bridge"
+  installer install --answers /root/answers/answers.ini --yes > "$WORK/same.log" || fail "the fourth run failed"
+  [ "$(on podman inspect --format '{{.Id}}' omb)" = "$id" ] || fail "a run with the same passwords restarted the bridge"
   on "$FOLDER/omb-install" status || fail "the status is not good"
   pass "T-294 port 9090, same database password, the route is still there, and a run without a change does not restart the bridge"
 

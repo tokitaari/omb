@@ -16,6 +16,7 @@ and updates the bridge. For the daily tasks after the installation, refer to the
 - [Install on Kubernetes with Ansible](#install-on-kubernetes-with-ansible)
 - [Built-in PostgreSQL (CloudNativePG)](#built-in-postgresql-cloudnativepg)
 - [Use your own image or a mirror](#use-your-own-image-or-a-mirror)
+- [Install on Kubernetes with the installer](#install-on-kubernetes-with-the-installer)
 - [Install on Linux with the installer](#install-on-linux-with-the-installer)
 - [Install on Red Hat Enterprise Linux 9 (Podman Quadlet)](#install-on-red-hat-enterprise-linux-9-podman-quadlet)
 - [Try a released image locally](#try-a-released-image-locally)
@@ -41,6 +42,7 @@ values in `deploy/helm/omb/values.yaml` and in the
 |---|---|
 | GitOps with Argo CD (or Flux) | Recommended for production. Git has the necessary state, each change gets a review, and Argo CD corrects manual changes in the cluster |
 | Ansible role `tokitaari.omb.omb_kubernetes` | When deployments already run from Ansible, AWX or Ansible Automation Platform, or together with the RHEL hosts |
+| Installer `omb-install --kubernetes` | One bridge on Kubernetes without GitOps and without Ansible. It needs only `helm` and `kubectl` |
 | `helm upgrade --install` | Tests and installations for one time |
 | Installer `omb-install` | Recommended for one RHEL 9, Rocky Linux 9 or AlmaLinux 9 host without Kubernetes, also without internet access |
 | Ansible role `tokitaari.omb.omb_rhel` | Many RHEL 9 hosts, or hosts that Ansible already controls |
@@ -57,8 +59,9 @@ flowchart TD
     k8s -- "yes" --> prod{"Production?"}
     prod -- "yes, with GitOps" --> argo["Argo CD or Flux"]
     prod -- "yes, with Ansible" --> ansk["Ansible role<br/>omb_kubernetes"]
+    prod -- "yes, by hand" --> instk["Installer<br/>omb-install --kubernetes"]
     prod -- "no, a test" --> helm["helm upgrade --install"]
-    argo & ansk & helm --> db{"PostgreSQL?"}
+    argo & ansk & instk & helm --> db{"PostgreSQL?"}
     db -- "the database of the customer" --> ext["External database (default)"]
     db -- "the chart makes it" --> cnpg["Built-in PostgreSQL<br/>with CloudNativePG"]
 ```
@@ -308,6 +311,94 @@ helm install omb deploy/helm/omb \
 
 To build behind a registry mirror, give the same digests, for example
 `--build-arg JDK_IMAGE=mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:<digest from the Dockerfile>`.
+
+## Install on Kubernetes with the installer
+
+The installer `omb-install --kubernetes` runs on a computer with access to the cluster. It asks
+questions, examines the cluster, shows the changes and installs the Helm chart. For hosts that
+Ansible controls, use the [Ansible role](#install-on-kubernetes-with-ansible). For GitOps, use
+[Argo CD](#install-on-kubernetes-with-argo-cd). Use only one of these methods for one bridge.
+
+```mermaid
+flowchart LR
+    subgraph admin["Admin computer"]
+        i["omb-install --kubernetes"] --> h["helm, kubectl"]
+    end
+    subgraph ns["Namespace omb"]
+        rel["Helm release omb"]
+        sec["Secret omb-credentials<br/>passwords"]
+        cm["ConfigMap omb-installer<br/>answers and version"]
+    end
+    h --> rel & sec & cm
+```
+
+You need these items:
+
+- Python 3.9 or later, `helm` 3.8 or later, and `kubectl` with a context for the cluster.
+- The permission to make deployments, services, Secrets and ConfigMaps in the namespace.
+- An existing PostgreSQL, or the [CloudNativePG operator](#built-in-postgresql-cloudnativepg) in the
+  cluster.
+
+1. Unpack `omb-installer-0.4.0.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
+2. Examine the cluster. This command changes nothing:
+
+```sh
+./omb-install check --kubernetes
+```
+
+3. Install the bridge and answer the questions:
+
+```sh
+./omb-install install --kubernetes
+```
+
+4. Open the web UI with the `kubectl port-forward` command that the installer shows.
+5. For other users, put an ingress with TLS in front of the service.
+
+The first lines of each command show the context. Make sure that it is the correct cluster.
+
+| Option | Meaning |
+|---|---|
+| `--context` | Context of `kubectl` (default: the current context) |
+| `--namespace` | Namespace of the bridge (default `omb`) |
+| `--release` | Name of the Helm release (default `omb`) |
+| `--wait-minutes` | Time for the start of the bridge (default 10) |
+
+The answer file is the same as for [Linux](#install-without-questions). Use the type `external` or
+`cloudnativepg` for the database. The section `[kubernetes]` has more keys:
+
+| Key | Meaning |
+|---|---|
+| `image-pull-secret` | A Secret in the namespace for a registry with a login |
+| `database-instances` | Number of PostgreSQL instances. Use 3 for automatic failover |
+| `database-size` | Size of each database volume, for example `5Gi` |
+| `storage-class` | Storage class of the volumes. Without it, the cluster selects the class |
+
+For a cluster without internet access, copy the image to your registry with its digest. Then set
+`[images] bridge` in the answer file:
+
+```sh
+skopeo copy --all docker://ghcr.io/tokitaari/omb:0.4.0 docker://registry.example.com/omb:0.4.0
+```
+
+### Update and remove the bridge on Kubernetes
+
+| Command | What it does |
+|---|---|
+| `./omb-install status --kubernetes` | Shows the version, the Helm release, and if the bridge and the database are ready |
+| `./omb-install update --kubernetes` | Installs the version of the archive with the current settings and passwords |
+| `./omb-install uninstall --kubernetes` | Removes the release and the passwords. The database cluster and the answers stay |
+| `./omb-install uninstall --kubernetes --delete-data` | Also deletes the database cluster and the answers. You must type the word `delete` |
+
+- With CloudNativePG, `update` first writes a dump to the current folder of your computer. The
+  dump contains the routes, the audit log and the IDs of delivered messages. Keep it in a safe
+  location.
+- The bridge operates during this dump. Thus the dump does not know the last messages before the
+  update.
+- If the bridge does not become ready, the installer shows the cause. Then it goes back to the last
+  Helm revision and to its passwords.
+- The installer refuses a Helm release that a different tool made.
+- An external database and the namespace always stay.
 
 ## Install on Linux with the installer
 

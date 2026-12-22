@@ -1,4 +1,4 @@
-Open Message Bridge - installer for RHEL 9, Rocky Linux 9 and AlmaLinux 9
+Open Message Bridge - installer for RHEL 9, Rocky Linux 9, AlmaLinux 9 and Kubernetes
 
 On the bridge host:
   sudo ./omb-install check
@@ -11,6 +11,11 @@ Update from the archive of the new version, and remove:
 
 From an admin computer (Mac or Linux with Python 3.9 or later and ssh):
   ./omb-install install --host bridge01.example.com --user admin
+
+On Kubernetes (a computer with Python 3.9 or later, helm 3.8 or later, kubectl and a context):
+  ./omb-install check --kubernetes
+  ./omb-install install --kubernetes
+  ./omb-install update --kubernetes
 
 Without questions: copy answers-example.ini, change it, and run
   sudo ./omb-install install --answers my-answers.ini --yes

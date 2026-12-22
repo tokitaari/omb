@@ -37,6 +37,10 @@ change.
   old version again with its old files.
 - The command `omb-install uninstall` removes the bridge and keeps the data (#83). With
   `--delete-data`, it also deletes the data after a second confirmation.
+- The installer also installs, updates and removes the bridge on Kubernetes, with the option
+  `--kubernetes` (#84). It uses `helm` and `kubectl` directly and needs no Ansible. The database is
+  an existing PostgreSQL or a CloudNativePG cluster. If a change fails, the installer goes back to
+  the last Helm revision and its passwords. The Ansible role `omb_kubernetes` stays supported.
 - The Ansible role `omb_rhel` has the variable `omb_install_packages` (#82). With `false`, the role
   does not use dnf, for hosts without a package source.
 

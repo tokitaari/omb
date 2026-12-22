@@ -2533,7 +2533,7 @@ The unit tests use a fake bridge host. Run them with
 
 ### T-286 A second run
 - Class: `test_omb_install.SecondRunTest`.
-- Expected: the current passwords and the database password stay. The type of the database does not change. A failed run can be repeated. An installed version is not replaced by a different version. A new port closes the old port in firewalld. The password of a removed connection goes away.
+- Expected: the current passwords and the database password stay. The same administrator password keeps its hash, thus the bridge does not restart. The type of the database does not change. A failed run can be repeated. An installed version is not replaced by a different version. A new port closes the old port in firewalld. The password of a removed connection goes away.
 
 ### T-287 The questions
 - Class: `test_omb_install.QuestionsTest`.
@@ -2565,7 +2565,7 @@ The unit tests use a fake bridge host. Run them with
 | Test | Expected |
 |---|---|
 | T-293 | `check` changes nothing. `install` installs the packages, the images and the bridge. The administrator can log in, and a message goes through a new route. No password is in a file of the host |
-| T-294 | A second run changes the port. The route and the database password stay. The old port is closed. A run without a change does not restart the bridge |
+| T-294 | A second run changes the port. The route and the database password stay. The old port is closed. A run without a change does not restart the bridge, also when the answer file gives the same passwords again |
 | T-295 | A run that fails shows the cause. The same command then installs the bridge |
 | T-296 | The offline archive installs the bridge in a network without internet access. The bridge also restarts there |
 | T-297 | `check`, `install`, a run with questions and `status` over SSH. `sudo` asks for a password and uses its own terminal (`use_pty`). Then a run without a terminal and without a `sudo` password. No copy stays on the host |
@@ -2609,3 +2609,36 @@ The unit tests use a fake bridge host. Run them with
 
 - Result (2026-12-22): T-293 to T-297 and T-303 to T-306 passed on Rocky Linux 9.9 and on AlmaLinux 9.9 (x86_64 containers, SELinux not enforcing). T-180 to T-186 and T-200 of the changed role passed on Rocky Linux 9.9.
 - First run of T-305: failed. After an update, `uninstall` left the PostgreSQL image of the version before. The code is corrected.
+
+### T-307 The installation on Kubernetes
+- Classes: `test_omb_install_kubernetes.KubernetesInstallTest` and `KubernetesCommandLineTest`. A fake cluster answers the `helm` and `kubectl` commands.
+- Expected: `check` changes nothing, and a problem stops the installer before the first change. The chart gets the answers. No password is in a command, in the Helm values or in the ConfigMap. A second run keeps the passwords. The installer refuses a release of a different tool.
+- First run: failed before the module existed.
+
+### T-308 A failed installation on Kubernetes
+- Class: `test_omb_install_kubernetes.KubernetesFailureTest`.
+- Expected: a wrong change of the settings goes back to the last good Helm revision and its Secret. The next run continues after a run that was killed.
+- First run: failed before the module existed.
+
+### T-309 The update on Kubernetes
+- Class: `test_omb_install_kubernetes.KubernetesUpdateTest`.
+- Expected: the dump of a CloudNativePG database comes before the new version. A dump that fails changes nothing. A failure and Ctrl-C go back to the old version. An older version needs `--allow-older`.
+- First run: failed before the module existed.
+
+### T-310 The removal on Kubernetes
+- Class: `test_omb_install_kubernetes.KubernetesUninstallTest`.
+- Expected: `uninstall` keeps the database cluster and the answers. `--delete-data` deletes them after a second confirmation.
+- First run: failed before the module existed.
+
+### T-311 to T-314 Live check: the installer on Kubernetes
+- Script: `e2e/installer-kubernetes-e2e.sh`. It uses a kind cluster with RabbitMQ, PostgreSQL and the CloudNativePG operator. Version 99.1.0 adds a table. A migration of version 99.2.0 fails.
+
+| Test | Expected |
+|---|---|
+| T-311 | `check` changes nothing. `install` uses an external database, and a message goes through a new route. No password is in the Helm values or in a ConfigMap. A second run with the same answer file does not restart the bridge |
+| T-312 | The update to 99.2.0 fails and shows the SQL error. The old version runs again. The update to 99.1.0 then works, and the route stays |
+| T-313 | The installer makes a CloudNativePG database. `update` writes a dump that only the user can read. After `uninstall` and a new installation, the route operates again |
+| T-314 | `uninstall --delete-data` needs a terminal. Only the empty namespace stays |
+
+- Result (2026-12-22): T-311 to T-314 passed with Helm 3.22 and with Helm 4.3 (kind, Kubernetes 1.36.1, CloudNativePG 1.31.0, x86_64).
+- First run of T-311: failed. The answer file gave the administrator password again, and the new hash restarted the bridge. The installer now keeps the hash of the same password. The correction is also for Linux (T-286, T-294).

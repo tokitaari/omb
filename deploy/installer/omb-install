@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Starts the installer of Open Message Bridge. Refer to README.txt."""
+import sys
+
+# The folder of the archive stays unchanged, also when root runs the installer.
+sys.dont_write_bytecode = True
+
+import omb_install  # noqa: E402
+
+sys.exit(omb_install.main())

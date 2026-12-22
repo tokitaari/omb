@@ -1,9 +1,10 @@
-#!/usr/bin/env python3
-"""Installer of Open Message Bridge for RHEL 9, Rocky Linux 9 and AlmaLinux 9.
+"""Installer of Open Message Bridge for RHEL 9, Rocky Linux 9 and AlmaLinux 9, and for Kubernetes.
 
 Run it on the bridge host with sudo, or on an admin computer with --host. Over SSH, the installer
 copies itself to the bridge host and runs there. The Ansible role omb_rhel does the installation.
-Guide: docs/installation-guide.md, "Install on Linux with the installer".
+With --kubernetes, it runs on a computer with helm and kubectl and installs the Helm chart.
+Guide: docs/installation-guide.md, "Install on Linux with the installer" and "Install on Kubernetes
+with the installer".
 
 Commands:
   check      examine the host and the connections of an answer file, change nothing
@@ -61,12 +62,14 @@ DEFAULTS = {
     "web": {"port": "8080", "management-port": "8081", "management-address": "127.0.0.1",
             "open-firewall": "yes", "admin-user": "admin", "admin-password-file": ""},
     "images": {"bridge": "", "postgres": ""},
+    # Only with --kubernetes.
+    "kubernetes": {"image-pull-secret": "", "database-instances": "1", "database-size": "5Gi", "storage-class": ""},
 }
 HOST = r"[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]"
 NAME = r"[A-Za-z0-9._@/-]+"
 PORT = r"[0-9]{1,5}"
 CHECKED = {
-    ("database", "type"): r"external|container",
+    ("database", "type"): r"external|container|cloudnativepg",
     ("database", "url"): r"|jdbc:postgresql://[^\s\"'%$\\]+",
     ("database", "user"): NAME,
     ("rabbitmq", "enabled"): r"yes|no",
@@ -86,6 +89,10 @@ CHECKED = {
     ("web", "admin-user"): r"[A-Za-z0-9._@-]+",
     ("images", "bridge"): r"|[a-z0-9._:/-]+",
     ("images", "postgres"): r"|[a-z0-9._:/-]+",
+    ("kubernetes", "image-pull-secret"): r"|[a-z0-9.-]+",
+    ("kubernetes", "database-instances"): r"[1-9]",
+    ("kubernetes", "database-size"): r"[1-9][0-9]*(Mi|Gi|Ti)",
+    ("kubernetes", "storage-class"): r"|[a-z0-9.-]+",
 }
 
 
@@ -104,6 +111,8 @@ class Answers:
             self.values[section].update(keys)
         # Password variables of named connections: name -> file with the password (or empty).
         self.variables = dict(variables or {})
+        # False: nobody gave these answers, they only stand in for the check of the host.
+        self.chosen = True
 
     def get(self, section, key):
         return self.values[section][key]
@@ -144,13 +153,17 @@ class Answers:
         """The answer file without the names of password files."""
         lines = ["# Answers of the last omb-install run. Passwords are not in this file."]
         for section, keys in self.values.items():
+            if section == "kubernetes" and keys == DEFAULTS[section]:
+                continue
             lines += ["", "[%s]" % section]
             lines += ["%s = %s" % (k, v) for k, v in keys.items() if v and not k.endswith("password-file")]
         lines += ["", "[secrets]"] + ["%s =" % name for name in sorted(self.variables)]
         return "\n".join(lines) + "\n"
 
-    def complete(self):
-        """Stops when a necessary answer is missing."""
+    def complete(self, databases=("external", "container")):
+        """Stops when a necessary answer is missing, or when the target does not have this type of database."""
+        if self.get("database", "type") not in databases:
+            raise InstallError("[database] type: use %s here" % " or ".join(databases))
         missing = []
         if self.get("database", "type") == "external" and not self.get("database", "url"):
             missing.append("[database] url")
@@ -285,22 +298,27 @@ def ask_yes(terminal, label, default):
         terminal.say("    answer y or n")
 
 
-def ask_questions(terminal, answers, installed):
+def ask_questions(terminal, answers, installed, kubernetes=False):
     """Asks all questions. The current answers are the defaults."""
+    own = "cloudnativepg" if kubernetes else "container"
     terminal.say("\nDatabase")
     if installed:
         terminal.say("  The type of the database stays: " + answers.get("database", "type"))
     else:
         terminal.say("  1) Existing PostgreSQL (recommended for production)")
-        terminal.say("  2) PostgreSQL container on this host, with a daily dump")
-        default = "2" if answers.get("database", "type") == "container" else "1"
+        terminal.say("  2) PostgreSQL in the cluster (needs the CloudNativePG operator)" if kubernetes else
+                     "  2) PostgreSQL container on this host, with a daily dump")
+        default = "2" if answers.get("database", "type") == own else "1"
         choice = ""
         while choice not in ("1", "2"):
             choice = terminal.line("  Select [%s]: " % default) or default
-        answers.set("database", "type", "external" if choice == "1" else "container")
+        answers.set("database", "type", "external" if choice == "1" else own)
     if answers.get("database", "type") == "external":
         ask(terminal, answers, "database", "url", "URL (jdbc:postgresql://<host>:5432/<database>)")
         ask(terminal, answers, "database", "user", "User")
+    elif kubernetes:
+        ask(terminal, answers, "kubernetes", "database-instances", "Instances (3 for automatic failover)")
+        ask(terminal, answers, "kubernetes", "database-size", "Size of each volume")
 
     terminal.say("\nMessage systems (you can add more connections later in the web UI)")
     use = ask_yes(terminal, "Use RabbitMQ?", answers.yes("rabbitmq", "enabled"))
@@ -331,7 +349,8 @@ def ask_questions(terminal, answers, installed):
             terminal.say("    %s" % error)
 
     terminal.say("\nWeb UI")
-    ask(terminal, answers, "web", "port", "Port")
+    if not kubernetes:
+        ask(terminal, answers, "web", "port", "Port")
     ask(terminal, answers, "web", "admin-user", "First administrator")
 
 
@@ -562,8 +581,17 @@ def jdbc_address(url):
     return match.group(1), int(match.group(2) or 5432)
 
 
+def important_lines(text, count=20):
+    """The last lines of a log without Java stack traces and without the messages of Podman."""
+    noise = r"\s+(at |\.\.\. \d+)|time=|[0-9a-f]{64}$|.* container (died|remove|create|init|start) "
+    return [line[:400] for line in text.splitlines() if line.strip() and not re.match(noise, line)][-count:]
+
+
 class Installer:
     """The commands on the bridge host."""
+
+    databases = ("external", "container")
+    kubernetes = False
 
     def __init__(self, release, system=None, terminal=None, root="/"):
         self.release = release
@@ -771,6 +799,7 @@ class Installer:
         self.terminal.say("Open Message Bridge %s - installer\n\nChecks" % self.release.version)
         checks = Checks(self.terminal.say)
         self.check_host(checks)
+        self.stop_after_errors(checks)
         state = self.known_state()
         previous = self.saved_answers()
         if state:
@@ -783,12 +812,18 @@ class Installer:
             self.refuse_other_version(state)
         answers = answers or previous
         if answers:
-            answers.complete()
+            answers.complete(self.databases)
             self.refuse_other_database(state, answers)
-        self.check_answers(checks, answers or Answers({"database": {"type": "container"}}), previous)
+        if not answers:
+            answers = Answers({"database": {"type": self.databases[1]}})
+            answers.chosen = False
+        self.check_answers(checks, answers, previous)
         if checks.errors:
             raise InstallError("%d check(s) failed. Nothing changed" % checks.errors)
-        self.terminal.say("\nThe host is correct. Nothing changed.")
+        self.terminal.say("\nThe %s is correct. Nothing changed." % ("cluster" if self.kubernetes else "host"))
+
+    def stop_after_errors(self, checks):
+        """The other checks of a Linux host also work after an error, thus the user sees all errors."""
 
     def refuse_other_database(self, state, answers):
         if state.get("completed") and state["database"] != answers.get("database", "type"):
@@ -811,8 +846,8 @@ class Installer:
             if not self.terminal.interactive():
                 raise InstallError("no terminal for the questions. Use --answers <file> --yes")
             answers = self.saved_answers() or Answers()
-            ask_questions(self.terminal, answers, installed)
-        answers.complete()
+            ask_questions(self.terminal, answers, installed, self.kubernetes)
+        answers.complete(self.databases)
         self.refuse_other_database(state, answers)
         given = given or {}
         if self.terminal.interactive() and not yes:
@@ -825,7 +860,7 @@ class Installer:
         if new_database and self.podman_has("volume", "omb-postgres"):
             raise InstallError("the Podman volume omb-postgres exists, but its password (Podman secret omb-db-password) "
                                "is missing. Restore the secret, or remove the volume if you do not need its data")
-        say("\nPorts and connections")
+        say("\nAnswers" if self.kubernetes else "\nPorts and connections")
         checks = Checks(say)
         self.check_answers(checks, answers, previous)
         if checks.errors:
@@ -862,17 +897,26 @@ class Installer:
         if answers.yes("web", "open-firewall"):
             say("  - open port %s in firewalld, if firewalld runs" % answers.get("web", "port"))
 
+    def admin_hash(self, password):
+        """The current hash if it is the hash of this password. A new salt changes the secret and restarts the bridge."""
+        try:
+            current = self.current_secret(ADMIN_HASH)
+            salt = bytes.fromhex(current.split("}")[-1])[:16]
+        except (InstallError, OSError, ValueError):
+            return password_hash(password)
+        return current if password_hash(password, salt) == current else password_hash(password)
+
     def secrets(self, answers, given, new_database):
         """All secrets for the role: the given passwords, and the current values of the others."""
         values = {}
         for name in password_names(answers):
             if name == "ADMIN_PASSWORD":
-                values[ADMIN_HASH] = password_hash(given[name]) if name in given else self.current_secret(ADMIN_HASH)
+                values[ADMIN_HASH] = self.admin_hash(given[name]) if name in given else self.current_secret(ADMIN_HASH)
             else:
                 values[name] = given[name] if name in given else self.current_secret(name)
         if answers.get("database", "type") == "container":
             values["DB_PASSWORD"] = secrets.token_urlsafe(32) if new_database else self.current_secret("DB_PASSWORD")
-        database = values.pop("DB_PASSWORD")
+        database = values.pop("DB_PASSWORD", None)
         return {"secrets": values, "database_password": database}
 
     def apply(self, answers, given, new_database):
@@ -1009,13 +1053,11 @@ class Installer:
             for line in f.read().splitlines()[-25:]:
                 say("  | " + line)
         journal = self.system.run(["journalctl", "-u", "omb.service", "-n", "400", "--no-pager", "-o", "cat"]).stdout
-        # The cause is above the long Java stack trace and between the messages of Podman.
-        lines = [line for line in journal.splitlines()
-                 if line.strip() and not re.match(r"\s+(at |\.\.\. \d+)|time=|[0-9a-f]{64}$|.* container (died|remove|create|init|start) ", line)]
+        lines = important_lines(journal)
         if lines:
             say("\nLast lines of the bridge (journalctl -u omb):")
-            for line in lines[-20:]:
-                say("  | " + line[:400])
+            for line in lines:
+                say("  | " + line)
 
     # Update
 
@@ -1079,13 +1121,19 @@ class Installer:
             raise InstallError("version %s is installed, and this installer has the older version %s. Read the release notes. "
                                "To install the older version, add --allow-older" % (old, new))
         self.refuse_other_postgres(state)
-        answers.complete()
+        answers.complete(self.databases)
         if state["status"] != "installed":
             checks.warn("the last run did not end (%s)" % state["status"])
         self.check_old_images(checks, state)
         self.check_answers(checks, answers, answers)
         if checks.errors:
             raise InstallError("%d check(s) failed. Nothing changed" % checks.errors)
+        self.show_update_plan(answers, old)
+        if self.confirmed(yes, "update"):
+            self.apply_update(state, answers, old)
+
+    def show_update_plan(self, answers, old):
+        say, new = self.terminal.say, self.release.version
         container = answers.get("database", "type") == "container"
         say("\nThe installer will do this:")
         say("  - %s the images of version %s" % ("load" if self.release.offline else "download", new))
@@ -1096,8 +1144,6 @@ class Installer:
         say("  - go back to version %s if version %s does not become healthy" % (old, new))
         if not container:
             say("The installer makes no dump of the external database. Make a backup of it first.")
-        if self.confirmed(yes, "update"):
-            self.apply_update(state, answers, old)
 
     def apply_update(self, state, answers, old):
         say, new = self.terminal.say, self.release.version
@@ -1432,7 +1478,18 @@ def arguments(argv):
     p = sub.add_parser("uninstall", parents=[remote], help="remove the bridge")
     p.add_argument("--yes", action="store_true", help="remove the bridge without a question")
     p.add_argument("--delete-data", action="store_true", help="also delete the database, the configuration and the dumps")
+    for command in sub.choices.values():
+        group = command.add_argument_group("Kubernetes")
+        group.add_argument("--kubernetes", action="store_true", help="install on Kubernetes with helm and kubectl")
+        group.add_argument("--context", help="context of kubectl (default: the current context)")
+        group.add_argument("--namespace", default="omb", help="default: omb")
+        group.add_argument("--release", default="omb", help="name of the Helm release (default: omb)")
+        group.add_argument("--wait-minutes", type=int, default=10, help="time for the start of the bridge (default: 10)")
     args = parser.parse_args(argv)
+    if args.kubernetes and args.host:
+        parser.error("--kubernetes runs on this computer. Do not use --host with it")
+    if not args.kubernetes and (args.context, args.namespace, args.release, args.wait_minutes) != (None, "omb", "omb", 10):
+        parser.error("--context, --namespace, --release and --wait-minutes need --kubernetes")
     if not args.host and (args.user or args.port):
         parser.error("--user and --port need --host")
     if args.command == "install" and args.yes and not args.answers:
@@ -1452,6 +1509,19 @@ def read_answers(path):
         raise InstallError("cannot read the answer file: %s" % error)
 
 
+def run(installer, args, answers, given):
+    if args.command == "check":
+        installer.check(answers)
+    elif args.command == "update":
+        # A closed SSH connection sends SIGHUP. The update then goes back to the old version.
+        with handled_signals((signal.SIGHUP, signal.SIGTERM), stopped):
+            installer.update(args.yes, args.allow_older)
+    elif args.command == "uninstall":
+        installer.uninstall(args.yes, args.delete_data)
+    else:
+        installer.install(answers, given, args.yes)
+
+
 def main(argv=None):
     args = arguments(argv)
     try:
@@ -1459,7 +1529,7 @@ def main(argv=None):
         answers = read_answers(args.answers) if getattr(args, "answers", None) else None
         given = {}
         if args.command == "install" and answers:
-            answers.complete()
+            answers.complete(("external", "cloudnativepg") if args.kubernetes else Installer.databases)
             if args.passwords_stdin:
                 given = json.loads(sys.stdin.readline())
             else:
@@ -1468,22 +1538,21 @@ def main(argv=None):
             return Remote(release, args.host, args.user, args.port).execute(
                 args.command, answers, given, getattr(args, "yes", False),
                 ["--" + o.replace("_", "-") for o in ("allow_older", "delete_data") if getattr(args, o, False)])
+        if args.kubernetes:
+            import omb_install_kubernetes
+            installer = omb_install_kubernetes.KubernetesInstaller(
+                release, args.context, args.namespace, args.release, args.wait_minutes)
+            if args.command == "status":
+                return 0 if installer.status() else 1
+            run(installer, args, answers, given)
+            return 0
         installer = Installer(release)
         if args.command == "status":
             return 0 if installer.status() else 1
         if not installer.system.is_root():
             raise InstallError("run omb-install with sudo")
         with lock():
-            if args.command == "check":
-                installer.check(answers)
-            elif args.command == "update":
-                # A closed SSH connection sends SIGHUP. The update then goes back to the old version.
-                with handled_signals((signal.SIGHUP, signal.SIGTERM), stopped):
-                    installer.update(args.yes, args.allow_older)
-            elif args.command == "uninstall":
-                installer.uninstall(args.yes, args.delete_data)
-            else:
-                installer.install(answers, given, args.yes)
+            run(installer, args, answers, given)
     except InstallError as error:
         print("ERROR: %s" % error, file=sys.stderr)
         return 1
@@ -1492,6 +1561,3 @@ def main(argv=None):
         return 130
     return 0
 
-
-if __name__ == "__main__":
-    sys.exit(main())
