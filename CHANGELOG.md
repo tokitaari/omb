@@ -20,6 +20,8 @@ change.
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-22
+
 ### Added
 - The test lab installer `dev/testlab/testlab.py` installs a test scenario with one command (#76).
   The first scenarios are `loopback` and `network-fault`. Guide: `docs/testing/testlab.md`.
@@ -920,7 +922,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.9...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.10...HEAD
+[0.3.10]: https://github.com/tokitaari/omb/compare/0.3.9...0.3.10
 [0.3.9]: https://github.com/tokitaari/omb/compare/0.3.8...0.3.9
 [0.3.8]: https://github.com/tokitaari/omb/compare/0.3.7...0.3.8
 [0.3.7]: https://github.com/tokitaari/omb/compare/0.3.6...0.3.7
