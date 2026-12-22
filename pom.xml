@@ -29,6 +29,8 @@
     <ibm-mq.version>10.0.1.0</ibm-mq.version>
     <htmx.version>4.0.2</htmx.version>
     <proton-j.version>0.35.0</proton-j.version>
+    <!-- Spring Boot 4.2.0 brings Tomcat 11.0.27, which has CVE-2026-118028 (critical). Remove when Spring Boot brings 11.0.29 or later. -->
+    <tomcat.version>11.0.29</tomcat.version>
   </properties>
 
   <dependencyManagement>

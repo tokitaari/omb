@@ -85,6 +85,10 @@ change.
   messages passed it. Restart the `servicebus` container to load the changed emulator
   configuration.
 
+### Security
+- Tomcat 11.0.29 instead of 11.0.27 (#81). Tomcat 11.0.27 of Spring Boot 4.2.0 has the critical
+  vulnerability CVE-2026-118028. The vulnerability scan of the release stopped on it.
+
 ## [0.3.9] - 2026-12-21
 
 ### Added
