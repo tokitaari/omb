@@ -2395,3 +2395,8 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 - Class: `dev.LoopbackSetupTest` (test `theServiceBusPairUsesSessions`).
 - Expected: the routes of DPCU3 in `config/loopback-test.yml`, `dev/loadtest/routes-retry-forever.yml` and `dev/netfault/omb-vm-vars.yml` have `sessions: true`. The emulator subscription `asb_from_DPCU3` requires sessions.
 - First run: failed before the correction. In the third 12-hour network fault test, DPCU3 seq 3635 arrived 60 s late after the planned restart of the bridge. Service Bus gave it again only when its lock expired.
+
+### T-263 Live check: order with bursts and restarts
+- Manual: a 14-minute load test with the bridge in the Rocky 9 container `omb-vm`, with DPCU3 on sessions. It had 4 bursts of 300 messages for each pair and 3 restarts of the bridge.
+- Expected: no lost, duplicate or out-of-order messages.
+- Result (2026-12-22): passed. 5,320 messages, 0 lost, 0 duplicates, 0 out of order. After a restart, the bridge gave back one DPCU3 message that arrived during the stop.
