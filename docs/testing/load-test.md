@@ -50,6 +50,18 @@ setup"):
 7. After the traffic, the test waits until all messages arrived, or until no message arrived for
    5 minutes. Then it compares what it sent with what arrived.
 
+```mermaid
+flowchart TB
+    lt["loadtest.py"] -- "1. writes files" --> to["smb_to_DPCUn"]
+    to --> bridge["Bridge"]
+    bridge <--> broker["IBM MQ, RabbitMQ<br/>or Service Bus"]
+    bridge --> from["smb_from_DPCUn"]
+    from -- "2. reads and removes" --> lt
+    lt -- "3. results" --> res["summary.json,<br/>report.md, charts"]
+    plan["Failure plan<br/>(optional)"] -. "kill, pause, restart" .-> broker
+    plan -. "kill, stop, restart" .-> bridge
+```
+
 The messages have different sizes:
 
 - 80 % have 200 bytes to 4 KB.
@@ -211,6 +223,12 @@ Each result folder has these files:
 | `events.csv` | Start and stop of the traffic and of each failure step |
 | `omb-<n>.log` | Log of each start of the bridge |
 | `*.png` | Graphs: throughput, latency, backlog, bridge memory, container memory, dead letters |
+
+Examples from a failure test of 47 minutes. A dashed line is a step of the failure plan:
+
+![Throughput graph of a failure test](../images/report-failures-throughput.png)
+
+![Latency graph of a failure test](../images/report-failures-latency.png)
 
 To make the report again from the files, run:
 

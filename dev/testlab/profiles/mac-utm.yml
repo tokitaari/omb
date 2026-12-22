@@ -1,0 +1,14 @@
+# Profile: the bridge in a UTM VM on a Mac, the brokers in Docker Desktop on the same Mac.
+# Copy this file to ~/.omb-testlab/default.yml and change the addresses (see docs/testing/testlab.md).
+bridge:
+  # The SSH name of the VM in ~/.ssh/config.
+  ssh: omb-vm
+  # The address of the VM. The Mac reads the health and the metrics of the bridge from it.
+  address: 192.168.64.5
+  # ask: the installer asks one time for the sudo password of your user in the VM.
+  become: ask
+brokers:
+  # local: Docker on the computer that runs the installer.
+  host: local
+  # The address of the Mac for the VM. In UTM (shared network), the Mac is 192.168.64.1.
+  address: 192.168.64.1

@@ -38,6 +38,8 @@ class DocsStyleTest {
             Path.of("docs/testing/rhel-vm.md"),
             Path.of("docs/testing/load-test.md"),
             Path.of("docs/testing/network-fault-test.md"),
+            Path.of("docs/testing/testlab.md"),
+            Path.of("docs/testing/testlab-vmware.md"),
             Path.of("docs/testing/test-catalog.md"),
             Path.of("deploy/ansible/README.md"),
             Path.of("deploy/ansible/CHANGELOG.md"),

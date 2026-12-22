@@ -1,0 +1,13 @@
+# Profile: a Rocky Linux 9 container with systemd in place of the bridge VM, the brokers in Docker
+# on the same computer. Start the container with dev/netfault/container-vm.sh first. It is for a
+# short check without a VM. SELinux is not enforcing, and tc netem works only when the kernel of the
+# Docker host has the module sch_netem.
+bridge:
+  container: omb-vm
+brokers:
+  host: local
+  # The gateway of the Docker network, as the container sees it (docker network inspect bridge).
+  address: 172.17.0.1
+ansible-vars:
+  # The container has no kernel modules of its own. A missing tc netem gives only a warning.
+  testlab_require_netem: false

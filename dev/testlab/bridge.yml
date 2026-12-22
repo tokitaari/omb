@@ -1,0 +1,90 @@
+# The bridge host part of the test scenario installer dev/testlab/testlab.py (see
+# docs/testing/testlab.md). The installer starts this playbook with one action:
+#
+#   install    install the bridge with the role omb_rhel, the fault helper and the state file
+#   uninstall  stop and remove the bridge, its database, its units, secrets and files
+#   start      start the bridge and wait until it is ready
+#   stop       stop the bridge
+#   reset      delete the database volume, then start the bridge with an empty database
+#   rhel-prepare  copy the release to the bridge host for its VM test (scenario rhel-cis)
+#
+# The installer gives the variables of the scenario (from the release tag) and testlab-vars.json.
+- name: Test lab on the bridge host
+  hosts: omb
+  become: true
+  vars:
+    testlab_state_file: /var/lib/omb-testlab/state.json
+    # Stop with an error when the kernel has no tc netem after a restart of the VM.
+    testlab_require_netem: true
+    # Remove the image of the old version when the version changes or on uninstall.
+    testlab_remove_images: true
+    testlab_purge: false
+    testlab_sudo_rule: false
+    testlab_release_dir: /var/lib/omb-testlab/release
+    testlab_container: "{{ ansible_facts['virtualization_type'] in ['docker', 'podman', 'container', 'containerd'] }}"
+  handlers:
+    - name: Restart chrony
+      ansible.builtin.systemd_service:
+        name: chronyd.service
+        state: restarted
+
+  tasks:
+    - name: Check the action
+      ansible.builtin.assert:
+        that:
+          - testlab_action in ['install', 'uninstall', 'start', 'stop', 'reset', 'rhel-prepare']
+        fail_msg: testlab_action must be install, uninstall, start, stop, reset or rhel-prepare.
+        quiet: true
+
+    - name: Remove the installation
+      ansible.builtin.include_tasks: tasks/uninstall.yml
+      when: testlab_action == 'uninstall'
+
+    - name: Install the bridge with the role omb_rhel of the release
+      ansible.builtin.include_role:
+        name: tokitaari.omb.omb_rhel
+      when: testlab_action == 'install'
+
+    - name: Restart the bridge now when the role changed its configuration
+      ansible.builtin.meta: flush_handlers
+
+    - name: Prepare the host for the load test
+      ansible.builtin.include_tasks: tasks/loadtest-host.yml
+      when: testlab_action == 'install' and (testlab_sudo_rule | bool or testlab_netfault | bool)
+
+    - name: Install the fault helper
+      ansible.builtin.include_tasks: tasks/netfault.yml
+      when: testlab_action == 'install' and testlab_netfault | bool
+
+    - name: Stop the bridge
+      ansible.builtin.systemd_service:
+        name: omb.service
+        state: stopped
+      when: testlab_action in ['stop', 'reset']
+
+    - name: Delete the database
+      ansible.builtin.include_tasks: tasks/reset-database.yml
+      when: testlab_action == 'reset'
+
+    - name: Start the bridge
+      ansible.builtin.systemd_service:
+        name: omb.service
+        state: started
+      when: testlab_action in ['start', 'reset']
+
+    - name: Wait until the bridge is ready
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ omb_management_port | default(8081) }}/actuator/health/readiness"
+      register: testlab_ready
+      until: testlab_ready.status == 200
+      retries: 90
+      delay: 2
+      when: testlab_action in ['install', 'start', 'reset']
+
+    - name: Copy the release for its VM test
+      ansible.builtin.include_tasks: tasks/rhel-prepare.yml
+      when: testlab_action == 'rhel-prepare'
+
+    - name: Write the state file
+      ansible.builtin.include_tasks: tasks/state.yml
+      when: testlab_action in ['install', 'rhel-prepare']

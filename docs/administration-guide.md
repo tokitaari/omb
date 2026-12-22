@@ -213,6 +213,34 @@ cannot apply a change. You must be an admin.
 5. Click *Apply* and write a comment. The draft becomes a new version.
 6. Make sure that the overview shows the changed routes as *Started*.
 
+The route form changes one route of the draft:
+
+![Route form of the configuration editor](images/ui-config-route-form.png)
+
+*Validate* shows the changes and the diff to the active version:
+
+![Result of Validate with a diff](images/ui-config-validate.png)
+
+The list of versions is at the end of the page. *show* opens a version with its diff and the
+button to restore it:
+
+![List of configuration versions](images/ui-config-versions.png)
+
+![One version with its changes to the previous version](images/ui-config-version-diff.png)
+
+```mermaid
+flowchart LR
+    draft["Draft:<br/>forms, YAML or JSON,<br/>Import file"] --> val["Validate:<br/>errors or diff"]
+    val -- "errors" --> draft
+    val --> test["Test connections"]
+    test -- "failed" --> draft
+    test --> apply["Apply with a comment"]
+    apply --> ver[("New version")]
+    ver --> run["Changed routes start again,<br/>other routes continue"]
+    run -- "a route cannot start:<br/>HTTP 409, old routes stay" --> draft
+    ver -. "restore an earlier version" .-> ver
+```
+
 Notes:
 
 - The export links download the active configuration.
@@ -229,6 +257,8 @@ The RabbitMQ and IBM MQ connection forms have a TLS section:
 - The password references.
 - *Verify the host name*.
 - For IBM MQ: the cipher suite and the peer name.
+
+![RabbitMQ connection form with the TLS section](images/ui-config-tls.png)
 
 The connection lists show how each connection uses TLS, also the `default` connections.
 
@@ -342,6 +372,10 @@ Use local users for scripts and emergency access. Use OIDC for persons.
    [configuration reference](configuration-reference.md#oidc-login)).
 5. Deploy the change. The login page then shows "Log in with <client-name>".
 
+![Login page with OIDC and local users](images/ui-login.png)
+
+*The login page with OIDC (Keycloak) and the form for local users.*
+
 ## Stop and start a route
 
 You must be an operator.
@@ -351,6 +385,10 @@ You must be an operator.
 
 A stopped route reads no messages. It stays stopped after a restart of the bridge, until a user
 starts it again.
+
+![Routes table with one stopped route](images/ui-route-stopped.png)
+
+*The route DPCU3-asb-to-smb is stopped. The button *Start* starts it again.*
 
 ## Handle dead letters
 
@@ -366,6 +404,15 @@ of the route. The alert `OmbDeadLetters` starts. You must be an operator.
    - Click *Resend*. The bridge sends the message back to the end of the source of the route.
    - Click *Delete*.
    - Click *Download* to keep a copy of the original bytes.
+
+![Dead letters of a route](images/ui-dead-letters.png)
+
+*The dead letters of a route, with the failure reason and the content.*
+
+The page shows binary content as a hex dump. The table under the content shows the headers of
+the dead letter:
+
+![A binary dead letter as hex dump with its headers](images/ui-dead-letter-hex.png)
 
 The audit log keeps each view, download, resend and delete. For more data about dead letters,
 refer to the [configuration reference](configuration-reference.md#dead-letters).
@@ -384,7 +431,15 @@ refer to the [configuration reference](configuration-reference.md#dead-letters).
    `kubectl rollout restart deployment/<release>`.
 6. Look at the login page and the overview in light and dark mode.
 
+![Overview with customer branding in light and dark mode](images/ui-branding.png)
+
+*The example branding of `config/branding-example.yml`: logo, colors and the environment badge, in light mode (top) and dark mode (bottom).*
+
 ## Monitor the bridge
+
+The overview shows the state of the connections and of each route, with its counters:
+
+![Overview with connections and routes](images/ui-overview.png)
 
 | What | Where |
 |---|---|
@@ -397,6 +452,10 @@ refer to the [configuration reference](configuration-reference.md#dead-letters).
 Important metrics: `omb_dead_letters_total`, `omb_dead_letters_expired_total`,
 `omb_done_files_expired_total`, `omb_tls_certificate_expiry_seconds`,
 `omb_smb_clock_offset_seconds`, `camel_exchanges_succeeded_total`.
+
+The audit log shows each login and each change, with user and result:
+
+![Audit log](images/ui-audit-log.png)
 
 ## Update and roll back
 

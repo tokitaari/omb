@@ -10,12 +10,21 @@
 # Prerequisites: docker, ansible-playbook with the collections containers.podman, ansible.posix and
 # community.docker, the images omb-e2e/rocky9-netfault (see dev/netfault/Dockerfile.rocky9),
 # ghcr.io/tokitaari/omb:<version> and the PostgreSQL image of the role defaults.
-# Usage: dev/netfault/container-vm.sh [<omb version>]   (default: the version in pom.xml)
+# With --start-only, the script starts the container and loads the images of all given versions.
+# It does not install the bridge. The test lab installer then installs it with the profile
+# dev/testlab/profiles/container.yml (see docs/testing/testlab.md).
+# Usage: dev/netfault/container-vm.sh [--start-only] [<omb version> ...]   (default: the version in pom.xml)
 # Then: python3 dev/loadtest/loadtest.py ... --fault-cmd "docker exec omb-vm" --bridge-url http://<address>:8081
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-VERSION=${1:-$(dev/release.sh version)}
+START_ONLY=0
+if [ "${1:-}" = "--start-only" ]; then
+  START_ONLY=1
+  shift
+fi
+[ $# -gt 0 ] || set -- "$(dev/release.sh version)"
+VERSION=$1
 HOST=omb-vm
 IMAGE=${HOST_IMAGE:-omb-e2e/rocky9-netfault}
 PG_IMAGE=$(sed -n 's/^omb_postgres_image: //p' deploy/ansible/roles/omb_rhel/defaults/main.yml)
@@ -31,11 +40,18 @@ for _ in $(seq 30); do on systemctl is-system-running >/dev/null 2>&1 && break; 
 BROKER_HOST=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.Gateway}}{{end}}' "$HOST")
 ADDRESS=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$HOST")
 
-docker save "ghcr.io/tokitaari/omb:$VERSION" | on podman load -q >/dev/null
+for version in "$@"; do
+  docker save "ghcr.io/tokitaari/omb:$version" | on podman load -q >/dev/null
+done
 # The role refers to the PostgreSQL image by digest. The container gets the local copy under its tag.
 docker image inspect "${PG_IMAGE%@*}" >/dev/null 2>&1 || docker tag "$PG_IMAGE" "${PG_IMAGE%@*}"
 docker save "${PG_IMAGE%@*}" | on podman load -q >/dev/null
 pg_id=$(on podman image inspect --format '{{.Id}}' "${PG_IMAGE%@*}")
+if [ "$START_ONLY" = 1 ]; then
+  echo "container $HOST ready: address $ADDRESS, broker host $BROKER_HOST"
+  echo "profile values: bridge.address $ADDRESS, brokers.address $BROKER_HOST, ansible-vars omb_postgres_image $pg_id"
+  exit 0
+fi
 docker cp dev/netfault/omb-netfault.sh "$HOST:/usr/local/sbin/omb-netfault"
 on sh -c "echo 'OMB_NETFAULT_HOST=$BROKER_HOST' > /etc/omb-netfault.conf"
 

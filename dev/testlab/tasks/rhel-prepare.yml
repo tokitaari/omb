@@ -1,0 +1,18 @@
+# Copies the complete release tag to the bridge host for its VM test e2e/rhel-vm-test.sh.
+- name: Remove an old copy of a release
+  ansible.builtin.file:
+    path: "{{ testlab_release_dir }}"
+    state: absent
+
+- name: Create the folder of the release
+  ansible.builtin.file:
+    path: "{{ testlab_release_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Extract the release
+  ansible.builtin.unarchive:
+    src: "{{ testlab_release_archive }}"
+    dest: "{{ testlab_release_dir }}"

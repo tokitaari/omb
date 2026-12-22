@@ -1,0 +1,45 @@
+# Installs the fault helper omb-netfault of the network fault test. These are the steps "Prepare
+# the VM" of docs/testing/network-fault-test.md.
+- name: Install tc, nftables and the kernel modules of tc netem
+  ansible.builtin.dnf:
+    name: [kernel-modules-extra, iproute-tc, nftables]
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat' and not testlab_container
+
+- name: Install the fault helper
+  ansible.builtin.copy:
+    src: "{{ testlab_netfault_helper }}"
+    dest: /usr/local/sbin/omb-netfault
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Give the helper the address of the broker host
+  ansible.builtin.copy:
+    content: "OMB_NETFAULT_HOST={{ testlab_broker_address }}\n"
+    dest: /etc/omb-netfault.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Test tc netem
+  ansible.builtin.shell: /usr/local/sbin/omb-netfault teardown && /usr/local/sbin/omb-netfault check
+  register: testlab_netem
+  changed_when: false
+  failed_when: false
+
+# New kernel modules need the kernel of the same version. dnf can install a newer kernel.
+- name: Restart the VM when tc netem is missing
+  ansible.builtin.reboot:
+    msg: The test lab restarts the VM for the kernel modules of tc netem.
+  when: "'netem: ok' not in testlab_netem.stdout and testlab_require_netem | bool and not testlab_container"
+
+- name: Test tc netem again
+  ansible.builtin.shell: /usr/local/sbin/omb-netfault teardown && /usr/local/sbin/omb-netfault check
+  register: testlab_netem
+  changed_when: false
+  failed_when: "'netem: ok' not in testlab_netem.stdout and testlab_require_netem | bool"
+
+- name: Show the result of the netem test
+  ansible.builtin.debug:
+    msg: "{{ testlab_netem.stdout | default('') }} {{ testlab_netem.stderr | default('') }}"

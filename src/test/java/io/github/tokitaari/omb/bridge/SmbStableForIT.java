@@ -18,7 +18,7 @@ import org.springframework.test.context.DynamicPropertySource;
  * <p>
  * The clock check of the bridge reads the time of the real Samba server (T-252).
  * <p>
- * An older file that changes while it waits stops the newer files, so the order stays (T-260).
+ * An older file that changes while it waits stops the newer files, so the order stays (T-278).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=slow-files",
@@ -85,7 +85,7 @@ class SmbStableForIT {
         assertThat(clockCheck.warning("test")).isNull();
     }
 
-    /** T-260 */
+    /** T-278 */
     @Test
     void newerFilesWaitForAnOlderFileThatChanges() throws InterruptedException {
         java.time.Instant first = java.time.Instant.now().minusSeconds(60);

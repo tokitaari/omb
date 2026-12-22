@@ -24,6 +24,27 @@ the native MQI possibly do not understand this header.
    messages. Thus the bridge writes no RFH2 header. With `message-format: jms` on an endpoint,
    the bridge keeps the JMS format.
 
+```mermaid
+sequenceDiagram
+    participant S as Source
+    participant B as Bridge route
+    participant D as PostgreSQL
+    participant T as Target
+    S->>B: message with source id
+    B->>D: is the id known?
+    alt id is known
+        D-->>B: yes
+        B->>S: acknowledge (duplicate, not sent)
+    else id is new
+        D-->>B: no
+        B->>T: send
+        T-->>B: accepted
+        Note over B,D: A crash here gives a<br/>duplicate at the target
+        B->>D: store the id
+        B->>S: acknowledge
+    end
+```
+
 ## Consequences
 
 - PostgreSQL is necessary at runtime. The bridge does not start without it.

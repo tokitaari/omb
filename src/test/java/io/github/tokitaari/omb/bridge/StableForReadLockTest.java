@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
  * An SMB source reads a file only when its size and time stayed the same for {@code stable-for},
  * measured with the timer of the bridge. The clock of the file server has no effect. An older file
  * that waits stops the newer files of the same poll, so the order stays.
- * See docs/testing/test-catalog.md (T-250, T-260, T-261).
+ * See docs/testing/test-catalog.md (T-250, T-278, T-279).
  */
 class StableForReadLockTest {
 
@@ -134,7 +134,7 @@ class StableForReadLockTest {
         assertThat(noWait.acquireExclusiveReadLock(null, file("a.txt", 10, 0), null)).isTrue();
     }
 
-    /** T-260 */
+    /** T-278 */
     @Test
     void anOlderFileThatChangedStopsTheNewerFilesOfThePoll() throws Exception {
         long now = System.currentTimeMillis();
@@ -158,7 +158,7 @@ class StableForReadLockTest {
         assertThat(acquire(file("c.txt", 10, now + 2))).isTrue();
     }
 
-    /** T-260 */
+    /** T-278 */
     @Test
     void aNewOlderFileStopsTheNewerFilesOfThePoll() throws Exception {
         long now = System.currentTimeMillis();
@@ -176,7 +176,7 @@ class StableForReadLockTest {
         assertThat(acquire(file("b.txt", 10, now + 1))).isTrue();
     }
 
-    /** T-260 */
+    /** T-278 */
     @Test
     void theStopEndsWithThePollEvenWhenTheWaitingFileIsGone() throws Exception {
         long now = System.currentTimeMillis();
@@ -190,7 +190,7 @@ class StableForReadLockTest {
         assertThat(acquire(file("b.txt", 10, now + 1))).isTrue();
     }
 
-    /** T-261 */
+    /** T-279 */
     @Test
     void aFileThatAppearsAfterNewerFilesWereReadGivesAWarning() throws Exception {
         ch.qos.logback.classic.Logger logger =

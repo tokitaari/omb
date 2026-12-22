@@ -1,0 +1,5 @@
+# ansible-lint settings for the playbook of the test lab (same rules as the collection).
+profile: production
+skip_list:
+  # The playbook includes the role omb_rhel, which shares the omb_ variables on purpose.
+  - var-naming[no-role-prefix]

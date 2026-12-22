@@ -2379,24 +2379,132 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 - Expected: a container with 0 bytes or no value in `docker stats`, or a missing container, gives no point. The line of the chart has a gap there. Samples without container data are left out.
 - First run: failed before the correction. Before, a stopped container showed 0 MiB. Check: the report of the 60-minute cloud run shows a gap for IBM MQ after `kill ibmmq`.
 
+## Test lab installer
+
+The tests are in `dev/testlab/tests`. Run them with `python3 -m unittest discover -s dev/testlab/tests`.
+The tests of the installer use a fake command runner. They need no SSH, Docker or Ansible.
+
+### T-260 A profile names the bridge host and the broker host
+- Class: `test_testlab.ProfileTest`.
+- Expected: three profiles load with the correct values: SSH bridge with local brokers, SSH bridge with a broker VM, and a container bridge. A container needs no `sudo` password. The broker VM reaches the bridge over SSH with `bridge.address` when `ssh-from-brokers` is not set. The installer refuses these profiles and tells the reason: no bridge or broker address, both `ssh` and `container`, a wrong `become` value, an unknown key. The installer looks for a profile name first in `~/.omb-testlab/`, then in `dev/testlab/profiles/`. The three example profiles load.
+- First run: failed before the installer existed (no module `testlab`).
+
+### T-261 The scenarios of the installer
+- Class: `test_testlab.ScenarioTest`.
+- Expected: `list` shows `api-load`, `failures`, `loopback`, `network-fault`, `rhel-cis` and `soak`. `loopback` and `network-fault` use the variables `dev/netfault/omb-vm-vars.yml` of the release and need 0.3.8 or later. Only `network-fault` installs the fault helper. Its default mode `check` takes 20 minutes, `full` takes 12 hours, and `check-basic` has no delay, loss or rate. An unknown scenario gives the list of the scenarios.
+- First run: failed before the scenario files existed.
+
+### T-262 The default version is the newest release
+- Class: `test_testlab.VersionTest`.
+- Expected: without `--version`, the installer uses the newest release tag by semantic version (0.3.10 is newer than 0.3.9). Tags such as `0.3.10-rc1` and `latest` are not releases. A version without a tag, a version older than the scenario needs and a text that is not a version are refused.
+- First run: failed before the installer existed.
+
+### T-263 A change of version, scenario or profile gives a reinstall
+- Class: `test_testlab.InstallPlanTest`.
+- Expected: the same version, scenario and profile keep the installation. No state file, another version, another scenario, another profile or `--reinstall` give a reinstall. The message tells the reason, for example `version 0.3.8 -> 0.3.9`.
+- First run: failed before the installer existed.
+
+### T-264 Install, cleanup and uninstall run their steps in sequence
+- Classes: `test_testlab.InstallTest`, `test_testlab.CleanupAndUninstallTest`.
+- Expected: a reinstall has these steps: look for a load test, read the state and remove the old installation. Then start the brokers, empty them, install the new version and send one file through each pair. A matching installation is only started and checked. The playbook gets the variables file of the release tag and the address of the broker host. The profile variables win over the scenario. The `sudo` password goes into a file that the installer removes after the command. A container bridge uses the Docker connection of Ansible and no password. A failed check fails the command. A broker VM gets the files of the checkout before the first command. `cleanup` stops the bridge, empties the brokers, creates the shares again, deletes the database and starts the bridge. `uninstall` removes the bridge and the brokers, or with `--bridge-only` only the bridge.
+- First run: failed before the installer existed.
+
+### T-265 No change while a load test runs
+- Class: `test_testlab.RunLockTest`.
+- Expected: while the broker host shows a load test, `install`, `cleanup`, `uninstall` and `run` stop before they change something. They also do not copy files to a broker VM. The message shows the process and tells about `--force`. With `--force`, the installer does not look for a load test. `status` shows the installation and the load test. The check finds a real process with the name `python3 dev/loadtest/loadtest.py`, but not its own `ps` and `grep`.
+- First run: failed before the installer existed.
+
+### T-266 run starts the test of the installed scenario
+- Class: `test_testlab.RunTest`.
+- Expected: `run` refuses a scenario that is not installed. `run loopback` does the check of T-264. `run network-fault` makes the timetable with the values of the mode and starts the load test with `--vm <bridge>` and the bridge address. On a broker VM, the run goes into the background and uses `ssh-from-brokers`. A container bridge uses `--fault-cmd 'docker exec <container>'`. An unknown mode gives the list of the modes.
+- First run: failed before the installer existed.
+
+### T-267 The broker host script makes the correct commands
+- Class: `test_brokers.BrokerScriptTest`.
+- Expected: in a dry run, `up` starts the compose stack with the load test override and runs `dev/loopback-setup.sh`. `clean` deletes all files in the shares, also in `.done`. It clears the IBM MQ queues but not the alias queue. It purges the RabbitMQ queues and creates the Service Bus emulator again. `verify` deletes only the check files. `down` deletes the files and the volumes. `run` makes the timetable with `dev/loadtest/faultplan.py` and starts the load test, in the background with a log file when asked. The last line of the script calls `main` and exits on the same line.
+- First run: the tests were written together with the script. In the live check T-269, the script was changed while it ran the load test. After the run, bash read the changed file and stopped with a syntax error. Now all commands are in the function `main`.
+
+### T-268 The bridge playbook removes the old installation in the correct sequence
+- Class: `test_bridge_playbook.BridgePlaybookTest`.
+- Expected: the removal stops `omb.service`, the database, the backup timer, `omb-network.service` and `omb-postgres-volume.service` before it removes the network and the volume. It removes the faults before the helper. It removes the Quadlet units, `/etc/omb`, the helper, its `sudo` rule and the state file. It keeps the image for a reinstall of the same version. The database reset also stops `omb-postgres-volume.service`. The state file has version, scenario, profile, time and commit, and all users can read it. The `sudo` rule is checked with `visudo`. ansible-lint passes with the production profile.
+- First run: ansible-lint found a task that ran on `changed` (no-handler). The restart of chrony is now a handler.
+
+### T-269 Live check: install, version change, cleanup, run and uninstall with local brokers
+- Manual: the bridge host is the Rocky Linux 9 container `omb-vm` (`dev/netfault/container-vm.sh --start-only 0.3.8 0.3.9`). The brokers run in Docker on the same computer. The profile is `container` with the local image of PostgreSQL.
+- Steps and expected results:
+  1. `install loopback --version 0.3.8` on an empty host: the removal finds nothing, the installation and the check pass.
+  2. The problems of the manual reinstall of 0.3.9 on the Mac are made again. `podman network rm -f omb` removes the network, but systemd keeps `omb-network.service` active. A restart of Samba removes the shares. `.done` has an old file, and `rabbit_dlq_DPCU2` has a message. Then `install network-fault --version 0.3.9` tells `version 0.3.8 -> 0.3.9, scenario loopback -> network-fault`. The check passes. The database has only the keys of the new check. The image of 0.3.8 is removed. The shares and the queues are empty.
+  3. `cleanup` with a new message in `rabbit_dlq_DPCU2`: empty queue, empty shares, new database, the check passes.
+  4. `run network-fault check-basic` (20 minutes, reject, flap and cut): the report shows no loss, no duplicates and no wrong order. During the run, `status` shows the load test and `cleanup` stops with `a load test runs on the broker host`.
+  5. `uninstall`: no Quadlet unit, no `/etc/omb`, no fault helper, no state file, no Podman network `omb`, no volume, no secret, no image of the bridge. The broker containers are removed.
+- Result (2026-12-21): passed. Step 1 took 2 min 43 s, step 2 took 3 min, step 3 took 1 min 24 s. Step 4: 2,752 messages (DPCU1 929, DPCU2 930, DPCU3 893), 0 lost, 0 duplicates, 0 out of order, 0 dead letters. The slowest recovery was 118 s after the cut of the IBM MQ link. The kernel of the cloud host has no tc netem, thus the check used the mode `check-basic`.
+
+### T-270 Live check: a broker host over SSH
+- Manual: the same bridge container. The broker host is the same computer, but the installer reaches it over SSH (port 2222) and uses the folder `omb-testlab-remote`. The profile has `brokers.ssh`.
+- Expected: before the first command, the installer copies the files of the checkout to the folder. `install network-fault` passes. `upgrade` keeps the installation (`keep: version 0.3.9 and scenario network-fault are installed`) and the check passes. `run network-fault check-basic` starts the load test in the background and returns. `status` shows the run, and `install loopback` stops with `a load test runs on the broker host`. The report on the broker host shows no loss, no duplicates and no wrong order.
+- Result (2026-12-21): passed. The installation took 2 min 46 s. `run` returned immediately, and the load test continued on the broker host. The report: 2,752 messages (DPCU1 929, DPCU2 930, DPCU3 893), 0 lost, 0 duplicates, 0 out of order, 0 dead letters.
+
+### T-271 The load test kills the database in the VM
+- Class: `dev/loadtest/tests/test_network_faults.FaultStepTest`, test `test_database_in_the_vm_is_killed_with_systemctl`.
+- Expected: the plan target `omb-postgres` sends `systemctl kill --signal=SIGKILL omb-postgres.service` to the bridge host. After the down time, it sends `systemctl start omb-postgres.service` and waits until the bridge is ready. The report has the step. The plan refuses `pause` and `restart` for `omb-postgres`.
+- First run: failed before the target existed.
+
+### T-272 The failure plan for a bridge in a VM
+- Class: `test_testlab.FailurePlanTest`.
+- Expected: `dev/testlab/plans/failures-vm.txt` is a valid plan. It kills `omb-postgres` and not the `postgres` container of the broker host. It has steps for RabbitMQ, IBM MQ, the Service Bus emulator, Samba and the bridge. All steps end before 47 minutes.
+- First run: failed before the plan existed.
+
+### T-273 The scenario rhel-cis copies the release and starts the VM test
+- Class: `test_testlab.RhelCisTest`.
+- Expected: `install rhel-cis` removes the old installation and copies the archive of the release tag to `/var/lib/omb-testlab/release`. It does not start the brokers. `run rhel-cis` starts `e2e/rhel-vm-test.sh` with `ssh -t <bridge> sudo`, or with `docker exec` for a container. Then it copies `e2e-cis.log` and `cis-results` to `rhel-cis-<version>`. `cleanup` refuses this scenario. The bridge playbook has the action `rhel-prepare`, and the removal also removes the leftovers of the VM test (RabbitMQ, registry, `50-e2e.conf`).
+- First run: failed before the scenario existed.
+
+### T-274 The loopback setup waits for the Samba configuration
+- Class: `LoopbackSetupTest`.
+- Expected: the dry run shows `wait for /etc/samba.conf in the samba container` before the first share `[smb_to_DPCU1]`.
+- First run: in a live check, `brokers.sh up` failed with `awk: /etc/samba.conf: No such file`. The Samba container had started, but it had not yet written its configuration. The test failed before the wait existed.
+
+### T-275 The scenario api-load uses Keycloak on the broker host
+- Class: `test_testlab.ApiLoadTest`, and `test_brokers.BrokerScriptTest` for `up --keycloak` and `run --api`.
+- Expected: `install api-load` starts the brokers with `up --keycloak`. The installer adds the configuration of the scenario to `omb_config` of the release. This is the database mode with the seed file and the users `ada`, `otto` and `vera`. It also has the issuer `http://<broker address>:8180/realms/omb` with the audience `omb-api`. The six routes and their passwords stay. Other scenarios keep the configuration of the release. `run api-load` starts the traffic, waits for its start, then starts `apiload.py` with the bridge address and the Keycloak address of the broker host. The run waits for both and fails when one fails.
+- First run: failed before the scenario existed.
+
+### T-276 Live check: the scenarios failures, soak, api-load and rhel-cis
+- Manual: the bridge host is the Rocky Linux 9 container `omb-vm`, as in T-269. The brokers run in Docker on the same computer. The profile is `container` with the local image of PostgreSQL. The release is 0.3.9.
+- Steps and expected results:
+  1. `install failures`, then `run failures` (47 minutes): each step ends, and the bridge is ready again after it. No message is lost or duplicated.
+  2. `install soak` tells `scenario failures -> soak` and installs again. `run soak check` (10 minutes): no loss, no duplicates and no wrong order.
+  3. `install api-load` starts Keycloak. The bridge has the issuer of the broker host and reads its routes from the database. `run api-load` (20 minutes): no request fails, and no message is lost or duplicated.
+  4. `install rhel-cis` removes the bridge and copies the release to `/var/lib/omb-testlab/release`.
+- Result (2026-12-21): passed, with one known order error.
+  1. The first try stopped with `cannot run omb-netfault on the bridge host`, because the scenario has no fault helper (T-277). After the correction: 5,847 messages (DPCU1 1,966, DPCU2 1,965, DPCU3 1,916), 0 lost, 0 duplicates, 0 dead letters. The database in the VM restarted after each kill, and the bridge was ready after 60 s and 30 s. DPCU3 message 373 arrived 34 s late. The test sent it 4 s before `kill -9` of the bridge. The lock of Service Bus held it back for 60 s. The queues of the loopback setup have no sessions. This is the documented limit of Service Bus without sessions (`docs/configuration-reference.md`, "Strict order needs sessions").
+  2. 694 messages, 0 lost, 0 duplicates, 0 out of order.
+  3. 2,245 messages, 0 lost, 0 duplicates, 0 out of order. 27,365 requests, 0 errors, 13,238 of them with a bearer token of Keycloak. 14 configuration changes. The routes of the scenario retry forever, thus the outage of IBM MQ gave no dead letters, and the resend found none.
+  4. The installation passed. The VM test itself needs a VM with SELinux and was not done in the cloud.
+
+### T-277 The load test needs the fault helper only for network faults
+- Classes: `dev/loadtest/tests/test_network_faults.BridgeHostCheckTest`, and `FaultStepTest` for the cleanup.
+- Expected: before the run, a plan with network faults clears the faults with the helper. A plan without network faults only runs `true` on the bridge host. A failed connection stops the run with `cannot connect to the bridge host`. A wrong clock stops the run. At the end, the cleanup calls the helper only for a plan with network faults.
+- First run: in the live check of the scenario `failures`, the load test stopped with `cannot run omb-netfault on the bridge host`. This scenario has no helper. It only needs `systemctl` for the database in the VM. The tests failed before the change.
+
 ## Order with bursts and restarts
 
-### T-260 An older file that waits stops the newer files
+### T-278 An older file that waits stops the newer files
 - Classes: `bridge.StableForReadLockTest` (tests `anOlderFileThatChangedStopsTheNewerFilesOfThePoll`, `aNewOlderFileStopsTheNewerFilesOfThePoll`, `theStopEndsWithThePollEvenWhenTheWaitingFileIsGone`), `bridge.SmbSourceUriTest` (test `usesTheReadLockOfTheBridgeAndNoFileAge`), `bridge.SmbStableForIT` (test `newerFilesWaitForAnOlderFileThatChanges`).
 - Expected: in a poll, the first file that waits stops all newer files of that poll. The stop ends at the next poll, also when the waiting file is gone. The endpoint has `pollStrategy=#ombStableForPoll-<route>`. With real Samba, an older file that changes its size for 4 s arrives before two newer files.
 - First run: `SmbStableForIT` failed with 0.3.9: the two newer files arrived first. In the third 12-hour network fault test, three burst files arrived 3 to 9 s late: DPCU1 seq 3777, DPCU2 seq 6243 and 6257.
 
-### T-261 The read lock logs a changed file and a file that appears late
+### T-279 The read lock logs a changed file and a file that appears late
 - Class: `bridge.StableForReadLockTest` (test `aFileThatAppearsAfterNewerFilesWereReadGivesAWarning`).
 - Expected: a file that changes while it waits gives one `INFO` line with the old and new size and time. A file that appears after a newer file was read gives a `WARN` line with both names.
 - First run: failed before the correction.
 
-### T-262 The Service Bus pair of the loopback uses sessions
+### T-280 The Service Bus pair of the loopback uses sessions
 - Class: `dev.LoopbackSetupTest` (test `theServiceBusPairUsesSessions`).
 - Expected: the routes of DPCU3 in `config/loopback-test.yml`, `dev/loadtest/routes-retry-forever.yml` and `dev/netfault/omb-vm-vars.yml` have `sessions: true`. The emulator subscription `asb_from_DPCU3` requires sessions.
 - First run: failed before the correction. In the third 12-hour network fault test, DPCU3 seq 3635 arrived 60 s late after the planned restart of the bridge. Service Bus gave it again only when its lock expired.
 
-### T-263 Live check: order with bursts and restarts
+### T-281 Live check: order with bursts and restarts
 - Manual: a 14-minute load test with the bridge in the Rocky 9 container `omb-vm`, with DPCU3 on sessions. It had 4 bursts of 300 messages for each pair and 3 restarts of the bridge.
 - Expected: no lost, duplicate or out-of-order messages.
 - Result (2026-12-22): passed. 5,320 messages, 0 lost, 0 duplicates, 0 out of order. After a restart, the bridge gave back one DPCU3 message that arrived during the stop.

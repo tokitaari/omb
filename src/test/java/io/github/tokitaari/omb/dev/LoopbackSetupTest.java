@@ -134,6 +134,9 @@ class LoopbackSetupTest {
         assertThat(dryRun).contains("    vfs objects =\n", "    ea support = no", "    store dos attributes = no");
         // smbd of the Samba image does not use /etc/samba/smb.conf. Without --configfile, smbcontrol warns.
         assertThat(dryRun).contains("smbcontrol --configfile=/etc/samba.conf smbd reload-config");
+        // The samba image writes its configuration some seconds after the start (T-274).
+        assertThat(dryRun.indexOf("wait for /etc/samba.conf in the samba container")).isNotNegative()
+                .isLessThan(dryRun.indexOf("[smb_to_DPCU1]"));
     }
 
     @Test
@@ -184,7 +187,7 @@ class LoopbackSetupTest {
         assertThat(subscriptions).contains("asb_to_DPCU3/asb_from_DPCU3");
     }
 
-    /** T-262: strict order on Service Bus needs sessions, also after a restart of the bridge. */
+    /** T-280: strict order on Service Bus needs sessions, also after a restart of the bridge. */
     @Test
     void theServiceBusPairUsesSessions() throws IOException {
         for (BridgeRouteDefinition route : config.routes()) {

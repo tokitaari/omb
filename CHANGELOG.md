@@ -20,7 +20,61 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The test lab installer `dev/testlab/testlab.py` installs a test scenario with one command (#76).
+  The first scenarios are `loopback` and `network-fault`. Guide: `docs/testing/testlab.md`.
+- A profile of the installer names the bridge host and the broker host (#76). The bridge host is a
+  VM over SSH or a container. The broker host is Docker on the same computer or a Linux VM over SSH.
+  Thus the tests also run in VMware and other hypervisors, not only in UTM on a Mac.
+- The installer writes the installed version, scenario and profile to the bridge host (#76). When
+  one of them changes, it removes the old installation, empties the shares and queues, deletes the
+  database and installs again. It uses the Ansible collection of the release tag, not a copy that
+  `ansible-galaxy` installed.
+- The removal stops `omb-network.service` and `omb-postgres-volume.service` before it removes the
+  network and the volume (#76). Thus the next start creates them again, also after a manual
+  `podman network rm omb`.
+- The command `cleanup` of the installer empties the shares, the `.done` folders and the queues,
+  and starts the bridge with an empty database (#76). The command `uninstall` removes the bridge,
+  the brokers and the `sudo` rule of the fault helper.
+- No command of the installer changes the setup while a load test runs on the broker host, unless
+  you add `--force` (#76). This also applies to a load test that started without the installer.
+- The scenario `network-fault` has the mode `check-basic`: a check run of 20 minutes with cut,
+  reject and flap only (#76). It works on a bridge host without tc netem.
+- `dev/netfault/container-vm.sh --start-only` starts the Rocky Linux 9 container and loads the
+  images, but does not install the bridge (#76). The installer then installs it with the profile
+  `container`.
+- The installer has the scenarios `soak`, `failures`, `api-load` and `rhel-cis` (#77). `soak` and
+  `failures` do the load tests of `docs/testing/load-test.md` with the bridge in a VM. `api-load`
+  starts Keycloak on the broker host and does the API load test next to the traffic. `rhel-cis`
+  copies the release to the VM and starts the VM test of the role with the CIS scan.
+- The load test can kill the database `omb-postgres` of the role in the VM (#77). The failure plan
+  `dev/testlab/plans/failures-vm.txt` uses it.
+- The new guide `docs/testing/testlab-vmware.md` tells how to make the bridge VM and the broker VM in
+  VMware Fusion, VMware Workstation and ESXi (#77).
+- The guides of the test lab have diagrams (#78). They show the hosts, the message path of the
+  loopback routes, the scenarios, the steps of `install`, the profiles and the VMware setups. GitHub shows the Mermaid diagrams as pictures.
+- The other guides have diagrams too (#79). The README shows the architecture. The configuration
+  reference shows the path of a message, dead letters, SMB sources, the configuration source and
+  the login. The installation guide shows the choice of method, the Kubernetes objects and the
+  Quadlet units. Other diagrams show the configuration editor, the local stack, the load test,
+  the network fault timetable and the VM test. The release flow and duplicate detection also have
+  diagrams.
+- The guides have screenshots (#80). The administration guide shows the login page, the overview,
+  a stopped route, the dead letters and the configuration editor. It also shows the TLS form, the
+  audit log and an example branding. The load and network fault guides show graphs and the recovery table of real
+  runs. The development guide shows the RabbitMQ and IBM MQ consoles.
+
+### Changed
+- The installer adds the `sudo` rule and the chrony setting for each load test scenario, not only
+  for `network-fault` (#77).
+
 ### Fixed
+- `dev/loopback-setup.sh` waits until the Samba container has written its configuration before it
+  adds the shares (#77). Before, a setup immediately after the start of Samba failed.
+- The installer stops when it cannot read the state of the bridge host (#77). Before, an unreachable
+  host was the same as a host without an installation, and the installer started a reinstall.
+- The load test with `--vm` or `--fault-cmd` needs the fault helper `omb-netfault` only for a plan
+  with network faults (#77). A plan with other steps only needs the connection to the bridge host.
 - An SMB source keeps the order of the files again when a file waits (#81). In a poll, an older
   file that is not ready now also stops the newer files. Before, the read lock of 0.3.9 skipped
   only that file, and newer files passed it. In the third 12-hour network fault test, three files

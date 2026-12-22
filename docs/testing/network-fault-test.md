@@ -15,6 +15,9 @@ The test checks the same conditions as the load test (see [load-test.md](load-te
 It also measures the recovery time after each fault and records the warnings and errors of the
 bridge. The test catalog has the results (T-233 to T-240).
 
+The test lab installer can do the preparation, the runs, the updates and the cleanup with one
+command for each step (see [testlab.md](testlab.md)). This guide shows the manual steps.
+
 ## How the test works
 
 | Part | Where it runs |
@@ -227,6 +230,29 @@ You can change the lines:
 python3 dev/loadtest/faultplan.py --duration 12h --seed 7 > target/network-12h-plan.txt
 ```
 
+The timetable has no faults in the first 30 minutes and in the last 60 minutes. A gap of at
+least 10 minutes separates two faults. Example of the first hours:
+
+```mermaid
+gantt
+    title Example of a 12-hour timetable (the first 3 hours)
+    dateFormat HH:mm
+    axisFormat %H:%M
+    section Traffic
+    Constant traffic (1.16 msg/s)   :active, 00:00, 3h
+    section Faults
+    No faults (baseline)            :done, 00:00, 30m
+    delay link-rabbitmq             :crit, 00:41, 8m
+    cut link-ibmmq                  :crit, 01:12, 4m
+    flap link-samba                 :crit, 01:47, 10m
+    restart rabbitmq                :crit, 02:30, 1m
+    section Bursts
+    burst 300                       :milestone, 00:55, 0m
+    burst 200                       :milestone, 02:05, 0m
+```
+
+After the traffic, the test waits until all messages arrived. This is the drain.
+
 Each line has one step: `<at> <action> <target> [<length>] [<name>=<value> ...]`. A burst line is
 `<at> burst all <messages for each pair>`. Use `--help` to see the options, for example `--mix`
 for a different number of faults.
@@ -279,6 +305,12 @@ Mac. It copies the log of the bridge from the VM into this folder:
 The recovery is the time from the end of a fault until all messages that the test sent up to the
 end arrived. The report marks a recovery of more than 2 minutes as **slow**. It marks a fault with
 a missing message as **incomplete**.
+
+Examples from a run of 60 minutes in a container. A red band is a network fault:
+
+![Latency graph with network fault bands](../images/report-network-latency.png)
+
+![Recovery table of the network fault test](../images/report-network-recovery.png)
 
 If the run stops before its end, run the report again on the Mac. It makes the summary from the files of the
 run:

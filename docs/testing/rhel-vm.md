@@ -34,6 +34,17 @@ checks:
   the reason for each rule. The script does T-205 only when OpenSCAP and the SCAP Security Guide
   are installed. The kickstart file installs them.
 
+```mermaid
+flowchart LR
+    ks["Procedure 1:<br/>kickstart install,<br/>CIS Level 2 applied"] --> snap["Copy of the clean VM<br/>(procedure 4)"]
+    snap --> scan1["Procedure 2:<br/>CIS scan before"]
+    scan1 --> role["Role omb_rhel<br/>and checks T-180 to T-186,<br/>T-200, T-203"]
+    role --> scan2["CIS scan after"]
+    scan2 --> cmp{"Rule broken<br/>by the role?"}
+    cmp -- "no" --> ok(["All checks passed"])
+    cmp -- "yes" --> cause["Procedure 3:<br/>find the cause"]
+```
+
 ## Requirements
 
 - A VM with hardware virtualization. A fully emulated VM (QEMU without KVM or without the macOS

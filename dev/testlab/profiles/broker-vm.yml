@@ -1,0 +1,16 @@
+# Profile: the bridge in one VM, the brokers in a second Linux VM with Docker. Use it with VMware
+# Fusion, VMware Workstation, ESXi, vSphere or another hypervisor. The installer runs on a third
+# computer and connects to the two VMs over SSH (see docs/testing/testlab.md).
+bridge:
+  ssh: omb-bridge
+  address: 192.168.10.11
+  become: ask
+  # The SSH target of the bridge VM for the load test on the broker VM. Default: the address above.
+  ssh-from-brokers: tester@192.168.10.11
+brokers:
+  # The SSH name of the broker VM in ~/.ssh/config.
+  ssh: omb-brokers
+  # The address of the broker VM for the bridge VM.
+  address: 192.168.10.12
+  # The folder on the broker VM for the files of the checkout and the results (relative to the home folder).
+  dir: omb-testlab

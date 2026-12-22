@@ -136,9 +136,35 @@ Addresses and logins of the services:
 | Keycloak admin console | http://localhost:8180 | `admin` / `admin` |
 | Azure Service Bus emulator (profile `servicebus`) | `localhost:5673` | connection string in section 7 |
 
+```mermaid
+flowchart TB
+    bridge["Bridge<br/>java -jar or mvn spring-boot:run<br/>ports 8080, 8081"]
+    subgraph compose["docker compose"]
+        pg[("PostgreSQL<br/>5432")]
+        rmq["RabbitMQ<br/>5672, UI 15672"]
+        mq["IBM MQ QM1<br/>1414, console 9443"]
+        smb["Samba<br/>1445"]
+        kc["Keycloak<br/>8180 (profile keycloak)"]
+        sb["Service Bus emulator<br/>5673 (profile servicebus)"]
+        tls["RabbitMQ 5671 and IBM MQ 1415<br/>with TLS (profile tls)"]
+    end
+    bridge --> pg & rmq & mq & smb
+    bridge -.-> kc & sb & tls
+```
+
 When RabbitMQ starts, it makes the user `omb` and the queues `omb.in`, `omb.out`, `omb.files`
 and `omb.to.files` (`dev/rabbitmq/definitions.json`). IBM MQ has the queues `DEV.QUEUE.1`,
 `DEV.QUEUE.2`, `DEV.QUEUE.3` and `DEV.DEAD.LETTER.QUEUE`.
+
+The RabbitMQ management UI shows the queues. After `dev/loopback-setup.sh`, it also shows the
+queues of the loopback setup:
+
+![RabbitMQ management UI with the queues](images/dev-rabbitmq-queues.png)
+
+The IBM MQ web console shows the queue manager `QM1`. In this example, `ibm_dlq_to_DPCU1` has
+three dead letters, and the bridge is connected:
+
+![IBM MQ web console with the queue manager QM1](images/dev-ibmmq-queues.png)
 
 ## 4. Start the bridge
 
@@ -586,4 +612,6 @@ The data is in the containers. This data stays after `stop`, but not after `down
 - [Configuration reference](configuration-reference.md): all configuration keys.
 - [Test catalog](testing/test-catalog.md): all tests and live checks.
 - [Load test](testing/load-test.md): load, soak and failure test of all routes.
+- [Test lab installer](testing/testlab.md): install, update, clean and remove a test scenario with one command.
+- [Test lab in VMware](testing/testlab-vmware.md): make the bridge VM and the broker VM in VMware Fusion, Workstation or ESXi.
 - [Architecture decisions](adr): the decision records.

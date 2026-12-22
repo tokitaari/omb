@@ -1,0 +1,23 @@
+# The installer reads this file to know the installed version, scenario and profile.
+- name: Create the folder of the state file
+  ansible.builtin.file:
+    path: "{{ testlab_state_file | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the state file
+  ansible.builtin.copy:
+    content: "{{ testlab_state | to_nice_json }}\n"
+    dest: "{{ testlab_state_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    testlab_state:
+      version: "{{ testlab_version }}"
+      scenario: "{{ testlab_scenario }}"
+      profile: "{{ testlab_profile }}"
+      installed: "{{ ansible_facts['date_time']['iso8601'] }}"
+      commit: "{{ testlab_commit }}"
