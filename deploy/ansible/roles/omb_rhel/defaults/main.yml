@@ -1,7 +1,11 @@
 ---
 # Image and version of the bridge. The version follows the collection's version.
 omb_image: ghcr.io/tokitaari/omb
-omb_version: "0.3.10"
+omb_version: "0.4.0"
+
+# Install podman and container-selinux with dnf. Set it to false on a host without package source where
+# the packages are installed.
+omb_install_packages: true
 
 # Bridge configuration (omb.smb, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections,
 # omb.routes, ...), written to /etc/omb/application.yml. No passwords here: reference them as

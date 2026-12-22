@@ -18,3 +18,4 @@ e2e/rhel/proxy-ca.crt
 # ansible-lint cache
 .ansible/
 /cis-results/
+e2e/installer/proxy-ca.crt

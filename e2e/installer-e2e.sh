@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# End-to-end test of the installer omb-install (deploy/installer). See docs/testing/test-catalog.md
+# (T-293 to T-297).
+#
+# The script starts new servers as systemd containers (e2e/installer/Dockerfile) and installs the
+# bridge from the archives in ARCHIVES. A RabbitMQ container is the message system.
+#   MODE=online    T-293 install with an answer file, T-294 change and repeat, T-295 failed run
+#   MODE=offline   T-296 install without network access from the offline archive
+#   MODE=ssh       T-297 install from this computer over SSH, with and without a sudo password
+#   MODE=all       all of them (default)
+# Prerequisites: docker, python3, curl, ssh; the host image; the archives of dev/build-installer.py with
+# an image in the registry REGISTRY; and the image rabbitmq:4.4.1-management (RABBIT_IMAGE).
+#   docker run -d -p 5000:5000 registry:3
+#   docker build -t localhost:5000/omb:<version> . && docker push localhost:5000/omb:<version>
+#   dev/build-installer.py --digest <digest of the push> --out target/installer --offline amd64 \
+#     --bridge-source localhost:5000/omb --no-tls-verify
+# Behind a proxy, PROXY is its URL as seen from a container.
+# Usage: MODE=online HOST_IMAGE=omb-e2e/installer-rocky9 e2e/installer-e2e.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION="$(dev/release.sh version)"
+MODE=${MODE:-all}
+HOST_IMAGE=${HOST_IMAGE:-omb-e2e/installer-rocky9}
+RABBIT_IMAGE=${RABBIT_IMAGE:-rabbitmq:4.4.1-management}
+POSTGRES_NAME=${POSTGRES_NAME:-docker.io/library/postgres}
+ARCHIVES=${ARCHIVES:-target/installer}
+GATEWAY=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+REGISTRY=${REGISTRY:-$GATEWAY:5000}
+PROXY=${PROXY:-}
+NAME=omb-installer-$MODE
+FOLDER=/root/omb-installer-$VERSION
+# A password with the characters that a shell, YAML, Jinja and systemd change.
+RABBIT_PASSWORD="r{{ 1+1 }}'\"\$x %n\\ #"
+ADMIN_PASSWORD="admin {{ x }} \$1 %h"
+PASSED=0
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
+
+step() { echo; echo "=== $*"; }
+pass() { echo "PASS: $*"; PASSED=$((PASSED + 1)); }
+fail() { echo "FAIL: $*"; exit 1; }
+# docker exec has the umask 0. A login on a server has 022.
+on() { docker exec -i "$HOST" sh -c 'umask 022; exec "$@"' sh "$@"; }
+address() { docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
+eventually() {
+  local end=$((SECONDS + $1)); shift
+  until "$@" >/dev/null 2>&1; do
+    [ $SECONDS -ge $end ] && return 1
+    sleep 1
+  done
+}
+api() { curl -s --noproxy '*' -u "ops:$ADMIN_PASSWORD" "$@"; }
+rabbit() { curl -sf --noproxy '*' -u "omb:$RABBIT_PASSWORD" -H 'content-type: application/json' "$@"; }
+queue_has() { [ "$(rabbit "http://$(address "$RABBIT"):15672/api/queues/%2F/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["messages"])')" -ge "$2" ]; }
+
+# new_host <name> [docker options]: a new server without Podman, and a RabbitMQ in the same network.
+new_host() {
+  HOST=$1; shift
+  RABBIT=$HOST-rabbitmq
+  docker rm -f "$HOST" "$RABBIT" >/dev/null 2>&1 || true
+  docker run -d --name "$RABBIT" "$@" -e RABBITMQ_DEFAULT_USER=omb -e RABBITMQ_DEFAULT_PASS="$RABBIT_PASSWORD" "$RABBIT_IMAGE" >/dev/null
+  docker run -d --name "$HOST" --hostname bridge01.example.com --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+    --tmpfs /run --tmpfs /run/lock "$@" "$HOST_IMAGE" >/dev/null
+  eventually 60 on systemctl is-active firewalld || fail "the host $HOST did not start"
+  on sh -c 'mkdir -p /etc/containers/registries.conf.d && cat > /etc/containers/registries.conf.d/50-e2e.conf' <<EOF
+[[registry]]
+location = "$REGISTRY"
+insecure = true
+EOF
+  if [ -n "$PROXY" ]; then on sh -c "echo proxy=$PROXY >> /etc/dnf/dnf.conf"; fi
+}
+
+unpack() { docker exec -i "$HOST" tar -xzf - -C /root < "$1"; }
+
+# answers [<port>]: the answer file. The passwords are in files next to it.
+answers() {
+  printf '%s\n' "$RABBIT_PASSWORD" > "$WORK/rabbit"
+  printf '%s\n' "$ADMIN_PASSWORD" > "$WORK/admin"
+  cat > "$WORK/answers.ini" <<EOF
+[database]
+type = container
+[rabbitmq]
+enabled = yes
+host = $(address "$RABBIT")
+password-file = rabbit
+[web]
+port = ${1:-8080}
+admin-user = ops
+admin-password-file = admin
+$2
+EOF
+}
+images() { printf '[images]\nbridge = %s/omb\npostgres = %s\n' "$REGISTRY" "$POSTGRES_NAME"; }
+installer() { on env HTTPS_PROXY="$PROXY" NO_PROXY="$GATEWAY" "$FOLDER/omb-install" "$@"; }
+
+# A message goes through a route that the configuration API makes with the password of the installation.
+check_bridge() {
+  local port=$1 base
+  base=http://$(address "$HOST"):$port
+  [ "$(api -o /dev/null -w '%{http_code}' "$base/api/config/mode")" = 200 ] || fail "the administrator cannot log in"
+  [ "$(curl -s --noproxy '*' -u ops:wrong -o /dev/null -w '%{http_code}' "$base/api/config/mode")" = 401 ] || fail "a wrong password works"
+  eventually 60 rabbit "http://$(address "$RABBIT"):15672/api/overview" || fail "RabbitMQ did not start"
+  for q in e2e.in e2e.out; do rabbit -X PUT "http://$(address "$RABBIT"):15672/api/queues/%2F/$q" -d '{"durable":true}'; done
+  api -f -X PUT -H 'content-type: application/yaml' "$base/api/config?comment=e2e" --data-binary @- >/dev/null <<'EOF' || fail "the route was refused"
+omb:
+  routes:
+    - id: e2e
+      source: {type: rabbitmq, queue: e2e.in}
+      target: {type: rabbitmq, queue: e2e.out}
+EOF
+  rabbit -X POST "http://$(address "$RABBIT"):15672/api/exchanges/%2F/amq.default/publish" \
+    -d '{"properties":{"delivery_mode":2,"message_id":"e2e-1"},"routing_key":"e2e.in","payload":"hello","payload_encoding":"string"}' >/dev/null
+  eventually 60 queue_has e2e.out 1 || fail "the message did not arrive"
+}
+
+no_passwords_on_the_host() {
+  for secret in "$RABBIT_PASSWORD" "$ADMIN_PASSWORD" "$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-db-password 2>/dev/null)"; do
+    if on grep -rqF -- "$secret" /etc/containers /etc/systemd /etc/omb /var/lib/omb-installer /var/log /var/tmp /tmp /root/.ansible /home 2>/dev/null; then
+      fail "a password is in a file of the host"
+    fi
+  done
+}
+
+online() {
+  step "T-293 Install on a new server with an answer file"
+  new_host "$NAME-online"
+  unpack "$ARCHIVES/omb-installer-$VERSION.tar.gz"
+  answers 8080 "$(images)"
+  if on "$FOLDER/omb-install" status >/dev/null; then fail "status is good before the installation"; fi
+  on "$FOLDER/omb-install" check | tee "$WORK/check.log"
+  if on rpm -q podman >/dev/null; then fail "check installed a package"; fi
+  if on test -e /var/lib/omb-installer; then fail "check wrote a file"; fi
+  docker cp -q "$WORK" "$HOST:/root/answers"
+  installer install --answers /root/answers/answers.ini --yes | tee "$WORK/install.log" || fail "the installation failed"
+  grep -q "Web UI: http://bridge01.example.com:8080 (user ops)" "$WORK/install.log" || fail "no web UI address"
+  on rm -rf /root/answers
+  check_bridge 8080
+  no_passwords_on_the_host
+  on firewall-cmd --permanent --list-ports | grep -qw 8080/tcp || fail "port 8080 is not open in firewalld"
+  if on systemctl is-enabled podman-auto-update.timer >/dev/null; then fail "the automatic update is on"; fi
+  on "$FOLDER/omb-install" status || fail "the status is not good"
+  pass "T-293 $(on sh -c '. /etc/os-release && echo $PRETTY_NAME'): packages, images, bridge, administrator, route and status"
+
+  step "T-294 A second run changes the port and keeps the database and the passwords"
+  before=$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-db-password)
+  answers 9090 "$(images)"
+  sed -i '/password-file/d' "$WORK/answers.ini"
+  docker cp -q "$WORK/answers.ini" "$HOST:/root/answers.ini"
+  installer install --answers /root/answers.ini --yes || fail "the second run failed"
+  [ "$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-db-password)" = "$before" ] || fail "the database password changed"
+  base=http://$(address "$HOST"):9090
+  api "$base/api/config?format=yaml" | grep -q "e2e.in" || fail "the route is lost"
+  if on firewall-cmd --list-ports | grep -qw 8080/tcp || on firewall-cmd --permanent --list-ports | grep -qw 8080/tcp; then
+    fail "the old port 8080 is still open in firewalld"
+  fi
+  on firewall-cmd --permanent --list-ports | grep -qw 9090/tcp || fail "port 9090 is not open in firewalld"
+  id=$(on podman inspect --format '{{.Id}}' omb)
+  installer install --answers /root/answers.ini --yes > "$WORK/same.log" || fail "the third run failed"
+  [ "$(on podman inspect --format '{{.Id}}' omb)" = "$id" ] || fail "a run without a change restarted the bridge"
+  on "$FOLDER/omb-install" status || fail "the status is not good"
+  pass "T-294 port 9090, same database password, the route is still there, and a run without a change does not restart the bridge"
+
+  step "T-295 A run that fails tells the cause, and the next run corrects it"
+  new_host "$NAME-online"
+  unpack "$ARCHIVES/omb-installer-$VERSION.tar.gz"
+  answers 8080 "$(images)"
+  docker cp -q "$WORK" "$HOST:/root/answers"
+  # The unit of the bridge cannot start.
+  on sh -c 'mkdir -p /etc/systemd/system/omb.service.d && printf "[Service]\nExecStartPre=/bin/false\n" > /etc/systemd/system/omb.service.d/e2e.conf'
+  if installer install --answers /root/answers/answers.ini --yes > "$WORK/failed.log" 2>&1; then fail "the installation did not fail"; fi
+  grep -q "ERROR: the installation failed" "$WORK/failed.log" || { cat "$WORK/failed.log"; fail "no clear error"; }
+  cat "$WORK/failed.log"
+  if on "$FOLDER/omb-install" status > "$WORK/status.log"; then fail "status is good after a failure"; fi
+  grep -q "installing" "$WORK/status.log" || fail "status does not show the failed run"
+  on rm -r /etc/systemd/system/omb.service.d
+  installer install --answers /root/answers/answers.ini --yes || fail "the repeated run failed"
+  check_bridge 8080
+  pass "T-295 the failed run shows the cause, and the same command then installs the bridge"
+}
+
+offline() {
+  step "T-296 Install without network access from the offline archive"
+  # The packages come from the package source of the customer. Here, a run with network installs them first.
+  new_host "$NAME-offline"
+  on dnf -y -q install podman container-selinux ansible-core >/dev/null
+  docker commit "$HOST" "$NAME-prepared" >/dev/null
+  docker network inspect omb-installer-internal >/dev/null 2>&1 || docker network create --internal omb-installer-internal >/dev/null
+  PROXY="" HOST_IMAGE="$NAME-prepared" new_host "$NAME-offline" --network omb-installer-internal
+  if on curl -s -m 5 -o /dev/null https://ghcr.io; then fail "the host has internet access"; fi
+  unpack "$ARCHIVES/omb-installer-$VERSION-offline-$(docker version --format '{{.Server.Arch}}').tar.gz"
+  answers 8080 ""
+  docker cp -q "$WORK" "$HOST:/root/answers"
+  on "$FOLDER/omb-install" check --answers /root/answers/answers.ini || fail "check failed"
+  on "$FOLDER/omb-install" install --answers /root/answers/answers.ini --yes || fail "the installation failed"
+  check_bridge 8080
+  on systemctl restart omb.service || fail "the bridge does not start again without network access"
+  on "$FOLDER/omb-install" status || fail "the status is not good"
+  pass "T-296 images from the archive, bridge and restart without network access"
+}
+
+over_ssh() {
+  step "T-297 Install from this computer over SSH"
+  ssh-keygen -q -t ed25519 -N '' -f "$WORK/key"
+  mkdir "$WORK/bin"
+  # The options of the test in the place of an entry in ~/.ssh/config.
+  printf '#!/bin/sh\nexec %s -i %s -o UserKnownHostsFile=%s -o StrictHostKeyChecking=accept-new "$@"\n' \
+    "$(command -v ssh)" "$WORK/key" "$WORK/known" > "$WORK/bin/ssh"
+  chmod +x "$WORK/bin/ssh"
+  tar -xzf "$ARCHIVES/omb-installer-$VERSION.tar.gz" -C "$WORK"
+  new_host "$NAME-ssh"
+  on sh -c 'install -d -m 700 -o admin -g admin ~admin/.ssh && cat > ~admin/.ssh/authorized_keys && chown admin: ~admin/.ssh/authorized_keys' < "$WORK/key.pub"
+  # As on a hardened host: sudo needs a password and makes its own terminal.
+  on sh -c 'echo "admin:sudo-e2e" | chpasswd && echo "Defaults use_pty" > /etc/sudoers.d/e2e'
+  if [ -n "$PROXY" ]; then on sh -c "printf 'Defaults env_file=/etc/e2e-proxy\n' >> /etc/sudoers.d/e2e; printf 'HTTPS_PROXY=%s\nNO_PROXY=%s\n' '$PROXY' '$GATEWAY' > /etc/e2e-proxy"; fi
+  eventually 30 on systemctl is-active sshd
+  answers 8080 "$(images)"
+  PATH="$WORK/bin:$PATH" python3 e2e/installer/ssh-session.py "$WORK/omb-installer-$VERSION/omb-install" \
+    "$(address "$HOST")" "$WORK/answers.ini" sudo-e2e || fail "the installation over SSH failed"
+  check_bridge 8080
+  no_passwords_on_the_host
+  if on sh -c 'ls -d /var/tmp/omb-installer.*' 2>/dev/null; then fail "the copy of the installer is still on the host"; fi
+  # Without a sudo password, no terminal is necessary.
+  on sh -c 'echo "admin ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/e2e-admin'
+  PATH="$WORK/bin:$PATH" "$WORK/omb-installer-$VERSION/omb-install" install --host "$(address "$HOST")" --user admin \
+    --answers "$WORK/answers.ini" --yes < /dev/null || fail "the run without a terminal failed"
+  pass "T-297 check, install and status over SSH, with and without a sudo password, no copy left on the host"
+}
+
+case $MODE in
+  online) online ;;
+  offline) offline ;;
+  ssh) over_ssh ;;
+  all) online; offline; over_ssh ;;
+  *) fail "MODE is online, offline, ssh or all" ;;
+esac
+echo
+echo "All $PASSED end-to-end checks of the installer passed."

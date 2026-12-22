@@ -481,8 +481,9 @@ Notes:
 ### With Helm or Ansible
 
 1. Run `helm upgrade` with the new `--version`, or set `omb_version` and run the playbook.
-2. To roll back, use `helm rollback`, or set the previous `omb_version`. The Ansible role rolls back
-   automatically when the bridge does not become ready.
+2. To roll back, use `helm rollback`, or set the previous `omb_version`. The Ansible role
+   `omb_kubernetes` rolls back automatically when the bridge does not become ready. The role
+   `omb_rhel` does not. Set the previous `omb_version` and run the playbook again.
 
 ### On RHEL
 
