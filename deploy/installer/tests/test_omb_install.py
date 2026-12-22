@@ -24,6 +24,7 @@ import omb_install  # noqa: E402
 from omb_install import Answers, InstallError  # noqa: E402
 
 DIGEST = "sha256:" + "a" * 64
+UBUNTU = 'NAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\nVERSION_ID="26.04"\n'
 ROCKY = 'NAME="Rocky Linux"\nID="rocky"\nVERSION_ID="9.9"\n'
 CONTAINER = {"database": {"type": "container"}}
 
@@ -72,14 +73,24 @@ class FakeSystem:
         self.busy, self.unreachable, self.active = set(), set(), False
         self.http = {"liveness": 200, "readiness": 200}
         self.role_code, self.calls, self.roles = 0, [], []
+        # None: the program is not installed. False: ufw is not active.
+        self.ufw, self.ufw_rules = None, []
 
     def run(self, cmd, input=None, env=None):
         self.calls.append(cmd)
         text = " ".join(cmd)
         if cmd[:2] == ["rpm", "-q"]:
             return Result(0 if cmd[2] in self.packages else 1)
-        if cmd[0] == "dnf":
+        if cmd[0] in ("dnf", "apt-cache"):
             return Result(0 if self.available else 1)
+        if cmd[0] == "dpkg-query":
+            return Result(stdout="installed" if cmd[-1] in self.packages else "")
+        if text == "ufw status":
+            if self.ufw is None:
+                raise FileNotFoundError("ufw")
+            return Result(stdout="Status: active\n" if self.ufw else "Status: inactive\n")
+        if text == "ufw show added":
+            return Result(stdout="Added user rules (see 'ufw status' for running firewall):\n" + "".join(r + "\n" for r in self.ufw_rules))
         if text == "podman --version":
             return Result(stdout="podman version %s\n" % self.podman_version)
         if cmd[0] == "getenforce":
@@ -132,6 +143,8 @@ class FakeSystem:
         self.calls.append(cmd)
         if cmd[0] == "dnf":
             self.packages.update(cmd[3:])
+        if "apt-get" in cmd and "install" in cmd:
+            self.packages.update(cmd[cmd.index("install") + 1:])
         if cmd[:2] == ["podman", "pull"]:
             self.images.add(cmd[-1])
         return 0
@@ -520,6 +533,98 @@ class FailureTest(HostTest):
         with self.assertRaises(InstallError):
             self.install()
         self.assertIn("  | Caused by: ERROR: syntax error at THIS\n  | omb.service: Failed", self.terminal.output())
+
+
+class UbuntuTest(HostTest):
+    """T-317: Ubuntu has other packages, AppArmor in the place of SELinux, and ufw in the place of firewalld."""
+
+    RULES = ["ufw allow 22/tcp",
+             "ufw allow from 10.89.0.0/24 to any port 53 comment 'Open Message Bridge'",
+             "ufw route allow from 10.89.0.0/24 comment 'Open Message Bridge'",
+             "ufw route allow to 10.89.0.0/24 port 8080 proto tcp comment 'Open Message Bridge'",
+             "ufw route allow to 10.89.0.0/24 port 8081 proto tcp comment 'Open Message Bridge'"]
+
+    def setUp(self):
+        super().setUp()
+        self.write_root("etc/os-release", UBUNTU)
+        self.write_root("sys/module/apparmor/parameters/enabled", "Y\n")
+        self.system.packages = {"podman", "aardvark-dns", "ansible-core"}
+        self.system.podman_version = "5.7.0"
+
+    def deletions(self):
+        return [" ".join(c) for c in self.system.calls if c[0] == "ufw" and "delete" in c]
+
+    def test_a_correct_host(self):
+        self.installer().check()
+        output = self.terminal.output()
+        self.assertIn("OK    Ubuntu 26.04, x86_64", output)
+        self.assertIn("OK    AppArmor is on", output)
+        self.assertNotIn("SELinux", output)
+        self.assertNotIn("WARN", output)
+
+    def test_other_versions(self):
+        for version in ("24.04", "25.10", "28.04"):
+            with self.subTest(version):
+                self.write_root("etc/os-release", UBUNTU.replace("26.04", version))
+                with self.assertRaisesRegex(InstallError, "Nothing changed"):
+                    self.installer().check()
+                self.assertIn("Ubuntu %s: the installer needs" % version, self.terminal.output())
+
+    def test_missing_packages(self):
+        self.system.packages.clear()
+        self.install()
+        commands = [" ".join(c) for c in self.system.calls]
+        self.assertIn("  - install with apt: podman, aardvark-dns, ansible-core", self.terminal.output())
+        update = next(i for i, c in enumerate(commands) if c.endswith("apt-get update"))
+        install = next(i for i, c in enumerate(commands) if c.endswith("install podman aardvark-dns ansible-core"))
+        self.assertLess(update, install)
+        self.assertIn("DEBIAN_FRONTEND=noninteractive", commands[install])
+        self.assertFalse([c for c in commands if c.startswith(("dnf", "rpm"))])
+
+    def test_no_package_source(self):
+        self.system.packages.clear()
+        self.system.available = False
+        with self.assertRaisesRegex(InstallError, "Nothing changed"):
+            self.installer().check()
+        self.assertIn("apt does not find it. Run apt-get update", self.terminal.output())
+
+    def test_without_apparmor(self):
+        os.remove(os.path.join(self.root, "sys/module/apparmor/parameters/enabled"))
+        self.installer().check()
+        self.assertIn("WARN  AppArmor is off", self.terminal.output())
+
+    def test_the_plan_shows_the_rules_of_an_active_firewall(self):
+        self.system.ufw = True
+        self.install()
+        self.assertIn("  - ufw: let the containers of the bridge connect to other systems", self.terminal.output())
+        self.assertIn("  - open port 8080 in ufw", self.terminal.output())
+        for ufw in (None, False):
+            self.setUp()
+            self.system.ufw = ufw
+            self.install()
+            self.assertNotIn("ufw", self.terminal.output())
+
+    def test_a_management_port_that_is_local_again_is_closed(self):
+        self.system.ufw, self.system.ufw_rules = True, self.RULES
+        self.install({"database": {"type": "container"}, "web": {"management-address": "0.0.0.0"}})
+        self.assertEqual([], self.deletions())
+        self.install({"database": {"type": "container"}}, {})
+        self.assertEqual(["ufw --force route delete allow to 10.89.0.0/24 port 8081 proto tcp"], self.deletions())
+
+    def test_a_new_web_port_keeps_the_rule_of_the_container_port(self):
+        self.system.ufw, self.system.ufw_rules = True, self.RULES
+        self.install()
+        self.install({"database": {"type": "container"}, "web": {"port": "9090"}}, {})
+        self.assertEqual([], self.deletions())
+
+    def test_uninstall_removes_only_the_rules_of_the_bridge(self):
+        self.system.ufw, self.system.ufw_rules = True, self.RULES
+        self.install()
+        self.installer().uninstall(yes=True)
+        self.assertEqual(["ufw --force delete allow from 10.89.0.0/24 to any port 53",
+                          "ufw --force route delete allow from 10.89.0.0/24",
+                          "ufw --force route delete allow to 10.89.0.0/24 port 8080 proto tcp",
+                          "ufw --force route delete allow to 10.89.0.0/24 port 8081 proto tcp"], self.deletions())
 
 
 class SecondRunTest(HostTest):

@@ -1,8 +1,9 @@
 # Test host for e2e/rhel-quadlet-e2e.sh: systemd as PID 1 with Podman 5.4 (Quadlet), the Podman
 # version RHEL 9.6 ships. Ubuntu-based, because RHEL packages need a subscription; Quadlet, Podman
-# secrets and health checks behave the same. Ubuntu 25.10 (systemd 257) rather than 26.04: systemd 259
-# refuses to boot where the container runtime caps RLIMIT_CORE at 0, as some sandboxed hosts do.
+# secrets and health checks behave the same.
 #   docker build -t omb-e2e/systemd-podman e2e/rhel
+# For Ubuntu 26.04 with an active ufw, first build e2e/installer/Dockerfile.ubuntu. Then:
+#   docker build -t omb-e2e/ubuntu26 --build-arg BASE=omb-e2e/installer-ubuntu26 e2e/rhel
 # Behind a TLS-intercepting proxy, also pass --network host --build-arg PROXY=<https proxy URL> and
 # put its CA certificate into e2e/rhel/proxy-ca.crt (not committed).
 ARG BASE=ubuntu:25.10

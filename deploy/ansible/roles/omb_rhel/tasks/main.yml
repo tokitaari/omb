@@ -13,6 +13,21 @@
     state: present
   when: omb_install_packages and ansible_facts['os_family'] == 'RedHat'
 
+- name: Look for the packages (Ubuntu)
+  ansible.builtin.command: dpkg-query --show podman aardvark-dns
+  register: omb_ubuntu_packages
+  changed_when: false
+  failed_when: false
+  when: omb_install_packages and ansible_facts['os_family'] == 'Debian'
+
+- name: Install Podman 5 with Quadlet (Ubuntu 26.04)
+  ansible.builtin.apt:
+    name: [podman, aardvark-dns]
+    state: present
+    update_cache: true
+  # An installed package needs no package source.
+  when: omb_install_packages and ansible_facts['os_family'] == 'Debian' and omb_ubuntu_packages.rc != 0
+
 - name: Check for the audit rules directory
   ansible.builtin.stat:
     path: /etc/audit/rules.d
@@ -129,6 +144,48 @@
 - name: Generate the services from the Quadlet units
   ansible.builtin.systemd_service:
     daemon_reload: true
+
+- name: Check whether ufw is active
+  ansible.builtin.command: ufw status
+  environment:
+    LC_ALL: C
+  register: omb_ufw
+  changed_when: false
+  # A host without ufw gives an error.
+  failed_when: false
+
+- name: Start the container network
+  ansible.builtin.systemd_service:
+    name: omb-network.service
+    state: started
+  when: "'Status: active' in omb_ufw.stdout | default('')"
+
+- name: Find the addresses of the container network
+  ansible.builtin.command:
+    argv: [podman, network, inspect, omb]
+  register: omb_network
+  changed_when: false
+  when: "'Status: active' in omb_ufw.stdout | default('')"
+
+- name: Let the containers of the bridge through ufw
+  # Without these rules, ufw blocks the DNS of the container network and the connections of the
+  # bridge to other systems. Podman sends the packets of a published port directly to the
+  # container, thus the rules have the port in the container.
+  ansible.builtin.command: "ufw {{ item }} comment 'Open Message Bridge'"
+  # The loop has the condition, because Ansible 2.19 and later evaluates a loop before "when".
+  loop: "{{ (omb_ufw_rules + (omb_ufw_port_rules if omb_firewall else []))
+    if 'Status: active' in omb_ufw.stdout | default('') else [] }}"
+  register: omb_ufw_result
+  changed_when: "'Rule added' in omb_ufw_result.stdout"
+  environment:
+    LC_ALL: C
+  vars:
+    omb_subnet: "{{ (omb_network.stdout | from_json)[0].subnets[0].subnet }}"
+    omb_ufw_rules:
+      - "allow from {{ omb_subnet }} to any port 53"
+      - "route allow from {{ omb_subnet }}"
+    omb_ufw_port_rules: "{{ (['8080'] + (['8081'] if omb_management_address != '127.0.0.1' else []))
+      | map('regex_replace', '^', 'route allow proto tcp to ' ~ omb_subnet ~ ' port ') | list }}"
 
 - name: Forget the failed starts of an earlier run
   # After five quick failures, systemd refuses the next start for some seconds.

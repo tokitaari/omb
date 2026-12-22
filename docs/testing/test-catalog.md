@@ -2653,3 +2653,14 @@ The unit tests use a fake bridge host. Run them with
 - Expected: T-293 to T-297 and T-303 to T-306 pass for the installer. T-180 to T-186 and T-200 pass for the role.
 - The test machine has cgroups v1, but Podman 6 needs cgroups v2. `e2e/rhel/cgroup2-init.sh` gives the test host its own cgroups v2 tree. The tree has no controllers, thus the test host has no limit for the number of processes.
 - Result (2026-12-22): the installer tests passed on Rocky Linux 10.3 and AlmaLinux 10.3. The role tests passed on Rocky Linux 10.3. The hosts had Podman 6.1.4 and ansible-core 2.16.19 (x86_64). All these tests also passed again on Rocky Linux 9.9. RHEL 10 itself, SELinux in enforcing mode and arm64 are open.
+
+### T-317 Ubuntu 26.04
+- Classes: `deploy/installer/tests/test_omb_install.UbuntuTest`, and `deploy/ansible/tests/test_omb_rhel.QuadletUnitTest`, methods `test_ufw_rules_come_before_the_first_start`, `test_ufw_task_with_and_without_ufw` and `test_ubuntu_packages`.
+- Expected: `check` accepts Ubuntu 26.04 and refuses other Ubuntu versions. It finds missing packages, a missing package source and a host without AppArmor. The plan shows the rules for an active `ufw`, and the installer deletes only its own rules. The role adds the rules before the first start.
+- First run: failed. The installer and the role did not know Ubuntu. The role test on Rocky Linux 10.3 then found a second problem. Ansible 2.19 and later evaluates a loop before its condition, thus the role failed on hosts without `ufw`.
+
+### T-318 Live check: Ubuntu 26.04 with an active ufw
+- Scripts: `e2e/installer-e2e.sh` with the image of `e2e/installer/Dockerfile.ubuntu`, and `e2e/rhel-quadlet-e2e.sh` with an image that contains Podman (refer to the header of `e2e/rhel/Dockerfile`).
+- Expected: T-293 to T-297 and T-303 to T-306 pass for the installer. T-180 to T-186 pass for the role. Other computers can connect to the web UI through `ufw`. After the removal, `ufw` has no rule of the bridge.
+- Result (2026-12-22): all these tests passed on Ubuntu 26.04.1 with Podman 5.7.0 and ansible-core 2.20.1 (x86_64). On Rocky Linux 9.9, T-293 to T-295, T-297 and T-306 passed again. On Rocky Linux 10.3, T-293 to T-295, T-303 to T-305 and the role tests passed again.
+- The test host is a container, thus AppArmor was off. A VM with AppArmor and arm64 are open.

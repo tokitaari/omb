@@ -1,4 +1,4 @@
-"""Installer of Open Message Bridge for RHEL, Rocky Linux and AlmaLinux, version 9 and 10, and for Kubernetes.
+"""Installer of Open Message Bridge for RHEL, Rocky Linux and AlmaLinux 9 and 10, Ubuntu 26.04 and Kubernetes.
 
 Run it on the bridge host with sudo, or on an admin computer with --host. Over SSH, the installer
 copies itself to the bridge host and runs there. The Ansible role omb_rhel does the installation.
@@ -13,7 +13,7 @@ Commands:
   status     show the installed version, the services, the health and the last database dump
   uninstall  remove the bridge and keep its data, or also delete the data with --delete-data
 
-Needs only Python 3.9 or later. On the bridge host, it installs Podman and ansible-core with dnf.
+Needs only Python 3.9 or later. On the bridge host, it installs Podman and ansible-core with dnf or apt.
 """
 import argparse
 import configparser
@@ -27,6 +27,7 @@ import os
 import platform
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -40,7 +41,10 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGES = ["podman", "container-selinux", "ansible-core"]
-SYSTEMS = {"rhel": "Red Hat Enterprise Linux", "rocky": "Rocky Linux", "almalinux": "AlmaLinux"}
+UBUNTU_PACKAGES = ["podman", "aardvark-dns", "ansible-core"]
+# The role gives its ufw rules this comment.
+UFW_COMMENT = "Open Message Bridge"
+SYSTEMS = {"rhel": "Red Hat Enterprise Linux", "rocky": "Rocky Linux", "almalinux": "AlmaLinux", "ubuntu": "Ubuntu"}
 ARCHITECTURES = {"x86_64": "amd64", "aarch64": "arm64"}
 ADMIN_HASH = "OMB_ADMIN_PASSWORD_HASH"
 # The role writes these variables. A named connection cannot use them.
@@ -705,16 +709,13 @@ class Installer:
         system = self.system
         if not system.is_root():
             raise InstallError("run omb-install with sudo")
-        release = {}
-        try:
-            with open(self.path("etc/os-release")) as f:
-                release = dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', f.read(), re.M))
-        except FileNotFoundError:
-            pass
+        release = self.os_release()
         name = "%s %s" % (SYSTEMS.get(release.get("ID"), release.get("NAME", "unknown system")), release.get("VERSION_ID", ""))
         major, _, minor = release.get("VERSION_ID", "").partition(".")
-        if release.get("ID") not in SYSTEMS or major not in ("9", "10"):
-            checks.error("%s: the installer needs RHEL, Rocky Linux or AlmaLinux, version 9 or 10" % name)
+        if self.is_ubuntu() and release.get("VERSION_ID") == "26.04":
+            checks.ok("%s, %s" % (name, system.machine()))
+        elif self.is_ubuntu() or release.get("ID") not in SYSTEMS or major not in ("9", "10"):
+            checks.error("%s: the installer needs RHEL, Rocky Linux or AlmaLinux, version 9 or 10, or Ubuntu 26.04" % name)
         elif major == "9" and (not minor.isdigit() or int(minor) < 5):
             checks.error("%s: version 9.5 or later is necessary, because the bridge needs Podman 5" % name)
         else:
@@ -725,14 +726,7 @@ class Installer:
         elif self.release.offline and self.release.offline != arch:
             checks.error("this offline archive has %s images, but the host needs %s" % (self.release.offline, arch))
         self.check_packages(checks)
-        try:
-            selinux = system.run(["getenforce"]).stdout.strip() or "unknown"
-        except FileNotFoundError:
-            selinux = "unknown"
-        if selinux == "Enforcing":
-            checks.ok("SELinux enforcing")
-        else:
-            checks.warn("SELinux is %s. Enforcing is recommended" % selinux.lower())
+        self.check_access_control(checks)
         if system.memory_mb() < 1800:
             checks.warn("%d MB of memory. 2 GB or more is recommended" % system.memory_mb())
         # The images need about 1 GB, and the offline archive needs the same space again during the load.
@@ -742,14 +736,63 @@ class Installer:
         else:
             checks.ok("%d GB free in /var/lib/containers" % (free // 1024))
 
+    def os_release(self):
+        try:
+            with open(self.path("etc/os-release")) as f:
+                return dict(re.findall(r'^(\w+)="?([^"\n]*)"?$', f.read(), re.M))
+        except FileNotFoundError:
+            return {}
+
+    def is_ubuntu(self):
+        return self.os_release().get("ID") == "ubuntu"
+
+    def check_access_control(self, checks):
+        """SELinux, or AppArmor on Ubuntu, limits the containers."""
+        if self.is_ubuntu():
+            try:
+                with open(self.path("sys/module/apparmor/parameters/enabled")) as f:
+                    on = f.read().strip() == "Y"
+            except OSError:
+                on = False
+            if on:
+                checks.ok("AppArmor is on")
+            else:
+                checks.warn("AppArmor is off. It is recommended")
+            return
+        try:
+            selinux = self.system.run(["getenforce"]).stdout.strip() or "unknown"
+        except FileNotFoundError:
+            selinux = "unknown"
+        if selinux == "Enforcing":
+            checks.ok("SELinux enforcing")
+        else:
+            checks.warn("SELinux is %s. Enforcing is recommended" % selinux.lower())
+
     def missing_packages(self):
+        if self.is_ubuntu():
+            query = ["dpkg-query", "--show", "--showformat", "${db:Status-Status}"]
+            return [p for p in UBUNTU_PACKAGES if self.system.run(query + [p]).stdout.strip() != "installed"]
         return [p for p in PACKAGES if self.system.run(["rpm", "-q", p]).returncode != 0]
+
+    def package_available(self, package):
+        command = ["apt-cache", "show", "--no-all-versions"] if self.is_ubuntu() else ["dnf", "-q", "list", "--available"]
+        return self.system.run(command + [package]).returncode == 0
+
+    def install_packages(self, packages):
+        if self.is_ubuntu():
+            # A new server often runs its automatic updates at the same time.
+            apt = ["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "-o", "DPkg::Lock::Timeout=300", "-y", "install"]
+            if self.system.show(["apt-get", "update"]) != 0:
+                self.terminal.say("  WARN  apt-get update failed. The installer uses the package lists of this host")
+            return self.system.show(apt + packages) == 0
+        return self.system.show(["dnf", "-y", "install"] + packages) == 0
 
     def check_packages(self, checks):
         missing = self.missing_packages()
         for package in missing:
-            if self.system.run(["dnf", "-q", "list", "--available", package]).returncode != 0:
-                checks.error("package %s is not installed, and dnf does not find it" % package)
+            if not self.package_available(package):
+                checks.error("package %s is not installed, and %s" % (
+                    package, "apt does not find it. Run apt-get update" if self.is_ubuntu() else "dnf does not find it"))
             else:
                 checks.ok("package %s is available (the installer installs it)" % package)
         if "podman" not in missing:
@@ -888,14 +931,17 @@ class Installer:
         say("\nThe installer will do this:")
         missing = self.missing_packages()
         if missing:
-            say("  - install with dnf: " + ", ".join(missing))
+            say("  - install with %s: %s" % ("apt" if self.is_ubuntu() else "dnf", ", ".join(missing)))
         say("  - %s the images" % ("load" if self.release.offline else "download"))
         say("  - write /etc/omb/application.yml")
         changed = len(given) + new_database
         say("  - store %d password(s) as Podman secrets" % changed if changed else "  - keep the current passwords")
         say("  - start %s" % services)
-        if answers.yes("web", "open-firewall"):
-            say("  - open port %s in firewalld, if firewalld runs" % answers.get("web", "port"))
+        ufw = self.ufw_active()
+        if ufw:
+            say("  - ufw: let the containers of the bridge connect to other systems")
+        if answers.yes("web", "open-firewall") and (ufw or not self.is_ubuntu()):
+            say("  - open port %s in %s" % (answers.get("web", "port"), "ufw" if ufw else "firewalld, if firewalld runs"))
 
     def admin_hash(self, password):
         """The current hash if it is the hash of this password. A new salt changes the secret and restarts the bridge."""
@@ -923,8 +969,8 @@ class Installer:
         say = self.terminal.say
         say("\nInstallation")
         packages = self.missing_packages()
-        if packages and self.system.show(["dnf", "-y", "install"] + packages) != 0:
-            raise InstallError("dnf cannot install %s" % ", ".join(packages))
+        if packages and not self.install_packages(packages):
+            raise InstallError("%s cannot install %s" % ("apt" if self.is_ubuntu() else "dnf", ", ".join(packages)))
         images = self.release.references(answers)
         self.fetch_images(answers, images)
         # Read the current secrets before the first change of the bridge.
@@ -934,6 +980,7 @@ class Installer:
         self.run_role(role_variables(answers, images), passwords)
         if previous:
             self.close_ports(self.open_ports(previous) - self.open_ports(answers))
+            self.delete_ufw_rules(self.container_ports(previous) - self.container_ports(answers))
             for variable in set(self.variables(previous)) - set(self.variables(answers)):
                 self.remove("secret", secret_name(variable))
         self.save(answers, "installed")
@@ -973,6 +1020,35 @@ class Installer:
         for port in sorted(ports):
             self.system.run(["firewall-cmd", "--remove-port=%s/tcp" % port])
             self.system.run(["firewall-cmd", "--permanent", "--remove-port=%s/tcp" % port])
+
+    def ufw_active(self):
+        try:
+            return "Status: active" in self.system.run(["ufw", "status"], env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C"}).stdout
+        except FileNotFoundError:
+            return False
+
+    @staticmethod
+    def container_ports(answers):
+        """The ports in the container that the role opens in ufw."""
+        if not answers.yes("web", "open-firewall"):
+            return set()
+        return {"8080"} if answers.get("web", "management-address") == "127.0.0.1" else {"8080", "8081"}
+
+    def delete_ufw_rules(self, ports=None):
+        """Deletes the rules with the comment of the role: all of them, or those of some container ports."""
+        try:
+            rules = self.system.run(["ufw", "show", "added"]).stdout.splitlines()
+        except FileNotFoundError:
+            return
+        for rule in rules:
+            words = shlex.split(rule) if rule.startswith("ufw ") else []
+            if words[-2:] != ["comment", UFW_COMMENT]:
+                continue
+            words = words[1:-2]
+            if ports is not None and not ("proto" in words and words[words.index("port") + 1] in ports):
+                continue
+            words.insert(1 if words[0] == "route" else 0, "delete")
+            self.system.run(["ufw", "--force"] + words)
 
     @staticmethod
     def local_address(answers):
@@ -1234,7 +1310,7 @@ class Installer:
         say("Open Message Bridge %s (%s)\n\nThe installer will do this:" % (state["version"], state["status"]))
         say("  - stop and remove the services, the containers and the images of the bridge")
         say("  - remove the passwords%s from Podman" % (" (not the database password)" if container and not delete_data else ""))
-        say("  - close the ports of the bridge in firewalld, if firewalld runs")
+        say("  - close the ports of the bridge in the firewall (firewalld or ufw)")
         if delete_data:
             say("  - DELETE " + ("the database with the routes and the memory of delivered messages (volume omb-postgres)"
                                  if container else "the files of the bridge"))
@@ -1285,6 +1361,7 @@ class Installer:
         for service in services:
             self.system.run(["systemctl", "reset-failed", service])
         self.close_ports(self.open_ports(answers))
+        self.delete_ufw_rules()
         if not delete_data:
             self.save(answers, "uninstalled", version)
             say("  OK    the bridge is removed\n\nThe data is still on this host. To use it again, run omb-install install.")

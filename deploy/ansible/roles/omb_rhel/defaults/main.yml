@@ -42,7 +42,7 @@ omb_tls_files: []
 omb_http_port: 8080
 omb_management_port: 8081
 omb_management_address: 127.0.0.1
-# Open omb_http_port (and the management port when not local) in firewalld, if firewalld runs.
+# Open omb_http_port (and the management port when not local) in firewalld or ufw, if it is active.
 omb_firewall: true
 
 # Update the image automatically (podman-auto-update.timer, daily) when the tag is moved in the
