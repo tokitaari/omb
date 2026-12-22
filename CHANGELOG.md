@@ -21,13 +21,13 @@ change.
 ## [Unreleased]
 
 ### Fixed
-- An SMB source keeps the order of the files again when a file waits (#76). In a poll, an older
+- An SMB source keeps the order of the files again when a file waits (#81). In a poll, an older
   file that is not ready now also stops the newer files. Before, the read lock of 0.3.9 skipped
   only that file, and newer files passed it. In the third 12-hour network fault test, three files
   of bursts arrived 3 to 9 s after newer files. The log now shows a file that changed while it
   waited, and a file that appears after newer files were read.
 - The Service Bus pair DPCU3 of the loopback, the load test and the network fault VM uses sessions
-  (#76). Without sessions, a message arrived 60 s late after a restart of the bridge, and newer
+  (#81). Without sessions, a message arrived 60 s late after a restart of the bridge, and newer
   messages passed it. Restart the `servicebus` container to load the changed emulator
   configuration.
 
