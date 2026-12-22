@@ -2508,3 +2508,71 @@ The tests of the installer use a fake command runner. They need no SSH, Docker o
 - Manual: a 14-minute load test with the bridge in the Rocky 9 container `omb-vm`, with DPCU3 on sessions. It had 4 bursts of 300 messages for each pair and 3 restarts of the bridge.
 - Expected: no lost, duplicate or out-of-order messages.
 - Result (2026-12-22): passed. 5,320 messages, 0 lost, 0 duplicates, 0 out of order. After a restart, the bridge gave back one DPCU3 message that arrived during the stop.
+
+## Installer omb-install
+
+The unit tests use a fake bridge host. Run them with
+`python3 -m unittest discover -s deploy/installer/tests`.
+
+### T-282 The answer file and the command line
+- Classes: `deploy/installer/tests/test_omb_install.AnswersTest` and `CommandLineTest`.
+- Expected: the example file is correct and has all keys. A wrong section, key or value gives an error with the cause. Missing answers are in one list. The saved answers have no password files.
+
+### T-283 The passwords and the password hash
+- Classes: `test_omb_install.PasswordTest` and `ui.InstallerPasswordHashTest`.
+- Expected: passwords come from files or from `OMB_INSTALL_...` variables. All special characters stay. The installer refuses an empty password, a line break and `${`. The password encoder of the bridge accepts the hash that the Python code makes.
+
+### T-284 The checks of the host
+- Class: `test_omb_install.CheckTest`.
+- Expected: a wrong system, version, processor type or Podman version stops the installation before the first change. The same is true for a disk that is too small and for a port that is not free. A message system without connection gives a warning. A database without connection gives an error. An installation of the Ansible role is not changed.
+
+### T-285 The variables of the role
+- Class: `test_omb_install.InstallTest`.
+- Expected: the role gets the image with the digest of the release, the environment, the ports and the configuration. No password is in the command line, the variables file, the saved files or the output. The files of the installer have mode 0600.
+- First run: the test of the registry mirror failed. The image name contained the tag and a part of the digest. The code is corrected.
+
+### T-286 A second run
+- Class: `test_omb_install.SecondRunTest`.
+- Expected: the current passwords and the database password stay. The type of the database does not change. A failed run can be repeated. An installed version is not replaced by a different version. A new port closes the old port in firewalld.
+
+### T-287 The questions
+- Class: `test_omb_install.QuestionsTest`.
+- Expected: a wrong answer gives the question again. The current answers are the defaults. "No" at the end changes nothing.
+
+### T-288 The offline archive
+- Class: `test_omb_install.OfflineTest`.
+- Expected: the images come from the archive, and the installer downloads nothing. A damaged image or a wrong processor type stops the installation.
+
+### T-289 The status
+- Class: `test_omb_install.StatusTest`.
+- Expected: the status is good only when the services are active and the bridge is healthy and ready.
+
+### T-290 The run over SSH
+- Class: `test_omb_install.RemoteTest`.
+- Expected: the installer copies itself, runs with `sudo` and always deletes the copy. Passwords go only through the input of `ssh`. `check` and `status` do not copy the images.
+
+### T-291 The release workflow builds and signs the archives
+- Class: `build.InstallerReleaseTest`.
+- Expected: the workflow builds the archives after it pushed the image, with the digest of that image. It signs them, and `SHA256SUMS` contains all files.
+
+### T-292 The archives
+- Class: `deploy/installer/tests/test_build_installer.BuildInstallerTest`.
+- Expected: the archives have the installer, the role and the two collections with their licenses. The offline archives also have the images of one processor type. The same input gives the same bytes.
+
+### T-293 to T-297 Live check: the installer on new hosts
+- Script: `e2e/installer-e2e.sh`. The hosts are systemd containers of `e2e/installer/Dockerfile` without Podman and Ansible. The bridge image is the image of this branch from a local registry. The passwords have quotation marks, braces, `$`, `%` and a backslash.
+
+| Test | Expected |
+|---|---|
+| T-293 | `check` changes nothing. `install` installs the packages, the images and the bridge. The administrator can log in, and a message goes through a new route. No password is in a file of the host |
+| T-294 | A second run changes the port. The route and the database password stay. The old port is closed. A run without a change does not restart the bridge |
+| T-295 | A run that fails shows the cause. The same command then installs the bridge |
+| T-296 | The offline archive installs the bridge in a network without internet access. The bridge also restarts there |
+| T-297 | `check`, `install`, a run with questions and `status` over SSH. `sudo` asks for a password and uses its own terminal (`use_pty`). Then a run without a terminal and without a `sudo` password. No copy stays on the host |
+
+- Result (2026-12-22): T-293 to T-297 passed on Rocky Linux 9.9 (Podman 5.8, ansible-core 2.14.18, x86_64). SELinux is not enforcing in a container. The run on a VM with SELinux and the run on AlmaLinux 9 are open.
+
+### T-298 The guides have the current version
+- Class: `dev.DocsVersionTest`.
+- Expected: the commands of the installation guide and the Ansible README have the version of `pom.xml`.
+- First run: failed. The section for RHEL 9 and the Ansible README had 0.2.1.

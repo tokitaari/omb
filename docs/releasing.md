@@ -71,8 +71,12 @@ flowchart LR
      manifest that it received a short time before.
    - The GitHub release `<version>`. It makes the tag on the merge commit. Its text is the
      CHANGELOG section. These files are attached: `omb-<version>.jar`, the Helm chart
-     `omb-<version>.tgz`, the software bill of materials `omb-<version>.cdx.json` (CycloneDX) and
-     `SHA256SUMS`.
+     `omb-<version>.tgz`, the software bill of materials `omb-<version>.cdx.json` (CycloneDX), the
+     installer archives and `SHA256SUMS`.
+   - The installer archives `omb-installer-<version>.tar.gz` and
+     `omb-installer-<version>-offline-<amd64 or arm64>.tar.gz`, each with a cosign signature
+     (`.sigstore.json`). `dev/build-installer.py` builds them with the digest of the pushed image.
+     It takes two Ansible collections from the package `ansible` on PyPI, with a fixed SHA-256.
 
    Before the workflow publishes an item, it scans the jar and the image with Trivy. It stops if
    it finds HIGH or CRITICAL vulnerabilities that have a correction. The image has an SBOM and a

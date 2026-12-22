@@ -20,6 +20,27 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The installer `omb-install` installs the bridge on one RHEL 9, Rocky Linux 9 or AlmaLinux 9 host
+  with one command (#82). It examines the host, asks questions or reads an answer file, shows the
+  changes and then runs the Ansible role `omb_rhel`. You do not install Ansible or write an
+  inventory. Guide: `docs/installation-guide.md`.
+- The installer runs on the bridge host, or on an admin computer with `--host` over SSH (#82). The
+  admin computer needs only Python and `ssh`.
+- Each release has the installer as a standard archive and as offline archives for amd64 and arm64
+  (#82). The offline archives contain the images, for hosts without internet access. All archives
+  are signed with cosign.
+- The command `omb-install check` examines a host and changes nothing (#82). The command
+  `omb-install status` shows the version, the services, the health and the last database dump.
+- The Ansible role `omb_rhel` has the variable `omb_install_packages` (#82). With `false`, the role
+  does not use dnf, for hosts without a package source.
+
+### Fixed
+- The installation guide and the Ansible README installed version 0.2.1 of the Ansible collection
+  (#82). They now have the current version, and a test compares the versions with `pom.xml`.
+- The administration guide told that each Ansible role rolls back after a failed update (#82). Only
+  `omb_kubernetes` does this.
+
 ## [0.3.10] - 2026-12-22
 
 ### Added

@@ -1,0 +1,18 @@
+Open Message Bridge - installer for RHEL 9, Rocky Linux 9 and AlmaLinux 9
+
+On the bridge host:
+  sudo ./omb-install check
+  sudo ./omb-install install
+  sudo ./omb-install status
+
+From an admin computer (Mac or Linux with Python 3.9 or later and ssh):
+  ./omb-install install --host bridge01.example.com --user admin
+
+Without questions: copy answers-example.ini, change it, and run
+  sudo ./omb-install install --answers my-answers.ini --yes
+
+Guide: https://github.com/tokitaari/omb/blob/main/docs/installation-guide.md
+
+Licenses: Open Message Bridge has the Apache License 2.0 (LICENSE, NOTICE). The Ansible collections
+containers.podman and ansible.posix in ansible_collections/ have the GNU General Public License 3.0
+or later (their COPYING files). The images of the offline archive have their own license files.

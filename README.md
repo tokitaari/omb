@@ -51,7 +51,7 @@ flowchart LR
 
 | Guide | For | Content |
 |---|---|---|
-| [Installation guide](docs/installation-guide.md) | The person who installs the bridge | Kubernetes with Helm, Argo CD or Ansible; built-in PostgreSQL; RHEL 9 with Podman Quadlet; a local test of a released image; verification of signatures |
+| [Installation guide](docs/installation-guide.md) | The person who installs the bridge | Kubernetes with Helm, Argo CD or Ansible; built-in PostgreSQL; RHEL 9, Rocky Linux 9 and AlmaLinux 9 with the installer or Ansible; a local test of a released image; verification of signatures |
 | [Administration guide](docs/administration-guide.md) | Admins and operators | Procedures: add routes and connections, TLS, passwords, users and roles, dead letters, branding, monitoring, update, backup |
 | [Configuration reference](docs/configuration-reference.md) | Admins | All configuration keys and Helm values |
 | [Development guide](docs/start-dev.md) | Developers | Local build, test and run, with test messages and troubleshooting |

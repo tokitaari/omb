@@ -1,0 +1,13 @@
+---
+# omb-install runs this playbook on the bridge host. The variables of the role come from omb-install.
+# The passwords come from the environment of the process, so they are in no file and in no command line.
+- name: Install Open Message Bridge on this host
+  hosts: localhost
+  gather_facts: true
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+    omb_installer_passwords: "{{ lookup('ansible.builtin.env', 'OMB_INSTALLER_PASSWORDS') | from_json }}"
+    omb_secrets: "{{ omb_installer_passwords.secrets }}"
+    omb_database_password: "{{ omb_installer_passwords.database_password }}"
+  roles:
+    - role: tokitaari.omb.omb_rhel

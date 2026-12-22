@@ -16,6 +16,7 @@ and updates the bridge. For the daily tasks after the installation, refer to the
 - [Install on Kubernetes with Ansible](#install-on-kubernetes-with-ansible)
 - [Built-in PostgreSQL (CloudNativePG)](#built-in-postgresql-cloudnativepg)
 - [Use your own image or a mirror](#use-your-own-image-or-a-mirror)
+- [Install on Linux with the installer](#install-on-linux-with-the-installer)
 - [Install on Red Hat Enterprise Linux 9 (Podman Quadlet)](#install-on-red-hat-enterprise-linux-9-podman-quadlet)
 - [Try a released image locally](#try-a-released-image-locally)
 - [Examine the installation](#examine-the-installation)
@@ -41,14 +42,17 @@ values in `deploy/helm/omb/values.yaml` and in the
 | GitOps with Argo CD (or Flux) | Recommended for production. Git has the necessary state, each change gets a review, and Argo CD corrects manual changes in the cluster |
 | Ansible role `tokitaari.omb.omb_kubernetes` | When deployments already run from Ansible, AWX or Ansible Automation Platform, or together with the RHEL hosts |
 | `helm upgrade --install` | Tests and installations for one time |
-| Ansible role `tokitaari.omb.omb_rhel` | Red Hat Enterprise Linux 9 hosts without Kubernetes |
+| Installer `omb-install` | Recommended for one RHEL 9, Rocky Linux 9 or AlmaLinux 9 host without Kubernetes, also without internet access |
+| Ansible role `tokitaari.omb.omb_rhel` | Many RHEL 9 hosts, or hosts that Ansible already controls |
 | `docker run` | A short local test of a released image |
 
 ```mermaid
 flowchart TD
     start(["Install the bridge"]) --> k8s{"Kubernetes<br/>or OpenShift?"}
     k8s -- "no" --> rhel{"RHEL 9 host?"}
-    rhel -- "yes" --> quadlet["Ansible role omb_rhel<br/>(Podman Quadlet)"]
+    rhel -- "yes, one host" --> inst["Installer omb-install"]
+    rhel -- "yes, many hosts" --> quadlet["Ansible role omb_rhel<br/>(Podman Quadlet)"]
+    inst -- "runs the role" --> quadlet
     rhel -- "no, only a test" --> docker["docker run"]
     k8s -- "yes" --> prod{"Production?"}
     prod -- "yes, with GitOps" --> argo["Argo CD or Flux"]
@@ -113,12 +117,12 @@ without a key. The identity is the release workflow. Before you use a version, v
 signature of the chart:
 
 ```sh
-cosign verify ghcr.io/tokitaari/charts/omb:0.3.10 \
+cosign verify ghcr.io/tokitaari/charts/omb:0.4.0 \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.3.10`, or in general:
+To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.4.0`, or in general:
 
 ```sh
 cosign verify ghcr.io/tokitaari/omb:<version> \
@@ -173,7 +177,7 @@ kubectl -n omb create secret generic omb-credentials \
 3. Install the chart:
 
 ```sh
-helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.3.10 -n omb \
+helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.4.0 -n omb \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml --wait
 ```
 
@@ -241,7 +245,7 @@ The role uses the same variable names as the RHEL role (`omb_version`, `omb_conf
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.3.10'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.0'
 ```
 
 2. Write the variables into your inventory (example in
@@ -305,7 +309,167 @@ helm install omb deploy/helm/omb \
 To build behind a registry mirror, give the same digests, for example
 `--build-arg JDK_IMAGE=mirror.gcr.io/library/eclipse-temurin:21-jdk@sha256:<digest from the Dockerfile>`.
 
+## Install on Linux with the installer
+
+The installer `omb-install` installs the bridge on one host with RHEL 9, Rocky Linux 9 or
+AlmaLinux 9 (version 9.5 or later). It asks questions, examines the host, shows the changes and
+then installs the bridge. It uses the Ansible role `omb_rhel` for the installation, but you do not
+install Ansible yourself or write an inventory.
+
+Each release has these archives:
+
+| Archive | When to use it |
+|---|---|
+| `omb-installer-<version>.tar.gz` | The host can download images from `ghcr.io` and Docker Hub, or from a registry mirror |
+| `omb-installer-<version>-offline-amd64.tar.gz` | A host without internet access, with an x86_64 processor |
+| `omb-installer-<version>-offline-arm64.tar.gz` | A host without internet access, with an aarch64 processor |
+
+```mermaid
+flowchart LR
+    subgraph admin["Admin computer (optional)"]
+        a1["omb-install --host"]
+    end
+    subgraph host["Bridge host"]
+        i["omb-install"] --> c["Examine the host"] --> q["Questions or<br/>answer file"] --> r["Role omb_rhel"] --> b["omb.service<br/>omb-postgres.service"]
+    end
+    a1 -- "SSH: copies itself" --> i
+    reg["Registry or<br/>offline archive"] -- "images" --> r
+```
+
+### Requirements of the host
+
+- A user with `sudo`.
+- A package source for `podman`, `container-selinux` and `ansible-core`, for example the AppStream
+  repository, Red Hat Satellite or a local mirror. The installer installs the missing packages. The
+  offline archive does not contain them.
+- 3 GB of free space in `/var/lib/containers`, and 2 GB of memory or more.
+- The ports 8080 (web UI) and 8081 (management). You can select other ports.
+
+### Verify the archive
+
+Do this on a computer with internet access:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+cosign verify-blob omb-installer-0.4.0.tar.gz --bundle omb-installer-0.4.0.tar.gz.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+The archive contains the digests of the images. Thus Podman downloads only the images of this
+release, also from a mirror.
+
+### Install on the bridge host
+
+1. Copy the archive to the host and unpack it:
+
+```sh
+tar -xzf omb-installer-0.4.0.tar.gz
+cd omb-installer-0.4.0
+```
+
+2. Examine the host. This command changes nothing:
+
+```sh
+sudo ./omb-install check
+```
+
+3. Install the bridge and answer the questions:
+
+```sh
+sudo ./omb-install install
+```
+
+4. Open the web UI at the address that the installer shows. Log in as the administrator that you
+   selected.
+5. Add the routes under *Configuration* (refer to the
+   [administration guide](administration-guide.md#change-the-configuration-in-the-web-ui)).
+
+The web UI uses HTTP. For production, put a reverse proxy with TLS in front of it.
+
+### Install from an admin computer over SSH
+
+The admin computer is a Mac or a Linux computer with Python 3.9 or later and `ssh`. It does not
+need Ansible.
+
+```sh
+./omb-install check --host bridge01.example.com --user admin
+./omb-install install --host bridge01.example.com --user admin
+```
+
+The installer copies itself to `/var/tmp` on the host, runs there with `sudo`, and then deletes the
+copy. The questions are in your terminal. The installer uses your SSH configuration and your SSH
+keys.
+
+### Install without questions
+
+1. Copy `answers-example.ini` from the archive, and change it.
+2. Put each password into a file that only you can read, and write its path into the answer file.
+   Or set a variable, for example `OMB_INSTALL_RABBITMQ_PASSWORD`.
+3. Run the installer:
+
+```sh
+sudo ./omb-install install --answers my-answers.ini --yes
+```
+
+Over SSH, use the same options together with `--host`. The password files stay on the admin
+computer. The installer sends the passwords through the encrypted SSH connection. It does not
+write them to a file on the host.
+
+| Section | Keys |
+|---|---|
+| `[database]` | `type` (`external` or `container`), `url`, `user`, `password-file` |
+| `[rabbitmq]` | `enabled`, `host`, `port`, `virtual-host`, `user`, `password-file` |
+| `[ibmmq]` | `enabled`, `connection`, `queue-manager`, `channel`, `user`, `password-file` |
+| `[web]` | `port`, `management-port`, `management-address`, `open-firewall`, `admin-user`, `admin-password-file` |
+| `[images]` | `bridge`, `postgres`: image names in a registry mirror, without a tag |
+| `[secrets]` | One variable for each password of a named connection, for example `OMB_SMB_NAS_PASSWORD = passwords/nas` |
+
+A password cannot contain `${` or a line break.
+
+### Change the settings
+
+Run `sudo ./omb-install install` again. The current answers are the defaults, and an empty password
+keeps the current password. Do this for these tasks:
+
+- Add a variable for the password of a new named connection. Then use it as `${OMB_SMB_NAS_PASSWORD}`
+  in the web UI.
+- Change the address of a message system, the port or the password of the administrator.
+
+The routes, the database and its password stay. A run without a change does not restart the bridge.
+The installer does not change the type of the database.
+
+### Examine the installation with the installer
+
+```sh
+sudo ./omb-install status
+```
+
+The command shows the version, the services, the health and the last database dump. Its exit code
+is 0 only when the bridge is healthy and ready.
+
+### Files of the installer
+
+| Path | Content |
+|---|---|
+| `/etc/omb/application.yml` | Settings of the bridge. The installer writes this file again in each run |
+| `/var/lib/omb-installer/` | The answers and the installed version, only for `root`. No passwords |
+| `/var/log/omb-installer.log` | Output of the Ansible role, only for `root`. No passwords |
+| Podman secrets `omb-*` | Passwords, and the password hash of the administrator |
+
+### Notes
+
+- For a proxy, use `sudo HTTPS_PROXY=http://proxy.example.com:3128 ./omb-install install`.
+- If the installation fails, the installer shows the cause and the last log lines. Correct the
+  cause and run the same command again.
+- The installer turns off `podman auto-update`, because the version is exact.
+- The installer refuses a host where the Ansible role installed the bridge before.
+- This version of the installer cannot update or remove a bridge.
+
 ## Install on Red Hat Enterprise Linux 9 (Podman Quadlet)
+
+For one host, use the [installer](#install-on-linux-with-the-installer). For many hosts, use the
+Ansible role directly.
 
 On RHEL 9, the bridge runs as the same image. systemd controls it through Podman Quadlet. The
 Ansible collection `tokitaari.omb` in [deploy/ansible](../deploy/ansible/README.md) installs it.
@@ -346,7 +510,7 @@ The role needs RHEL 9.5 or later (Podman 5).
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.2.1'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.0'
 ```
 
 2. Write your inventory (example in [deploy/ansible/README.md](../deploy/ansible/README.md#example)).
@@ -368,7 +532,7 @@ When RabbitMQ and IBM MQ are off, the image needs only PostgreSQL.
 2. Set `OMB_VERSION` to a released version and start the containers:
 
 ```sh
-OMB_VERSION=0.2.1
+OMB_VERSION=0.4.0
 docker network create omb-test
 docker run -d --name omb-db --network omb-test -e POSTGRES_DB=omb -e POSTGRES_USER=omb -e POSTGRES_PASSWORD=omb-secret postgres:18.7
 docker run -d --name omb --network omb-test -p 8080:8080 -p 8081:8081 \
@@ -452,4 +616,6 @@ For the release process, refer to [releasing.md](releasing.md).
 | `e2e/kind-e2e-postgresql.sh` | The built-in PostgreSQL (installs the CloudNativePG operator) |
 | `python3 -m unittest discover -s deploy/ansible/tests` | The Helm values and tasks of the Ansible roles (T-192) |
 | `e2e/kind-e2e-ansible.sh` | Publishes the chart to a local OCI registry with `dev/publish-chart.sh` and runs the role `omb_kubernetes` against a kind cluster (T-193 to T-198) |
+| `python3 -m unittest discover -s deploy/installer/tests` | The installer and its archives (T-282 to T-290, T-292) |
+| `e2e/installer-e2e.sh` | The installer on new Rocky Linux 9 and AlmaLinux 9 hosts: online, offline and over SSH (T-293 to T-297) |
 | `e2e/rhel-quadlet-e2e.sh` | The role `omb_rhel` (refer to [deploy/ansible/README.md](../deploy/ansible/README.md#tests) and [docs/testing/rhel-vm.md](testing/rhel-vm.md)) |

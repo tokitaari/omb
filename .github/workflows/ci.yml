@@ -69,6 +69,10 @@ jobs:
           python3 -m unittest discover -s deploy/ansible/tests
       - name: Tests of the test lab installer (fake runner, dry run, ansible-lint)
         run: python3 -m unittest discover -s dev/testlab/tests
+      - name: Tests of the installer and its archive
+        run: |
+          python3 -m unittest discover -s deploy/installer/tests
+          python3 dev/build-installer.py --digest "sha256:$(printf '0%.0s' $(seq 64))" --out target/installer
       - name: Keep the jar for the scan
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
