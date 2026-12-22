@@ -471,14 +471,18 @@ class System:
             path = os.path.dirname(path)
         return shutil.disk_usage(path).free // (1024 * 1024)
 
-    def port_free(self, address, port):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    def port_free(self, port):
+        """False when a program listens on the port, on any address."""
+        for table in ("/proc/net/tcp", "/proc/net/tcp6"):
             try:
-                s.bind((address, port))
-                return True
-            except OSError:
+                with open(table) as f:
+                    rows = [line.split() for line in f.readlines()[1:]]
+            except FileNotFoundError:
+                continue
+            # Column 2 is <address>:<port> in hexadecimal. The state 0A is LISTEN.
+            if any(int(row[1].rsplit(":", 1)[1], 16) == port and row[3] == "0A" for row in rows):
                 return False
+        return True
 
     def reach(self, host, port):
         """None when the connection works, otherwise the reason."""
@@ -678,11 +682,11 @@ class Installer:
         used = set()
         if previous and self.bridge_runs():
             used = {previous.get("web", "port"), previous.get("web", "management-port")}
-        for key, address in (("port", "0.0.0.0"), ("management-port", answers.get("web", "management-address"))):
+        for key in ("port", "management-port"):
             port = answers.get("web", key)
             if port in used:
                 continue
-            if self.system.port_free(address, int(port)):
+            if self.system.port_free(int(port)):
                 checks.ok("port %s is free" % port)
             else:
                 checks.error("port %s is not free" % port)

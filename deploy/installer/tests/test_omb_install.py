@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import socket
 import stat
 import sys
 import tarfile
@@ -126,7 +127,7 @@ class FakeSystem:
     def free_mb(self, path):
         return self.free
 
-    def port_free(self, address, port):
+    def port_free(self, port):
         return port not in self.busy
 
     def reach(self, host, port):
@@ -330,6 +331,23 @@ class CheckTest(HostTest):
         self.system.root = False
         with self.assertRaisesRegex(InstallError, "with sudo"):
             self.installer().check()
+
+
+class PortTest(unittest.TestCase):
+    """T-284: a port is free when no program listens on it. The check opens no port itself."""
+
+    def test_a_listening_port_is_not_free(self):
+        system = omb_install.System()
+        addresses = [(socket.AF_INET, "127.0.0.1")]
+        if os.path.exists("/proc/net/tcp6"):
+            addresses.append((socket.AF_INET6, "::1"))
+        for family, address in addresses:
+            with self.subTest(address), socket.socket(family) as s:
+                s.bind((address, 0))
+                port = s.getsockname()[1]
+                self.assertTrue(system.port_free(port))
+                s.listen()
+                self.assertFalse(system.port_free(port))
 
 
 class InstallTest(HostTest):
