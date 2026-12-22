@@ -140,7 +140,7 @@
                 "Properties": {
                   "LockDuration": "PT1M",
                   "MaxDeliveryCount": 10,
-                  "RequiresSession": false,
+                  "RequiresSession": true,
                   "DeadLetteringOnMessageExpiration": false,
                   "DefaultMessageTimeToLive": "PT1H",
                   "ForwardDeadLetteredMessagesTo": "",

@@ -20,6 +20,8 @@ change.
 
 ## [Unreleased]
 
+## [0.3.10] - 2026-12-22
+
 ### Added
 - The test lab installer `dev/testlab/testlab.py` installs a test scenario with one command (#76).
   The first scenarios are `loopback` and `network-fault`. Guide: `docs/testing/testlab.md`.
@@ -75,6 +77,19 @@ change.
   host was the same as a host without an installation, and the installer started a reinstall.
 - The load test with `--vm` or `--fault-cmd` needs the fault helper `omb-netfault` only for a plan
   with network faults (#77). A plan with other steps only needs the connection to the bridge host.
+- An SMB source keeps the order of the files again when a file waits (#81). In a poll, an older
+  file that is not ready now also stops the newer files. Before, the read lock of 0.3.9 skipped
+  only that file, and newer files passed it. In the third 12-hour network fault test, three files
+  of bursts arrived 3 to 9 s after newer files. The log now shows a file that changed while it
+  waited, and a file that appears after newer files were read.
+- The Service Bus pair DPCU3 of the loopback, the load test and the network fault VM uses sessions
+  (#81). Without sessions, a message arrived 60 s late after a restart of the bridge, and newer
+  messages passed it. Restart the `servicebus` container to load the changed emulator
+  configuration.
+
+### Security
+- Tomcat 11.0.29 instead of 11.0.27 (#81). Tomcat 11.0.27 of Spring Boot 4.2.0 has the critical
+  vulnerability CVE-2026-118028. The vulnerability scan of the release stopped on it.
 
 ## [0.3.9] - 2026-12-21
 
@@ -907,7 +922,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.9...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.10...HEAD
+[0.3.10]: https://github.com/tokitaari/omb/compare/0.3.9...0.3.10
 [0.3.9]: https://github.com/tokitaari/omb/compare/0.3.8...0.3.9
 [0.3.8]: https://github.com/tokitaari/omb/compare/0.3.7...0.3.8
 [0.3.7]: https://github.com/tokitaari/omb/compare/0.3.6...0.3.7

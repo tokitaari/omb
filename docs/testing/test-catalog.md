@@ -2486,3 +2486,25 @@ The tests of the installer use a fake command runner. They need no SSH, Docker o
 - Classes: `dev/loadtest/tests/test_network_faults.BridgeHostCheckTest`, and `FaultStepTest` for the cleanup.
 - Expected: before the run, a plan with network faults clears the faults with the helper. A plan without network faults only runs `true` on the bridge host. A failed connection stops the run with `cannot connect to the bridge host`. A wrong clock stops the run. At the end, the cleanup calls the helper only for a plan with network faults.
 - First run: in the live check of the scenario `failures`, the load test stopped with `cannot run omb-netfault on the bridge host`. This scenario has no helper. It only needs `systemctl` for the database in the VM. The tests failed before the change.
+
+## Order with bursts and restarts
+
+### T-278 An older file that waits stops the newer files
+- Classes: `bridge.StableForReadLockTest` (tests `anOlderFileThatChangedStopsTheNewerFilesOfThePoll`, `aNewOlderFileStopsTheNewerFilesOfThePoll`, `theStopEndsWithThePollEvenWhenTheWaitingFileIsGone`), `bridge.SmbSourceUriTest` (test `usesTheReadLockOfTheBridgeAndNoFileAge`), `bridge.SmbStableForIT` (test `newerFilesWaitForAnOlderFileThatChanges`).
+- Expected: in a poll, the first file that waits stops all newer files of that poll. The stop ends at the next poll, also when the waiting file is gone. The endpoint has `pollStrategy=#ombStableForPoll-<route>`. With real Samba, an older file that changes its size for 4 s arrives before two newer files.
+- First run: `SmbStableForIT` failed with 0.3.9: the two newer files arrived first. In the third 12-hour network fault test, three burst files arrived 3 to 9 s late: DPCU1 seq 3777, DPCU2 seq 6243 and 6257.
+
+### T-279 The read lock logs a changed file and a file that appears late
+- Class: `bridge.StableForReadLockTest` (test `aFileThatAppearsAfterNewerFilesWereReadGivesAWarning`).
+- Expected: a file that changes while it waits gives one `INFO` line with the old and new size and time. A file that appears after a newer file was read gives a `WARN` line with both names.
+- First run: failed before the correction.
+
+### T-280 The Service Bus pair of the loopback uses sessions
+- Class: `dev.LoopbackSetupTest` (test `theServiceBusPairUsesSessions`).
+- Expected: the routes of DPCU3 in `config/loopback-test.yml`, `dev/loadtest/routes-retry-forever.yml` and `dev/netfault/omb-vm-vars.yml` have `sessions: true`. The emulator subscription `asb_from_DPCU3` requires sessions.
+- First run: failed before the correction. In the third 12-hour network fault test, DPCU3 seq 3635 arrived 60 s late after the planned restart of the bridge. Service Bus gave it again only when its lock expired.
+
+### T-281 Live check: order with bursts and restarts
+- Manual: a 14-minute load test with the bridge in the Rocky 9 container `omb-vm`, with DPCU3 on sessions. It had 4 bursts of 300 messages for each pair and 3 restarts of the bridge.
+- Expected: no lost, duplicate or out-of-order messages.
+- Result (2026-12-22): passed. 5,320 messages, 0 lost, 0 duplicates, 0 out of order. After a restart, the bridge gave back one DPCU3 message that arrived during the stop.

@@ -12,8 +12,9 @@ import org.junit.jupiter.api.Test;
 
 /**
  * An SMB source reads a file only when its size and time stayed the same for {@code stable-for},
- * measured with the timer of the bridge. The clock of the file server has no effect.
- * See docs/testing/test-catalog.md (T-250).
+ * measured with the timer of the bridge. The clock of the file server has no effect. An older file
+ * that waits stops the newer files of the same poll, so the order stays.
+ * See docs/testing/test-catalog.md (T-250, T-278, T-279).
  */
 class StableForReadLockTest {
 
@@ -131,5 +132,94 @@ class StableForReadLockTest {
     void stableForZeroReadsAFileAtOnce() throws Exception {
         StableForReadLock noWait = new StableForReadLock(Duration.ZERO, nanos::get);
         assertThat(noWait.acquireExclusiveReadLock(null, file("a.txt", 10, 0), null)).isTrue();
+    }
+
+    /** T-278 */
+    @Test
+    void anOlderFileThatChangedStopsTheNewerFilesOfThePoll() throws Exception {
+        long now = System.currentTimeMillis();
+        lock.startPoll();
+        assertThat(acquire(file("a.txt", 10, now))).isFalse();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isFalse();
+        assertThat(acquire(file("c.txt", 10, now + 2))).isFalse();
+        pass(1_000);
+
+        // The burst file a.txt looks changed. b.txt and c.txt are ready, but they must wait for it.
+        lock.startPoll();
+        assertThat(acquire(file("a.txt", 11, now))).isFalse();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isFalse();
+        assertThat(acquire(file("c.txt", 10, now + 2))).isFalse();
+        pass(1_000);
+
+        // In the next poll, all three are read in their order.
+        lock.startPoll();
+        assertThat(acquire(file("a.txt", 11, now))).isTrue();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isTrue();
+        assertThat(acquire(file("c.txt", 10, now + 2))).isTrue();
+    }
+
+    /** T-278 */
+    @Test
+    void aNewOlderFileStopsTheNewerFilesOfThePoll() throws Exception {
+        long now = System.currentTimeMillis();
+        lock.startPoll();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isFalse();
+        pass(1_000);
+
+        lock.startPoll();
+        assertThat(acquire(file("a.txt", 10, now))).isFalse();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isFalse();
+        pass(1_000);
+
+        lock.startPoll();
+        assertThat(acquire(file("a.txt", 10, now))).isTrue();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isTrue();
+    }
+
+    /** T-278 */
+    @Test
+    void theStopEndsWithThePollEvenWhenTheWaitingFileIsGone() throws Exception {
+        long now = System.currentTimeMillis();
+        lock.startPoll();
+        assertThat(acquire(file("a.txt", 10, now))).isFalse();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isFalse();
+        pass(1_000);
+
+        // A user deleted a.txt before the next poll.
+        lock.startPoll();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isTrue();
+    }
+
+    /** T-279 */
+    @Test
+    void aFileThatAppearsAfterNewerFilesWereReadGivesAWarning() throws Exception {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(StableForReadLock.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> lines =
+                new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            long now = System.currentTimeMillis();
+            lock.startPoll();
+            assertThat(acquire(file("b.txt", 10, now + 1))).isFalse();
+            pass(1_000);
+            lock.startPoll();
+            assertThat(acquire(file("b.txt", 10, now + 1))).isTrue();
+            lock.releaseExclusiveReadLockOnCommit(null, file("b.txt", 10, now + 1), null);
+
+            lock.startPoll();
+            assertThat(acquire(file("a.txt", 10, now))).isFalse();
+            assertThat(acquire(file("c.txt", 10, now + 2))).isFalse();
+            pass(1_000);
+            lock.startPoll();
+            assertThat(acquire(file("a.txt", 20, now))).isFalse();
+
+            assertThat(lines.list).extracting(e -> e.getLevel() + " " + e.getFormattedMessage())
+                    .anySatisfy(line -> assertThat(line).startsWith("WARN").contains("in/a.txt", "in/b.txt"))
+                    .anySatisfy(line -> assertThat(line).startsWith("INFO").contains("in/a.txt", "changed", "10", "20"));
+        } finally {
+            logger.detachAppender(lines);
+        }
     }
 }

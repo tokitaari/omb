@@ -17,6 +17,8 @@ import org.springframework.test.context.DynamicPropertySource;
  * See docs/testing/test-catalog.md (T-73).
  * <p>
  * The clock check of the bridge reads the time of the real Samba server (T-252).
+ * <p>
+ * An older file that changes while it waits stops the newer files, so the order stays (T-278).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=slow-files",
@@ -25,7 +27,13 @@ import org.springframework.test.context.DynamicPropertySource;
         "omb.routes[0].source.directory=slow",
         "omb.routes[0].source.stable-for=5s",
         "omb.routes[0].target.type=rabbitmq",
-        "omb.routes[0].target.queue=omb.slow.files"
+        "omb.routes[0].target.queue=omb.slow.files",
+        "omb.routes[1].id=ordered-files",
+        "omb.routes[1].source.type=smb",
+        "omb.routes[1].source.connection=test",
+        "omb.routes[1].source.directory=ordered",
+        "omb.routes[1].target.type=rabbitmq",
+        "omb.routes[1].target.queue=omb.ordered.files"
 })
 @DirtiesContext
 class SmbStableForIT {
@@ -47,11 +55,13 @@ class SmbStableForIT {
     static void prepare() {
         brokers = new BrokerClient();
         brokers.declareRabbitQueue("omb.slow.files");
+        brokers.declareRabbitQueue("omb.ordered.files");
     }
 
     @AfterAll
     static void cleanUp() {
         brokers.deleteRabbitQueue("omb.slow.files");
+        brokers.deleteRabbitQueue("omb.ordered.files");
         brokers.close();
     }
 
@@ -73,5 +83,24 @@ class SmbStableForIT {
         // Samba runs in a container on the same host: the same clock.
         assertThat(offset).isBetween(-5.0, 5.0);
         assertThat(clockCheck.warning("test")).isNull();
+    }
+
+    /** T-278 */
+    @Test
+    void newerFilesWaitForAnOlderFileThatChanges() throws InterruptedException {
+        java.time.Instant first = java.time.Instant.now().minusSeconds(60);
+        brokers.writeSmbFile("ordered", "a.txt", "a", first);
+        brokers.writeSmbFile("ordered", "b.txt", "b", first.plusSeconds(1));
+        brokers.writeSmbFile("ordered", "c.txt", "c", first.plusSeconds(2));
+        // a.txt keeps its time, but its size changes for 4 s. b.txt and c.txt are ready after 1 s.
+        String content = "a";
+        long until = System.currentTimeMillis() + 4_000;
+        while (System.currentTimeMillis() < until) {
+            content += "a";
+            brokers.writeSmbFile("ordered", "a.txt", content, first);
+            Thread.sleep(300);
+        }
+
+        assertThat(brokers.receiveFromRabbit("omb.ordered.files", 3, 15_000)).containsExactly(content, "b", "c");
     }
 }

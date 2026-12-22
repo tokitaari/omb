@@ -187,6 +187,35 @@ class LoopbackSetupTest {
         assertThat(subscriptions).contains("asb_to_DPCU3/asb_from_DPCU3");
     }
 
+    /** T-280: strict order on Service Bus needs sessions, also after a restart of the bridge. */
+    @Test
+    void theServiceBusPairUsesSessions() throws IOException {
+        for (BridgeRouteDefinition route : config.routes()) {
+            if (route.id().equals("DPCU3-smb-to-asb")) {
+                assertThat(route.target().sessions()).isTrue();
+            }
+            if (route.id().equals("DPCU3-asb-to-smb")) {
+                assertThat(route.source().sessions()).isTrue();
+            }
+        }
+        JsonNode topics = JsonMapper.builder().build()
+                .readTree(Files.readString(Path.of("dev/servicebus-emulator.json")))
+                .get("UserConfig").get("Namespaces").get(0).get("Topics");
+        List<Boolean> requiresSession = new ArrayList<>();
+        topics.forEach(t -> t.get("Subscriptions").forEach(sub -> {
+            if (sub.get("Name").asString().equals("asb_from_DPCU3")) {
+                requiresSession.add(sub.get("Properties").get("RequiresSession").asBoolean());
+            }
+        }));
+        assertThat(requiresSession).containsExactly(true);
+        // The routes of the load test and of the network fault VM use the same Service Bus entities.
+        for (String file : List.of("dev/loadtest/routes-retry-forever.yml", "dev/netfault/omb-vm-vars.yml")) {
+            assertThat(Files.readAllLines(Path.of(file))).as(file)
+                    .filteredOn(line -> line.contains("topic: asb_to_DPCU3")).hasSize(2)
+                    .allSatisfy(line -> assertThat(line).contains("sessions: true"));
+        }
+    }
+
     @Test
     void dryRunChangesNothingAndRejectsUnknownOptions() throws Exception {
         assertThat(dryRun).startsWith("# dry run");

@@ -33,11 +33,12 @@ class SmbSourceUriTest {
         return new EndpointDefinition(EndpointType.SMB, null, null, null, null, "nas", "in", null, null, stableFor, null);
     }
 
-    /** T-251 */
+    /** T-251, T-278 */
     @Test
     void usesTheReadLockOfTheBridgeAndNoFileAge() {
         String uri = routes.sourceUri(source(null), "orders");
         assertThat(uri).contains("&exclusiveReadLockStrategy=#" + StableForReadLock.beanName("orders"))
+                .contains("&pollStrategy=#" + StableForReadLock.pollStrategyBeanName("orders"))
                 .doesNotContain("readLock=changed").doesNotContain("readLockMinAge");
     }
 
