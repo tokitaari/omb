@@ -43,6 +43,9 @@ change.
   the last Helm revision and its passwords. The Ansible role `omb_kubernetes` stays supported.
 - The installer and the Ansible role `omb_rhel` also support RHEL 10, Rocky Linux 10 and AlmaLinux 10
   (#85). These systems have Podman 5 or 6.
+- The installer and the Ansible role `omb_rhel` also support Ubuntu 26.04 LTS (#86). They install the
+  packages with apt. If `ufw` is active, they add the rules that the bridge needs, and
+  `omb-install uninstall` removes these rules.
 - The Ansible role `omb_rhel` has the variable `omb_install_packages` (#82). With `false`, the role
   does not use dnf, for hosts without a package source.
 

@@ -1,0 +1,24 @@
+# Test host for e2e/installer-e2e.sh: a new Ubuntu 26.04 server with systemd, ufw, sudo and an SSH
+# server. Podman and Ansible are missing, because the installer installs them.
+#   docker build -t omb-e2e/installer-ubuntu26 -f e2e/installer/Dockerfile.ubuntu e2e/installer
+# Behind a proxy that intercepts TLS, also give --network host --build-arg PROXY=<https proxy URL>.
+# Put a bundle with its CA certificate and the public CA certificates into e2e/installer/proxy-ca.crt
+# (not committed).
+ARG BASE=ubuntu:26.04
+FROM ${BASE}
+ARG PROXY=""
+COPY proxy-ca.cr[t] /usr/local/share/ca-certificates/
+RUN if [ -n "$PROXY" ]; then \
+      sed -i 's#http://#https://#g' /etc/apt/sources.list.d/ubuntu.sources; \
+      printf 'Acquire::https::Proxy "%s";\nAcquire::https::CaInfo "/usr/local/share/ca-certificates/proxy-ca.crt";\n' "$PROXY" > /etc/apt/apt.conf.d/90proxy; \
+    fi \
+ && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      systemd systemd-sysv dbus ufw python3 sudo ca-certificates curl openssh-server procps \
+ && update-ca-certificates \
+ && rm -f /etc/apt/apt.conf.d/90proxy \
+ && sed -i 's/^ENABLED=no/ENABLED=yes/' /etc/ufw/ufw.conf \
+ && systemctl enable ufw ssh \
+ && useradd -m -s /bin/bash -G sudo admin
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

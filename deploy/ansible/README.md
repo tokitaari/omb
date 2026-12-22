@@ -2,7 +2,7 @@
 
 This collection installs Open Message Bridge on two types of target:
 
-- Red Hat Enterprise Linux 9 or 10 with Podman Quadlet. The bridge runs as the same hardened image as on
+- Red Hat Enterprise Linux 9 or 10, or Ubuntu 26.04 LTS, with Podman Quadlet. The bridge runs as the same hardened image as on
   Kubernetes (`ghcr.io/tokitaari/omb`). systemd controls it.
 - Kubernetes or OpenShift, with the Helm chart of the bridge.
 
@@ -42,6 +42,8 @@ image 0.4.0.
 - RHEL 9.5 or later (Podman 5; RHEL 9.6 has Podman 5.4), RHEL 10, or a rebuild such as AlmaLinux
   or Rocky Linux. Podman 6 needs cgroups v2, the default of RHEL 9 and 10. The host needs access to the RHEL AppStream repository and to the registry of the image
   (or a mirror; set `omb_image`).
+- Or Ubuntu 26.04 LTS (Podman 5.7), with access to the Ubuntu archive. Ubuntu 24.04 has only
+  Podman 4.9, which is too old.
 - Ansible 2.16 or later on the control node, with the collections `containers.podman` and
   `ansible.posix`.
 - The bridge runs as a rootful Podman container (systemd system service). Rootless Quadlet also
@@ -108,7 +110,7 @@ their defaults and explanations. The most important variables:
 | Variable | Default | Meaning |
 |---|---|---|
 | `omb_image`, `omb_version` | `ghcr.io/tokitaari/omb`, collection version | Image of the bridge |
-| `omb_install_packages` | `true` | Install `podman` and `container-selinux` with dnf. Set it to `false` when the packages are installed and the host has no package source |
+| `omb_install_packages` | `true` | Install `podman` and `container-selinux` with dnf, or `podman` and `aardvark-dns` with apt. Set it to `false` when the packages are installed and the host has no package source |
 | `omb_config` | no routes | Bridge configuration, written to `/etc/omb/application.yml`; reference passwords as `${NAME}` |
 | `omb_environment` | `{}` | Environment variables that are not secret (`RABBITMQ_HOST`, `IBMMQ_CONN_NAME`, ...) |
 | `omb_secrets` | `{}` | Passwords as Podman secrets, passed as environment variables of the same name |
@@ -117,7 +119,7 @@ their defaults and explanations. The most important variables:
 | `omb_tls_files` | `[]` | Certificates and keys copied to `/etc/omb/tls`, visible as `/config/tls/...` |
 | `omb_management_address` | `127.0.0.1` | Address of the management port (health, Prometheus metrics); `0.0.0.0` for a remote Prometheus |
 | `omb_auto_update` | `true` | Daily `podman auto-update` with rollback |
-| `omb_firewall` | `true` | Open the ports in firewalld, if firewalld runs |
+| `omb_firewall` | `true` | Open the ports in firewalld or ufw, if one of them is active. With an active ufw, the role always adds the rules for DNS and for outgoing connections of the containers |
 | `omb_audit_rules` | `true` | Write audit rules (CIS) for the setuid programs in `omb_audit_privileged_commands` (default `/usr/bin/fusermount3`, from Podman's `fuse3`) to `/etc/audit/rules.d/omb-privileged.rules`, if the host has that folder |
 
 ## Database
@@ -208,6 +210,8 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-
   - With `HOST_IMAGE=omb-e2e/rocky9` (built from `e2e/rhel/Dockerfile.rocky9`), the target host is
     Rocky Linux 9. The test then also examines the dnf and firewalld tasks (T-200). For version 10,
     build the image with `--build-arg BASE=rockylinux/rockylinux:10`.
+  - With `HOST_IMAGE=omb-e2e/ubuntu26`, the target host is Ubuntu 26.04 with an active `ufw`. The
+    header of `e2e/rhel/Dockerfile` shows how to build this image.
   - For SELinux in enforcing mode, you must use a RHEL, Rocky Linux or AlmaLinux VM. In the
     VM, `sudo TARGET=local e2e/rhel-quadlet-e2e.sh` does the same checks on the VM. It also makes
     sure that the containers are confined and that SELinux denied nothing (T-203).

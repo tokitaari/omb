@@ -19,6 +19,7 @@
 # MODE=update makes two later versions from this image and pushes them to PUSH_REGISTRY. They have the
 # PostgreSQL image OTHER_POSTGRES, to test the change of the database image.
 # Behind a proxy, PROXY is its URL as seen from a container.
+# Ubuntu: build the host image with e2e/installer/Dockerfile.ubuntu. Its ufw is active.
 # Usage: MODE=online HOST_IMAGE=omb-e2e/installer-rocky9 e2e/installer-e2e.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -61,13 +62,14 @@ rabbit() { curl -sf --noproxy '*' -u "omb:$RABBIT_PASSWORD" -H 'content-type: ap
 queue_has() { [ "$(rabbit "http://$(address "$RABBIT"):15672/api/queues/%2F/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["messages"])')" -ge "$2" ]; }
 
 # start_systemd <name> [docker options]: starts a host image with systemd and cgroups v2.
+# Without a limit for core dumps, because systemd 259 (Ubuntu 26.04) does not start with a limit of 0.
 start_systemd() {
   local name=$1; shift
   if [ "$(docker info --format '{{.CgroupVersion}}')" = 2 ]; then
-    docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
+    docker run -d --name "$name" --privileged --ulimit core=-1 --cgroupns=private --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
       "$@" "$HOST_IMAGE" >/dev/null
   else
-    docker run -d --name "$name" --privileged --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
+    docker run -d --name "$name" --privileged --ulimit core=-1 --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
       -v "$PWD/e2e/rhel/cgroup2-init.sh:/cgroup2-init.sh:ro" "$@" "$HOST_IMAGE" /cgroup2-init.sh "$name" >/dev/null
   fi
 }
@@ -78,13 +80,34 @@ new_host() {
   docker rm -f -v "$HOST" "$RABBIT" >/dev/null 2>&1 || true
   docker run -d --name "$RABBIT" "$@" -e RABBITMQ_DEFAULT_USER=omb -e RABBITMQ_DEFAULT_PASS="$RABBIT_PASSWORD" "$RABBIT_IMAGE" >/dev/null
   start_systemd "$HOST" --hostname bridge01.example.com "$@"
-  eventually 60 on systemctl is-active firewalld || fail "the host $HOST did not start"
+  if ubuntu; then
+    eventually 60 on systemctl is-active ufw || fail "the host $HOST did not start"
+    on ufw allow OpenSSH >/dev/null
+    on ufw status | grep -q "Status: active" || fail "ufw is not active"
+  else
+    eventually 60 on systemctl is-active firewalld || fail "the host $HOST did not start"
+  fi
   on sh -c 'mkdir -p /etc/containers/registries.conf.d && cat > /etc/containers/registries.conf.d/50-e2e.conf' <<EOF
 [[registry]]
 location = "$REGISTRY"
 insecure = true
 EOF
-  if [ -n "$PROXY" ]; then on sh -c "echo proxy=$PROXY >> /etc/dnf/dnf.conf"; fi
+  if [ -n "$PROXY" ]; then
+    printf '[engine]\nenv = ["HTTPS_PROXY=%s", "NO_PROXY=%s"]\n' "$PROXY" "$GATEWAY" \
+      | on sh -c 'mkdir -p /etc/containers/containers.conf.d && cat > /etc/containers/containers.conf.d/51-e2e-proxy.conf'
+    if ubuntu; then
+      echo "Acquire::https::Proxy \"$PROXY\";" | on sh -c 'cat > /etc/apt/apt.conf.d/90proxy'
+    else
+      on sh -c "echo proxy=$PROXY >> /etc/dnf/dnf.conf"
+    fi
+  fi
+}
+ubuntu() { docker exec "$HOST" grep -q '^ID=ubuntu' /etc/os-release; }
+# port_open <port>: examines the rules of the firewall. The rules of ufw have the port in the container.
+# Thus only check_bridge shows that ufw opens the port of the host.
+port_open() {
+  if ubuntu; then on ufw show added | grep -q "route allow .* port 8080 .*Open Message Bridge"; else
+    on firewall-cmd --permanent --list-ports | grep -qw "$1/tcp"; fi
 }
 
 unpack() { docker exec -i "$HOST" tar -xzf - -C /root < "$1"; }
@@ -150,7 +173,7 @@ online() {
   answers 8080 "$(images)"
   if on "$FOLDER/omb-install" status >/dev/null; then fail "status is good before the installation"; fi
   on "$FOLDER/omb-install" check | tee "$WORK/check.log"
-  if on rpm -q podman >/dev/null; then fail "check installed a package"; fi
+  if on sh -c "command -v podman" >/dev/null; then fail "check installed a package"; fi
   if on test -e /var/lib/omb-installer; then fail "check wrote a file"; fi
   docker cp -q "$WORK" "$HOST:/root/answers"
   installer install --answers /root/answers/answers.ini --yes | tee "$WORK/install.log" || fail "the installation failed"
@@ -158,7 +181,7 @@ online() {
   on rm -rf /root/answers
   check_bridge 8080
   no_passwords_on_the_host
-  on firewall-cmd --permanent --list-ports | grep -qw 8080/tcp || fail "port 8080 is not open in firewalld"
+  port_open 8080 || fail "port 8080 is not open in the firewall"
   if on systemctl is-enabled podman-auto-update.timer >/dev/null; then fail "the automatic update is on"; fi
   on "$FOLDER/omb-install" status || fail "the status is not good"
   pass "T-293 $(on sh -c '. /etc/os-release && echo $PRETTY_NAME'): packages, images, bridge, administrator, route and status"
@@ -173,10 +196,11 @@ online() {
   [ "$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-db-password)" = "$before" ] || fail "the database password changed"
   base=http://$(address "$HOST"):9090
   api "$base/api/config?format=yaml" | grep -q "e2e.in" || fail "the route is lost"
-  if on firewall-cmd --list-ports | grep -qw 8080/tcp || on firewall-cmd --permanent --list-ports | grep -qw 8080/tcp; then
+  if api -m 5 -o /dev/null "http://$(address "$HOST"):8080/login"; then fail "the old port 8080 still answers"; fi
+  if ! ubuntu && { on firewall-cmd --list-ports | grep -qw 8080/tcp || port_open 8080; }; then
     fail "the old port 8080 is still open in firewalld"
   fi
-  on firewall-cmd --permanent --list-ports | grep -qw 9090/tcp || fail "port 9090 is not open in firewalld"
+  port_open 9090 || fail "port 9090 is not open in the firewall"
   id=$(on podman inspect --format '{{.Id}}' omb)
   installer install --answers /root/answers.ini --yes > "$WORK/same.log" || fail "the third run failed"
   [ "$(on podman inspect --format '{{.Id}}' omb)" = "$id" ] || fail "a run without a change restarted the bridge"
@@ -207,7 +231,11 @@ offline() {
   step "T-296 Install without network access from the offline archive"
   # The packages come from the package source of the customer. Here, a run with network installs them first.
   new_host "$NAME-offline"
-  on dnf -y -q install podman container-selinux ansible-core >/dev/null
+  if ubuntu; then
+    on sh -c 'apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq -y install podman aardvark-dns ansible-core' >/dev/null
+  else
+    on dnf -y -q install podman container-selinux ansible-core >/dev/null
+  fi
   docker commit "$HOST" "$NAME-prepared" >/dev/null
   docker network inspect omb-installer-internal >/dev/null 2>&1 || docker network create --internal omb-installer-internal >/dev/null
   PROXY="" HOST_IMAGE="$NAME-prepared" new_host "$NAME-offline" --network omb-installer-internal
@@ -236,8 +264,7 @@ over_ssh() {
   on sh -c 'install -d -m 700 -o admin -g admin ~admin/.ssh && cat > ~admin/.ssh/authorized_keys && chown admin: ~admin/.ssh/authorized_keys' < "$WORK/key.pub"
   # As on a hardened host: sudo needs a password and makes its own terminal.
   on sh -c 'echo "admin:sudo-e2e" | chpasswd && echo "Defaults use_pty" > /etc/sudoers.d/e2e'
-  if [ -n "$PROXY" ]; then on sh -c "printf 'Defaults env_file=/etc/e2e-proxy\n' >> /etc/sudoers.d/e2e; printf 'HTTPS_PROXY=%s\nNO_PROXY=%s\n' '$PROXY' '$GATEWAY' > /etc/e2e-proxy"; fi
-  eventually 30 on systemctl is-active sshd
+  eventually 30 on sh -c 'systemctl is-active sshd || systemctl is-active ssh'
   answers 8080 "$(images)"
   PATH="$WORK/bin:$PATH" python3 e2e/installer/ssh-session.py "$WORK/omb-installer-$VERSION/omb-install" \
     "$(address "$HOST")" "$WORK/answers.ini" sudo-e2e || fail "the installation over SSH failed"
@@ -258,6 +285,7 @@ over_ssh() {
     fail "a file is still on the host"
   fi
   [ -z "$(on podman volume ls -q)$(on podman secret ls -q)$(on podman ps -aq)$(on podman images -q)" ] || fail "a Podman object stays"
+  if ubuntu && on ufw show added | grep "Open Message Bridge"; then fail "a rule stays in ufw"; fi
   pass "T-306 no data, passwords, containers or images stay on the host"
 }
 
@@ -351,7 +379,7 @@ update() {
   [ "$(on podman secret ls --format '{{.Name}}')" = omb-db-password ] || fail "wrong secrets stay"
   if on sh -c 'ls /etc/containers/systemd/omb* /etc/systemd/system/omb-*' 2>/dev/null; then fail "a unit stays"; fi
   [ -z "$(on systemctl list-units --all --plain --no-legend 'omb*')" ] || fail "systemd still knows a unit"
-  if on firewall-cmd --permanent --list-ports | grep -qw 8080/tcp; then fail "the port is still open"; fi
+  if port_open 8080; then fail "the port is still open"; fi
   docker cp -q "$WORK" "$HOST:/root/answers"
   installer install --answers /root/answers/answers.ini --yes || fail "the new installation failed"
   message 6

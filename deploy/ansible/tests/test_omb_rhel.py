@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 import jinja2
@@ -151,6 +152,58 @@ class QuadletUnitTest(unittest.TestCase):
             units = env.from_string(task["vars"]["omb_changed_units"]).render(omb_units={"results": results})
             state = env.from_string(task["ansible.builtin.systemd_service"]["state"]).render(omb_changed_units=units)
             self.assertEqual(expected, state)
+
+    def test_ufw_rules_come_before_the_first_start(self):
+        # With an active ufw, the containers have no DNS and no connection to other systems.
+        with open(os.path.join(ROLE, "tasks", "main.yml")) as f:
+            tasks = yaml.safe_load(f)
+        names = [t["name"] for t in tasks]
+        rules = names.index("Let the containers of the bridge through ufw")
+        self.assertLess(names.index("Generate the services from the Quadlet units"), names.index("Start the container network"))
+        self.assertLess(names.index("Start the container network"), rules)
+        self.assertLess(rules, names.index("Start the database"))
+        for task in tasks[names.index("Start the container network"):rules + 1]:
+            self.assertIn("omb_ufw.stdout", str(task.get("when", task.get("loop"))))
+        # Podman sends the packets to the port in the container. A rule for the port of the host has no effect.
+        text = str(tasks[rules]["vars"])
+        self.assertIn("8080", text)
+        self.assertNotIn("omb_http_port", text)
+
+    @unittest.skipUnless(shutil.which("ansible-playbook"), "ansible-playbook is not installed")
+    def test_ufw_task_with_and_without_ufw(self):
+        # Ansible 2.19 and later evaluates the loop before the condition of the task.
+        with open(os.path.join(ROLE, "tasks", "main.yml")) as f:
+            task = {t["name"]: t for t in yaml.safe_load(f)}["Let the containers of the bridge through ufw"]
+        network = {"stdout": '[{"subnets": [{"subnet": "10.89.0.0/24"}]}]'}
+        cases = (("no ufw", {}, {"skipped": True}, []),
+                 ("inactive", {"stdout": "Status: inactive"}, {"skipped": True}, []),
+                 ("active", {"stdout": "Status: active"}, network, [
+                     "allow from 10.89.0.0/24 to any port 53 comment Open Message Bridge",
+                     "route allow from 10.89.0.0/24 comment Open Message Bridge",
+                     "route allow proto tcp to 10.89.0.0/24 port 8080 comment Open Message Bridge"]))
+        for name, ufw, omb_network, expected in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                log = os.path.join(folder, "log")
+                open(log, "w").close()
+                with open(os.path.join(folder, "ufw"), "w") as f:
+                    f.write('#!/bin/sh\necho "$*" >> "%s"\n' % log)
+                os.chmod(os.path.join(folder, "ufw"), 0o755)
+                play = [{"hosts": "localhost", "connection": "local", "gather_facts": False, "tasks": [task], "vars": {
+                    "omb_ufw": ufw, "omb_network": omb_network, "omb_firewall": True, "omb_management_address": "127.0.0.1"}}]
+                with open(os.path.join(folder, "play.yml"), "w") as f:
+                    yaml.safe_dump(play, f)
+                result = subprocess.run(["ansible-playbook", "-i", "localhost,", os.path.join(folder, "play.yml")],
+                                        env={**os.environ, "PATH": folder + os.pathsep + os.environ["PATH"]},
+                                        capture_output=True, text=True)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                with open(log) as f:
+                    self.assertEqual(expected, f.read().splitlines())
+
+    def test_ubuntu_packages(self):
+        with open(os.path.join(ROLE, "tasks", "main.yml")) as f:
+            task = {t["name"]: t for t in yaml.safe_load(f)}["Install Podman 5 with Quadlet (Ubuntu 26.04)"]
+        self.assertEqual(["podman", "aardvark-dns"], task["ansible.builtin.apt"]["name"])
+        self.assertIn("omb_install_packages", str(task["when"]))
 
     def test_a_start_after_failed_starts_is_not_refused(self):
         # After five quick failures, systemd refuses the next start for some seconds.

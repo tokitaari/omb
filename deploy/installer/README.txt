@@ -1,4 +1,5 @@
-Open Message Bridge - installer for RHEL, Rocky Linux and AlmaLinux (version 9 and 10) and Kubernetes
+Open Message Bridge - installer for RHEL, Rocky Linux and AlmaLinux (version 9 and 10), Ubuntu 26.04 LTS
+and Kubernetes
 
 On the bridge host:
   sudo ./omb-install check

@@ -44,14 +44,14 @@ values in `deploy/helm/omb/values.yaml` and in the
 | Ansible role `tokitaari.omb.omb_kubernetes` | When deployments already run from Ansible, AWX or Ansible Automation Platform, or together with the RHEL hosts |
 | Installer `omb-install --kubernetes` | One bridge on Kubernetes without GitOps and without Ansible. It needs only `helm` and `kubectl` |
 | `helm upgrade --install` | Tests and installations for one time |
-| Installer `omb-install` | Recommended for one RHEL, Rocky Linux or AlmaLinux host (version 9 or 10) without Kubernetes, also without internet access |
-| Ansible role `tokitaari.omb.omb_rhel` | Many RHEL 9 or RHEL 10 hosts, or hosts that Ansible already controls |
+| Installer `omb-install` | Recommended for one host with RHEL, Rocky Linux or AlmaLinux (version 9 or 10) or Ubuntu 26.04 LTS, without Kubernetes, also without internet access |
+| Ansible role `tokitaari.omb.omb_rhel` | Many RHEL 9, RHEL 10 or Ubuntu 26.04 hosts, or hosts that Ansible already controls |
 | `docker run` | A short local test of a released image |
 
 ```mermaid
 flowchart TD
     start(["Install the bridge"]) --> k8s{"Kubernetes<br/>or OpenShift?"}
-    k8s -- "no" --> rhel{"RHEL 9 or 10 host?"}
+    k8s -- "no" --> rhel{"RHEL 9 or 10, or<br/>Ubuntu 26.04 host?"}
     rhel -- "yes, one host" --> inst["Installer omb-install"]
     rhel -- "yes, many hosts" --> quadlet["Ansible role omb_rhel<br/>(Podman Quadlet)"]
     inst -- "runs the role" --> quadlet
@@ -402,8 +402,12 @@ skopeo copy --all docker://ghcr.io/tokitaari/omb:0.4.0 docker://registry.example
 
 ## Install on Linux with the installer
 
-The installer `omb-install` installs the bridge on one host with RHEL, Rocky Linux or AlmaLinux.
-The version must be 9.5 or later, or 10. The installer asks questions, examines the host, shows the
+The installer `omb-install` installs the bridge on one host with one of these systems:
+
+- RHEL, Rocky Linux or AlmaLinux, version 9.5 or later, or version 10.
+- Ubuntu 26.04 LTS. Ubuntu 24.04 has only Podman 4.9, but the bridge needs Podman 5.
+
+The installer asks questions, examines the host, shows the
 changes and then installs the bridge. It uses the Ansible role `omb_rhel` for the installation, but you do not
 install Ansible yourself or write an inventory.
 
@@ -431,10 +435,25 @@ flowchart LR
 
 - A user with `sudo`.
 - A package source for `podman`, `container-selinux` and `ansible-core`, for example the AppStream
-  repository, Red Hat Satellite or a local mirror. The installer installs the missing packages. The
-  offline archive does not contain them.
+  repository, Red Hat Satellite or a local mirror. On Ubuntu, the packages are `podman`,
+  `aardvark-dns` and `ansible-core` from the Ubuntu archive or a mirror. The installer installs the
+  missing packages. The offline archive does not contain them.
 - 3 GB of free space in `/var/lib/containers`, and 2 GB of memory or more.
 - The ports 8080 (web UI) and 8081 (management). You can select other ports.
+
+### The firewall on Ubuntu
+
+If `ufw` is active, the installer adds rules for the bridge. If `ufw` is not active, it changes
+nothing. All rules have the comment `Open Message Bridge`, and `sudo ufw show added` shows them.
+
+- The containers can use the DNS server of their Podman network and connect to other systems.
+  Without these rules, the bridge cannot find its database or connect to a broker.
+- Other computers can connect to the web UI. If you open the management port, they can also connect
+  to it.
+
+A published container port needs a `route` rule with the port in the container. Thus the rule
+always shows port 8080, also when the web UI has a different port on the host. A usual rule such as
+`ufw allow 9090/tcp` does not open the port of a container. `omb-install uninstall` removes the rules.
 
 ### Verify the archive
 
@@ -621,7 +640,7 @@ the host.
 For one host, use the [installer](#install-on-linux-with-the-installer). For many hosts, use the
 Ansible role directly.
 
-On RHEL 9 and RHEL 10, the bridge runs as the same image. systemd controls it through Podman Quadlet. The
+On RHEL 9, RHEL 10 and Ubuntu 26.04 LTS, the bridge runs as the same image. systemd controls it through Podman Quadlet. The
 Ansible collection `tokitaari.omb` in [deploy/ansible](../deploy/ansible/README.md) installs it.
 The role `omb_rhel` does these steps:
 
@@ -629,7 +648,7 @@ The role `omb_rhel` does these steps:
 - It stores passwords as Podman secrets.
 - It starts `omb.service`. Optionally, it also starts PostgreSQL as `omb-postgres.service`, with a
   daily dump.
-- It opens the ports in firewalld.
+- It opens the ports in firewalld, or in `ufw` on Ubuntu.
 - It turns on `podman auto-update`. If a new image does not become healthy, it rolls back to the
   previous image.
 
@@ -766,6 +785,6 @@ For the release process, refer to [releasing.md](releasing.md).
 | `e2e/kind-e2e-postgresql.sh` | The built-in PostgreSQL (installs the CloudNativePG operator) |
 | `python3 -m unittest discover -s deploy/ansible/tests` | The Helm values and tasks of the Ansible roles (T-192) |
 | `e2e/kind-e2e-ansible.sh` | Publishes the chart to a local OCI registry with `dev/publish-chart.sh` and runs the role `omb_kubernetes` against a kind cluster (T-193 to T-198) |
-| `python3 -m unittest discover -s deploy/installer/tests` | The installer and its archives (T-282 to T-290, T-292) |
-| `e2e/installer-e2e.sh` | The installer on new Rocky Linux and AlmaLinux hosts, version 9 and 10: online, offline and over SSH (T-293 to T-297) |
+| `python3 -m unittest discover -s deploy/installer/tests` | The installer and its archives (T-282 to T-290, T-292, T-317) |
+| `e2e/installer-e2e.sh` | The installer on new Rocky Linux and AlmaLinux hosts, version 9 and 10, and on Ubuntu 26.04: online, offline and over SSH (T-293 to T-297) |
 | `e2e/rhel-quadlet-e2e.sh` | The role `omb_rhel` (refer to [deploy/ansible/README.md](../deploy/ansible/README.md#tests) and [docs/testing/rhel-vm.md](testing/rhel-vm.md)) |

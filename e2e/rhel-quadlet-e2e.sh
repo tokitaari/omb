@@ -47,13 +47,14 @@ else
   on() { docker exec -i "$HOST" nsenter --target 1 --cgroup -- "$@"; }
 fi
 # start_systemd <name> [docker options]: starts a host image with systemd and cgroups v2.
+# Without a limit for core dumps, because systemd 259 (Ubuntu 26.04) does not start with a limit of 0.
 start_systemd() {
   local name=$1; shift
   if [ "$(docker info --format '{{.CgroupVersion}}')" = 2 ]; then
-    docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
+    docker run -d --name "$name" --privileged --ulimit core=-1 --cgroupns=private --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
       "$@" "$HOST_IMAGE" >/dev/null
   else
-    docker run -d --name "$name" --privileged --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
+    docker run -d --name "$name" --privileged --ulimit core=-1 --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
       -v "$PWD/e2e/rhel/cgroup2-init.sh:/cgroup2-init.sh:ro" "$@" "$HOST_IMAGE" /cgroup2-init.sh "$name" >/dev/null
   fi
 }
