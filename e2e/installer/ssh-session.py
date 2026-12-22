@@ -1,5 +1,7 @@
 """Runs check, install, a run with questions, and status over SSH in a terminal, for e2e/installer-e2e.sh.
 
+With the word delete-data in the place of the answer file, it runs only uninstall --delete-data.
+
 Usage: ssh-session.py <omb-install> <host> <answer file> <sudo password>
 """
 import os
@@ -51,6 +53,10 @@ def session(args, replies, timeout=600):
 
 
 SUDO = (r"(\[sudo\] password for admin|Password of sudo on admin@\S+): ?$", sudo_password)
+if answers == "delete-data":
+    session(["uninstall", "--delete-data"] + TARGET,
+            [SUDO, (r"Continue\? \[y/N\]: $", "y"), (r"Type delete to delete the data: $", "delete")])
+    sys.exit()
 session(["check"] + TARGET, [SUDO])
 session(["install"] + TARGET + ["--answers", answers, "--yes"], [SUDO])
 # The questions with all current answers. sudo asks again, because each run has a new terminal.

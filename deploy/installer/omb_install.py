@@ -8,7 +8,9 @@ Guide: docs/installation-guide.md, "Install on Linux with the installer".
 Commands:
   check      examine the host and the connections of an answer file, change nothing
   install    ask the questions (or read --answers), show the changes, then install
+  update     dump the database, install the version of this archive, go back if it does not become healthy
   status     show the installed version, the services, the health and the last database dump
+  uninstall  remove the bridge and keep its data, or also delete the data with --delete-data
 
 Needs only Python 3.9 or later. On the bridge host, it installs Podman and ansible-core with dnf.
 """
@@ -25,6 +27,7 @@ import platform
 import re
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -41,6 +44,12 @@ ARCHITECTURES = {"x86_64": "amd64", "aarch64": "arm64"}
 ADMIN_HASH = "OMB_ADMIN_PASSWORD_HASH"
 # The role writes these variables. A named connection cannot use them.
 RESERVED = {"RABBITMQ_PASSWORD", "IBMMQ_PASSWORD", "OMB_DB_PASSWORD", "DB_PASSWORD", ADMIN_HASH}
+# The files that the role writes. An update saves them first, and "uninstall" removes the units.
+UNITS = ["etc/containers/systemd/omb.*", "etc/containers/systemd/omb-postgres*", "etc/systemd/system/omb-postgres-backup.*"]
+CONFIG = "etc/omb/application.yml"
+BACKUP = "var/lib/omb/backup"
+# After "uninstall", the state stays because the data stays.
+REMOVED = ("uninstalling", "uninstalled")
 
 # The sections and keys of the answer file, with their defaults.
 DEFAULTS = {
@@ -237,7 +246,9 @@ class Terminal:
     """Shows text and asks questions in the terminal."""
 
     def say(self, text=""):
-        print(text, flush=True)
+        # The terminal can go away, for example with the SSH connection. An update must then still go back.
+        with contextlib.suppress(OSError):
+            print(text, flush=True)
 
     def interactive(self):
         return sys.stdin.isatty()
@@ -407,6 +418,13 @@ def role_variables(answers, images):
     return values
 
 
+def version_key(version):
+    """The numbers of a version, to compare two versions."""
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)*", version):
+        raise InstallError("the version %s is not correct" % version)
+    return [int(n) for n in version.split(".")]
+
+
 # The release ------------------------------------------------------------------------------------
 
 class Release:
@@ -443,6 +461,17 @@ class System:
 
     def run(self, cmd, input=None, env=None):
         return subprocess.run(cmd, input=input, text=True, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def pipe(self, cmd, source=None, target=None):
+        """Runs a command with a file as input or output. Only root can read the new file."""
+        with contextlib.ExitStack() as files:
+            stdin = files.enter_context(open(source, "rb")) if source else subprocess.DEVNULL
+            stdout = subprocess.DEVNULL
+            if target:
+                stdout = files.enter_context(os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb"))
+            result = subprocess.run(cmd, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE)
+        result.stderr = result.stderr.decode(errors="replace")
+        return result
 
     def show(self, cmd):
         """Runs a command with its output in the terminal."""
@@ -543,6 +572,8 @@ class Installer:
         self.root = root
         self.state_dir = self.path("var/lib/omb-installer")
         self.log_file = self.path("var/log/omb-installer.log")
+        # The files of the old version during an update.
+        self.saved_files = os.path.join(self.state_dir, "previous")
 
     def path(self, name):
         return os.path.join(self.root, name)
@@ -573,13 +604,21 @@ class Installer:
             f.write(text)
         os.replace(temporary, os.path.join(self.state_dir, name))
 
-    def save(self, answers, status):
-        """Status "installing" stays after a failed run. "completed" is the last version that became healthy."""
-        completed = self.release.version if status == "installed" else self.state().get("completed")
+    def save(self, answers, status, version=None):
+        """Status "installing" or "updating" stays after a run that did not end.
+
+        "completed" is the last version that became healthy, and "postgres" is the version of its database container.
+        """
+        version, old = version or self.release.version, self.state()
+        completed, postgres = old.get("completed"), old.get("postgres")
+        if status == "installed" and version == self.release.version:
+            completed, postgres = version, None
+        if answers.get("database", "type") == "container":
+            postgres = postgres or self.release.images["postgres"]["tag"]
         self.write("answers.ini", answers.text())
         self.write("state.json", json.dumps({
-            "version": self.release.version, "status": status, "completed": completed,
-            "database": answers.get("database", "type"),
+            "version": version, "status": status, "completed": completed,
+            "database": answers.get("database", "type"), "postgres": postgres,
             "changed": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, indent=2) + "\n")
 
     def secret_exists(self, variable):
@@ -602,19 +641,37 @@ class Installer:
 
     # Checks
 
-    def refuse_other_installation(self):
-        """Stops for an installation that this version of the installer cannot change."""
+    def known_state(self):
+        """The state. Stops for an installation that this installer did not make."""
         state = self.state()
         if not state:
-            found = [p for p in ("etc/containers/systemd/omb.container", "etc/omb/application.yml")
-                     if os.path.exists(self.path(p))]
+            found = [p for p in ("etc/containers/systemd/omb.container", CONFIG) if os.path.exists(self.path(p))]
             if found:
                 raise InstallError("the bridge is installed without this installer (/%s exists). "
                                    "Change it with the Ansible role omb_rhel" % found[0])
-        elif state["completed"] not in (None, self.release.version):
-            raise InstallError("version %s is installed. This installer installs %s and cannot update yet"
-                               % (state["completed"], self.release.version))
         return state
+
+    def refuse_other_version(self, state):
+        """The command "install" does not replace a version. That is the task of "update", which makes a dump."""
+        old, new = state.get("completed"), self.release.version
+        if old and old != new:
+            newer = version_key(new) > version_key(old)
+            if state["status"] in REMOVED:
+                if not newer:
+                    raise InstallError("the data on this host is from version %s. Install version %s or later" % (old, old))
+            elif newer:
+                raise InstallError("version %s is installed. To change to %s, run: omb-install update" % (old, new))
+            else:
+                raise InstallError("version %s is installed, and this installer has the older version %s" % (old, new))
+        self.refuse_other_postgres(state)
+
+    def refuse_other_postgres(self, state):
+        """A new major version of PostgreSQL starts with an empty database. The bridge would lose its routes."""
+        if state.get("postgres"):
+            old, new = (v.split(".")[0] for v in (state["postgres"], self.release.images["postgres"]["tag"]))
+            if old != new:
+                raise InstallError("the database of this host has PostgreSQL %s, and version %s of the bridge has PostgreSQL %s. "
+                                   "The installer cannot convert the database" % (old, self.release.version, new))
 
     def check_host(self, checks):
         system = self.system
@@ -675,7 +732,9 @@ class Installer:
                 checks.ok("Podman " + version[0])
 
     def bridge_runs(self):
-        return self.system.run(["systemctl", "is-active", "omb.service"]).returncode == 0
+        """Also true while systemd starts a bridge again and again. The bridge then uses its ports."""
+        state = self.system.run(["systemctl", "is-active", "omb.service"]).stdout.strip()
+        return state in ("active", "activating", "deactivating")
 
     def check_answers(self, checks, answers, previous=None):
         """Examines the ports and the connections of the answers."""
@@ -712,10 +771,16 @@ class Installer:
         self.terminal.say("Open Message Bridge %s - installer\n\nChecks" % self.release.version)
         checks = Checks(self.terminal.say)
         self.check_host(checks)
-        state = self.refuse_other_installation()
+        state = self.known_state()
         previous = self.saved_answers()
         if state:
             checks.ok("installed: version %s (%s)" % (state["version"], state["status"]))
+        if state.get("completed") and state["status"] not in REMOVED and state["completed"] != self.release.version:
+            self.refuse_other_postgres(state)
+            self.check_old_images(checks, state)
+            checks.ok("to change from version %s to %s, run: omb-install update" % (state["completed"], self.release.version))
+        else:
+            self.refuse_other_version(state)
         answers = answers or previous
         if answers:
             answers.complete()
@@ -735,7 +800,8 @@ class Installer:
         say("Open Message Bridge %s - installer\n\nChecks" % self.release.version)
         checks = Checks(say)
         self.check_host(checks)
-        state = self.refuse_other_installation()
+        state = self.known_state()
+        self.refuse_other_version(state)
         if checks.errors:
             raise InstallError("%d check(s) failed. Nothing changed" % checks.errors)
         installed = bool(state.get("completed"))
@@ -765,13 +831,19 @@ class Installer:
         if checks.errors:
             raise InstallError("%d check(s) failed. Nothing changed" % checks.errors)
         self.show_plan(answers, given, new_database)
-        if not yes:
-            if not self.terminal.interactive():
-                raise InstallError("add --yes to install without a question. Nothing changed")
-            if not ask_yes(self.terminal, "Continue?", False):
-                say("Nothing changed.")
-                return
-        self.apply(answers, given, new_database)
+        if self.confirmed(yes, "install"):
+            self.apply(answers, given, new_database)
+
+    def confirmed(self, yes, command):
+        """The last question before the first change."""
+        if yes:
+            return True
+        if not self.terminal.interactive():
+            raise InstallError("add --yes to %s without a question. Nothing changed" % command)
+        if ask_yes(self.terminal, "Continue?", False):
+            return True
+        self.terminal.say("Nothing changed.")
+        return False
 
     def show_plan(self, answers, given, new_database):
         say = self.terminal.say
@@ -816,30 +888,47 @@ class Installer:
         previous = self.saved_answers()
         self.save(answers, "installing")
         self.run_role(role_variables(answers, images), passwords)
-        self.close_old_port(previous, answers)
+        if previous:
+            self.close_ports(self.open_ports(previous) - self.open_ports(answers))
+            for variable in set(self.variables(previous)) - set(self.variables(answers)):
+                self.remove("secret", secret_name(variable))
         self.save(answers, "installed")
+        self.show_result(answers)
+        say("Add the routes in the web UI under Configuration.")
+
+    def show_result(self, answers):
+        say = self.terminal.say
         say("  OK    omb.service is healthy")
         port = answers.get("web", "management-port")
         if self.system.http_status("http://%s:%s/actuator/health/readiness" % (self.local_address(answers), port)) != 200:
             say("  WARN  The bridge runs, but a connection is not ready. Look at the overview in the web UI.")
         say("\nWeb UI: http://%s:%s (user %s)" % (self.system.host_name(), answers.get("web", "port"),
                                                  answers.get("web", "admin-user")))
-        say("Add the routes in the web UI under Configuration.")
 
-    def close_old_port(self, previous, answers):
-        """The role opens the port of the web UI, but it does not know the port of the last run."""
-        if not previous or previous.get("web", "port") == answers.get("web", "port"):
-            return
-        if not previous.yes("web", "open-firewall"):
-            return
+    @staticmethod
+    def variables(answers):
+        """The variables with a Podman secret, without the database password."""
+        names = [ADMIN_HASH if n == "ADMIN_PASSWORD" else n for n in password_names(answers)]
+        return [n for n in names if n != "DB_PASSWORD"]
+
+    @staticmethod
+    def open_ports(answers):
+        """The ports that the role opens in firewalld."""
+        if not answers.yes("web", "open-firewall"):
+            return set()
+        local = answers.get("web", "management-address") == "127.0.0.1"
+        return {answers.get("web", key) for key in (("port",) if local else ("port", "management-port"))}
+
+    def close_ports(self, ports):
+        """The role opens the ports, but it does not know the ports of the last run."""
         try:
-            if self.system.run(["firewall-cmd", "--state"]).returncode != 0:
+            if not ports or self.system.run(["firewall-cmd", "--state"]).returncode != 0:
                 return
         except FileNotFoundError:
             return
-        port = "--remove-port=%s/tcp" % previous.get("web", "port")
-        self.system.run(["firewall-cmd", port])
-        self.system.run(["firewall-cmd", "--permanent", port])
+        for port in sorted(ports):
+            self.system.run(["firewall-cmd", "--remove-port=%s/tcp" % port])
+            self.system.run(["firewall-cmd", "--permanent", "--remove-port=%s/tcp" % port])
 
     @staticmethod
     def local_address(answers):
@@ -883,7 +972,7 @@ class Installer:
         if reference != loaded and self.system.run(["podman", "tag", loaded, reference]).returncode != 0:
             raise InstallError("podman cannot tag %s" % reference)
 
-    def run_role(self, variables, passwords):
+    def run_role(self, variables, passwords, command="install"):
         """Runs the role omb_rhel on this host. The passwords go only through the environment of the process."""
         with tempfile.TemporaryDirectory(prefix="omb-installer-") as work:
             vars_file = os.path.join(work, "vars.json")
@@ -899,10 +988,14 @@ class Installer:
             fd = os.open(self.log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             os.fchmod(fd, 0o600)
             with os.fdopen(fd, "a") as log:
-                log.write("\n=== %s install %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), self.release.version))
+                log.write("\n=== %s %s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), command, self.release.version))
                 code = self.system.stream(cmd, env, log, self.progress)
             if code != 0:
-                self.explain_failure()
+                self.show_failure()
+                if command == "install":
+                    raise InstallError("the installation failed (log: /var/log/omb-installer.log). Correct the cause and "
+                                       "run omb-install install again")
+                raise InstallError("the Ansible role failed (log: /var/log/omb-installer.log)")
 
     def progress(self, line):
         match = re.match(r"TASK \[(?:[\w.]+ : )?(.+?)\] \*", line)
@@ -910,18 +1003,267 @@ class Installer:
         if match and not match.group(1).startswith(("Gathering Facts", "Install Podman")):
             self.terminal.say("  ...   " + match.group(1))
 
-    def explain_failure(self):
+    def show_failure(self):
         say = self.terminal.say
         with open(self.log_file) as f:
             for line in f.read().splitlines()[-25:]:
                 say("  | " + line)
-        journal = self.system.run(["journalctl", "-u", "omb.service", "-n", "20", "--no-pager", "-o", "cat"]).stdout
-        if journal.strip():
+        journal = self.system.run(["journalctl", "-u", "omb.service", "-n", "400", "--no-pager", "-o", "cat"]).stdout
+        # The cause is above the long Java stack trace and between the messages of Podman.
+        lines = [line for line in journal.splitlines()
+                 if line.strip() and not re.match(r"\s+(at |\.\.\. \d+)|time=|[0-9a-f]{64}$|.* container (died|remove|create|init|start) ", line)]
+        if lines:
             say("\nLast lines of the bridge (journalctl -u omb):")
-            for line in journal.splitlines():
-                say("  | " + line)
-        raise InstallError("the installation failed (log: /var/log/omb-installer.log). Correct the cause and run "
-                           "omb-install install again")
+            for line in lines[-20:]:
+                say("  | " + line[:400])
+
+    # Update
+
+    def current_files(self):
+        """The files of the role that exist: path below the root folder."""
+        names = [CONFIG] + [os.path.relpath(p, self.root) for u in UNITS for p in glob.glob(self.path(u))]
+        return sorted(n for n in names if os.path.isfile(self.path(n)))
+
+    def save_files(self):
+        """Copies the files of the installed version. A crash does not leave half a copy with the final name."""
+        temporary = self.saved_files + ".new"
+        shutil.rmtree(temporary, ignore_errors=True)
+        for name in self.current_files():
+            os.makedirs(os.path.dirname(os.path.join(temporary, name)), mode=0o700, exist_ok=True)
+            shutil.copyfile(self.path(name), os.path.join(temporary, name))
+        shutil.rmtree(self.saved_files, ignore_errors=True)
+        os.rename(temporary, self.saved_files)
+
+    def restore_files(self):
+        saved = [os.path.relpath(os.path.join(folder, f), self.saved_files)
+                 for folder, _, files in os.walk(self.saved_files) for f in files]
+        for name in self.current_files():
+            if name not in saved:
+                os.remove(self.path(name))
+        for name in saved:
+            shutil.copyfile(os.path.join(self.saved_files, name), self.path(name))
+            os.chmod(self.path(name), 0o644)
+
+    def unit_images(self, root):
+        """The images in the units of the bridge and its database."""
+        images = {}
+        for key, name in (("bridge", "omb.container"), ("postgres", "omb-postgres.container")):
+            with contextlib.suppress(FileNotFoundError):
+                with open(os.path.join(root, "etc/containers/systemd", name)) as f:
+                    images.update({key: i for i in re.findall(r"(?m)^Image=(\S+)$", f.read())})
+        return images
+
+    def interrupted(self, state):
+        """True after an update that did not end. The files of the old version are then in saved_files."""
+        return state["status"] == "updating" and os.path.isdir(self.saved_files)
+
+    def check_old_images(self, checks, state):
+        """Without the images of the installed version, the installer cannot go back."""
+        for image in self.unit_images(self.saved_files if self.interrupted(state) else self.root).values():
+            if not self.podman_has("image", image):
+                checks.error("the image of the installed version is not on the host. Run: podman pull " + image)
+
+    def update(self, yes=False, allow_older=False):
+        say = self.terminal.say
+        say("Open Message Bridge %s - installer\n\nChecks" % self.release.version)
+        checks = Checks(say)
+        self.check_host(checks)
+        state, answers = self.known_state(), self.saved_answers()
+        old, new = state.get("completed"), self.release.version
+        if not old or not answers or state["status"] in REMOVED:
+            raise InstallError("there is no installation to update. Run: omb-install install")
+        if old == new and state["status"] == "installed":
+            say("\nVersion %s is already installed. Nothing changed." % new)
+            return
+        if version_key(new) < version_key(old) and not allow_older:
+            raise InstallError("version %s is installed, and this installer has the older version %s. Read the release notes. "
+                               "To install the older version, add --allow-older" % (old, new))
+        self.refuse_other_postgres(state)
+        answers.complete()
+        if state["status"] != "installed":
+            checks.warn("the last run did not end (%s)" % state["status"])
+        self.check_old_images(checks, state)
+        self.check_answers(checks, answers, answers)
+        if checks.errors:
+            raise InstallError("%d check(s) failed. Nothing changed" % checks.errors)
+        container = answers.get("database", "type") == "container"
+        say("\nThe installer will do this:")
+        say("  - %s the images of version %s" % ("load" if self.release.offline else "download", new))
+        say("  - stop the bridge. The messages wait in the message systems")
+        if container:
+            say("  - dump the database to /%s" % BACKUP)
+        say("  - install version %s with the current settings and passwords" % new)
+        say("  - go back to version %s if version %s does not become healthy" % (old, new))
+        if not container:
+            say("The installer makes no dump of the external database. Make a backup of it first.")
+        if self.confirmed(yes, "update"):
+            self.apply_update(state, answers, old)
+
+    def apply_update(self, state, answers, old):
+        say, new = self.terminal.say, self.release.version
+        say("\nUpdate from %s to %s" % (old, new))
+        images = self.release.references(answers)
+        self.fetch_images(answers, images)
+        passwords = self.secrets(answers, {}, False)
+        if not self.interrupted(state):
+            self.save_files()
+        self.save(answers, "updating")
+        dump = ""
+        try:
+            say("  ...   Stop the bridge")
+            self.command(["systemctl", "stop", "omb.service"], "cannot stop the bridge")
+            if answers.get("database", "type") == "container":
+                dump = self.dump(old)
+                say("  OK    database dump: /" + dump)
+            self.run_role(role_variables(answers, images), passwords, "update")
+            self.save(answers, "installed")
+        except (InstallError, KeyboardInterrupt, OSError) as error:
+            reason = "stopped" if isinstance(error, KeyboardInterrupt) else str(error)
+            with ignored_signals():
+                self.go_back(answers, old, "the update to %s failed: %s" % (new, reason))
+        self.show_result(answers)
+        say("Version %s is installed. The images of version %s stay on the host." % (new, old))
+
+    def command(self, cmd, message):
+        result = self.system.run(cmd)
+        if result.returncode != 0:
+            raise InstallError("%s: %s" % (message, result.stderr.strip()))
+
+    def dump(self, old):
+        """Dumps the database. The bridge is stopped, thus the dump knows each delivered message."""
+        self.command(["systemctl", "start", "omb-postgres.service"], "the database does not start")
+        os.makedirs(self.path(BACKUP), mode=0o700, exist_ok=True)
+        # The daily dump deletes only old files with the name omb-*.dump.
+        name = "%s/before-update-%s-%s.dump" % (BACKUP, old, time.strftime("%Y%m%d-%H%M%S"))
+        path = self.path(name)
+        for cmd, files in ((["podman", "exec", "omb-postgres", "pg_dump", "-U", "omb", "-d", "omb", "--format=custom"],
+                            {"target": path}),
+                           (["podman", "exec", "-i", "omb-postgres", "pg_restore", "--list"], {"source": path})):
+            result = self.system.pipe(cmd, **files)
+            if result.returncode != 0:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(path)
+                raise InstallError("the database dump failed: %s" % result.stderr.strip())
+        return name
+
+    def go_back(self, answers, old, reason):
+        """Starts the old version with its own files. It does not restore the dump.
+
+        An old dump does not know the messages that the bridge delivered later, thus duplicates would be possible.
+        """
+        say = self.terminal.say
+        say("\nGo back to version %s" % old)
+        for service in ("omb.service", "omb-postgres.service"):
+            self.system.run(["systemctl", "stop", service])
+            self.system.run(["systemctl", "reset-failed", service])
+        try:
+            self.restore_files()
+            self.command(["systemctl", "daemon-reload"], "systemd cannot read the units")
+            self.command(["systemctl", "start", "omb.service"], "systemd reports")
+        except (InstallError, OSError) as error:
+            raise InstallError("%s. Version %s does not start: %s. Look at journalctl -u omb, correct the cause and run "
+                               "omb-install update again" % (reason, old, error))
+        self.save(answers, "installed", old)
+        say("  OK    omb.service is healthy")
+        raise InstallError("%s. Version %s runs again" % (reason, old))
+
+    # Uninstall
+
+    def remove(self, kind, name, *options):
+        """Removes a Podman object that exists."""
+        if self.podman_has(kind, name):
+            self.command(["podman", kind, "rm"] + list(options) + [name], "cannot remove the Podman %s %s" % (kind, name))
+
+    def uninstall(self, yes=False, delete_data=False):
+        say = self.terminal.say
+        if not self.system.is_root():
+            raise InstallError("run omb-install with sudo")
+        state, answers = self.known_state(), self.saved_answers()
+        if not state or not answers:
+            raise InstallError("the installer has installed nothing on this host")
+        if delete_data and not self.terminal.interactive():
+            raise InstallError("--delete-data needs a terminal for the second confirmation")
+        container = answers.get("database", "type") == "container"
+        folders = ["etc/omb", "var/lib/omb", "var/lib/omb-installer", "var/log/omb-installer.log"]
+        say("Open Message Bridge %s (%s)\n\nThe installer will do this:" % (state["version"], state["status"]))
+        say("  - stop and remove the services, the containers and the images of the bridge")
+        say("  - remove the passwords%s from Podman" % (" (not the database password)" if container and not delete_data else ""))
+        say("  - close the ports of the bridge in firewalld, if firewalld runs")
+        if delete_data:
+            say("  - DELETE " + ("the database with the routes and the memory of delivered messages (volume omb-postgres)"
+                                 if container else "the files of the bridge"))
+            say("  - DELETE the configuration, the certificates, the dumps and the log:")
+            for name in folders:
+                say("      /" + name)
+        else:
+            say("Not removed: /etc/omb, /var/lib/omb and /var/lib/omb-installer%s."
+                % (", and the database in the volume omb-postgres" if container else ""))
+        if not container:
+            say("The external database stays.")
+        say("Podman and the other packages stay.")
+        if not self.confirmed(yes, "uninstall"):
+            return
+        if delete_data and self.terminal.line("  You cannot undo this. Type delete to delete the data: ") != "delete":
+            say("Nothing changed.")
+            return
+        try:
+            self.apply_uninstall(answers, delete_data, container, folders)
+        except (InstallError, OSError) as error:
+            raise InstallError("%s. Correct the cause and run omb-install uninstall again" % error)
+
+    def apply_uninstall(self, answers, delete_data, container, folders):
+        say, version = self.terminal.say, self.state()["version"]
+        self.save(answers, "uninstalling", version)
+        say("\n  ...   Stop the services")
+        self.system.run(["systemctl", "disable", "--now", "omb-postgres-backup.timer"])
+        services = ["omb.service", "omb-postgres-backup.service", "omb-postgres.service"]
+        for service in services + ["omb-postgres-volume.service", "omb-network.service"]:
+            self.system.run(["systemctl", "stop", service])
+        if self.bridge_runs():
+            raise InstallError("the bridge does not stop")
+        say("  ...   Remove the containers, the images and the passwords")
+        # After an update, the images of the version before are still on the host.
+        images = [self.unit_images(folder) for folder in (self.root, self.saved_files)]
+        for name in ("omb", "omb-postgres"):
+            self.remove("container", name, "--force")
+        self.remove("network", "omb")
+        self.remove_images(images)
+        for variable in self.variables(answers):
+            self.remove("secret", secret_name(variable))
+        if delete_data or not container:
+            self.remove("secret", secret_name("DB_PASSWORD"))
+        for name in self.current_files():
+            if name != CONFIG:
+                os.remove(self.path(name))
+        self.command(["systemctl", "daemon-reload"], "systemd cannot read the units")
+        for service in services:
+            self.system.run(["systemctl", "reset-failed", service])
+        self.close_ports(self.open_ports(answers))
+        if not delete_data:
+            self.save(answers, "uninstalled", version)
+            say("  OK    the bridge is removed\n\nThe data is still on this host. To use it again, run omb-install install.")
+            return
+        say("  ...   Delete the data")
+        self.remove("volume", "omb-postgres")
+        # The state is in the third folder. After a failure before it, the command can run again.
+        for name in folders:
+            if os.path.isdir(self.path(name)):
+                shutil.rmtree(self.path(name))
+            elif os.path.exists(self.path(name)):
+                os.remove(self.path(name))
+        say("  OK    the bridge and its data are removed")
+
+    def remove_images(self, images):
+        """Removes all versions of the bridge image, and the PostgreSQL images of the units. An image in use stays."""
+        names = {re.sub(r":[^:/@]+(@.*)?$", "", i["bridge"]) for i in images if "bridge" in i}
+        listed = self.system.run(["podman", "images", "--no-trunc", "--format", "{{.ID}} {{.Repository}}"]).stdout
+        ids = {line.split()[0] for line in listed.splitlines() if line.split()[1] in names}
+        for image in {i["postgres"] for i in images if "postgres" in i}:
+            ids.update(self.system.run(["podman", "image", "inspect", "--format", "{{.Id}}", image]).stdout.split())
+        for image in sorted(ids):
+            used = self.system.run(["podman", "ps", "--all", "--quiet", "--filter", "ancestor=" + image]).stdout.strip()
+            if not used:
+                self.command(["podman", "rmi", "--force", image], "cannot remove the image " + image)
 
     def status(self):
         """Shows the installation. Gives False when the bridge is not healthy."""
@@ -933,6 +1275,9 @@ class Installer:
             say("The installer has installed nothing on this host.")
             return False
         say("Version    %s (%s, %s)" % (state["version"], state["status"], state["changed"]))
+        if state["status"] in REMOVED:
+            say("The bridge is removed. The data of version %s is still on this host." % state["version"])
+            return False
         good = state["status"] == "installed"
         services = ["omb.service"]
         if answers.get("database", "type") == "container":
@@ -947,7 +1292,7 @@ class Installer:
         say("Health     %s" % ("UP" if healthy else "DOWN"))
         say("Ready      %s" % ("yes" if ready else "no (a connection or the database is not available)"))
         if answers.get("database", "type") == "container":
-            dumps = sorted(glob.glob(self.path("var/lib/omb/backup/omb-*.dump")), key=os.path.getmtime)
+            dumps = sorted(glob.glob(self.path(BACKUP + "/*.dump")), key=os.path.getmtime)
             say("Last dump  %s" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(dumps[-1])))
                                    if dumps else "none yet (each day at 02:00)"))
         return good and healthy and ready
@@ -987,14 +1332,14 @@ class Remote:
                 if images or name != "images":
                     tar.add(os.path.join(self.release.folder, name), arcname=name, filter=clean)
 
-    def execute(self, command, answers=None, passwords=None, yes=False):
+    def execute(self, command, answers=None, passwords=None, yes=False, options=()):
         """Gives the exit code of the installer on the host."""
         with tempfile.TemporaryDirectory(prefix="omb-", dir="/tmp") as local:
             self.socket = os.path.join(local, "s")
             self.terminal.say("Copy the installer to %s" % self.target)
-            folder = self.copy(images=command == "install")
+            folder = self.copy(images=command in ("install", "update"))
             try:
-                return self.start(folder, command, answers, passwords, yes)
+                return self.start(folder, " ".join([command] + list(options)), answers, passwords, yes)
             finally:
                 self.run(self.ssh("-o", "LogLevel=ERROR") + ["rm -rf -- " + folder])
                 self.run(self.ssh("-O", "exit"), stderr=subprocess.DEVNULL)
@@ -1019,7 +1364,7 @@ class Remote:
             if result.returncode != 0:
                 raise InstallError("cannot copy the answers to %s" % self.target)
             program += " --answers %s/answers.ini" % folder
-        if command != "install" or not yes:
+        if not yes:
             return self.run(self.ssh("-t") + ["sudo " + program]).returncode
         # Without questions: the passwords go through the encrypted input of ssh, not through a file or a command line.
         sudo, first = "sudo -n", ""
@@ -1027,8 +1372,11 @@ class Remote:
             if not self.terminal.interactive():
                 raise InstallError("sudo on %s needs a password, and there is no terminal to ask for it" % self.target)
             sudo, first = "sudo -S -p ''", self.terminal.secret("Password of sudo on %s: " % self.target) + "\n"
-        data = first + json.dumps(passwords or {}) + "\n"
-        return self.run(self.ssh() + ["%s %s --yes --passwords-stdin" % (sudo, program)], input=data.encode()).returncode
+        program, data = "%s %s --yes" % (sudo, program), first
+        if answers is not None:
+            program += " --passwords-stdin"
+            data += json.dumps(passwords or {}) + "\n"
+        return self.run(self.ssh() + [program], input=data.encode()).returncode
 
 
 # Command line -----------------------------------------------------------------------------------
@@ -1042,6 +1390,25 @@ def lock(path="/run/omb-installer.lock"):
         except OSError:
             raise InstallError("another omb-install runs on this host")
         yield
+
+
+@contextlib.contextmanager
+def handled_signals(numbers, handler):
+    old = {number: signal.signal(number, handler) for number in numbers}
+    try:
+        yield
+    finally:
+        for number, previous in old.items():
+            signal.signal(number, previous)
+
+
+def ignored_signals():
+    """The way back to the old version must not stop in the middle. The started commands also ignore the signals."""
+    return handled_signals((signal.SIGINT, signal.SIGHUP, signal.SIGTERM), signal.SIG_IGN)
+
+
+def stopped(number, frame):
+    raise InstallError("stopped by the signal " + signal.Signals(number).name)
 
 
 def arguments(argv):
@@ -1058,12 +1425,20 @@ def arguments(argv):
     p.add_argument("--answers", help="answer file, instead of the questions")
     p.add_argument("--yes", action="store_true", help="install without the last question")
     p.add_argument("--passwords-stdin", action="store_true", help=argparse.SUPPRESS)
+    p = sub.add_parser("update", parents=[remote], help="update the bridge to the version of this archive")
+    p.add_argument("--yes", action="store_true", help="update without a question")
+    p.add_argument("--allow-older", action="store_true", help="also install an older version")
     sub.add_parser("status", parents=[remote], help="show the installation")
+    p = sub.add_parser("uninstall", parents=[remote], help="remove the bridge")
+    p.add_argument("--yes", action="store_true", help="remove the bridge without a question")
+    p.add_argument("--delete-data", action="store_true", help="also delete the database, the configuration and the dumps")
     args = parser.parse_args(argv)
     if not args.host and (args.user or args.port):
         parser.error("--user and --port need --host")
     if args.command == "install" and args.yes and not args.answers:
         parser.error("--yes needs --answers")
+    if args.command == "uninstall" and args.yes and args.delete_data:
+        parser.error("--delete-data always asks for a confirmation. Do not use --yes with it")
     if args.command == "install" and args.host and args.answers and not args.yes:
         parser.error("over SSH, --answers needs --yes. To see the result of the checks first, run: check --answers")
     return args
@@ -1091,7 +1466,8 @@ def main(argv=None):
                 given = given_passwords(answers, os.path.dirname(os.path.abspath(args.answers)), os.environ)
         if args.host:
             return Remote(release, args.host, args.user, args.port).execute(
-                args.command, answers, given, getattr(args, "yes", False))
+                args.command, answers, given, getattr(args, "yes", False),
+                ["--" + o.replace("_", "-") for o in ("allow_older", "delete_data") if getattr(args, o, False)])
         installer = Installer(release)
         if args.command == "status":
             return 0 if installer.status() else 1
@@ -1100,6 +1476,12 @@ def main(argv=None):
         with lock():
             if args.command == "check":
                 installer.check(answers)
+            elif args.command == "update":
+                # A closed SSH connection sends SIGHUP. The update then goes back to the old version.
+                with handled_signals((signal.SIGHUP, signal.SIGTERM), stopped):
+                    installer.update(args.yes, args.allow_older)
+            elif args.command == "uninstall":
+                installer.uninstall(args.yes, args.delete_data)
             else:
                 installer.install(answers, given, args.yes)
     except InstallError as error:

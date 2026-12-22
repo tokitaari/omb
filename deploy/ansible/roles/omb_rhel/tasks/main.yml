@@ -93,6 +93,7 @@
     group: root
     mode: "0644"
   loop: "{{ ['omb.network', 'omb.container'] + (['omb-postgres.volume', 'omb-postgres.container'] if omb_database == 'container' else []) }}"
+  register: omb_units
   notify: Restart omb
 
 - name: Write the database backup units
@@ -132,13 +133,17 @@
 - name: Start the database
   ansible.builtin.systemd_service:
     name: omb-postgres.service
-    state: started
+    # A new unit, for example with a new image, has no effect on a container that runs.
+    state: "{{ 'restarted' if 'omb-postgres.container' in omb_changed_units else 'started' }}"
+  vars:
+    omb_changed_units: "{{ omb_units.results | selectattr('changed') | map(attribute='item') | list }}"
   when: omb_database == 'container'
 
 - name: Start the bridge
   ansible.builtin.systemd_service:
     name: omb.service
     state: started
+  register: omb_started
 
 - name: Enable the daily database dump
   ansible.builtin.systemd_service:

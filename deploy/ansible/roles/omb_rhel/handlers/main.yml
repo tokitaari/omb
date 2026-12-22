@@ -4,6 +4,8 @@
     name: omb.service
     state: restarted
     daemon_reload: true
+  # A bridge that this run started already has the new configuration.
+  when: omb_started is not changed
 
 - name: Load the audit rules
   ansible.builtin.command: augenrules --load
