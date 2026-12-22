@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the archives of the installer omb-install (deploy/installer) for a release.
 
-The standard archive has the installer, the Ansible collections and the image digests. An offline
+The standard archive has the installer, the Ansible collections, the Helm chart and the image digests. An offline
 archive also has the images of one processor type. The release workflow runs this script after it
 pushed the image. See docs/releasing.md.
 
@@ -23,6 +23,7 @@ import zipfile
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SOURCE = os.path.join(REPO, "deploy", "installer")
+CHART = os.path.join(REPO, "deploy", "helm", "omb")
 BRIDGE = "ghcr.io/tokitaari/omb"
 # The collections that the role needs, from the package "ansible" on PyPI. RHEL 9 has ansible-core 2.14.
 # These are the newest versions that the package has for ansible-core 2.14. pip checks the SHA-256.
@@ -114,12 +115,11 @@ def build(out, digest, offline, cache, bridge_source, postgres_source, tls_verif
     with tempfile.TemporaryDirectory() as work:
         folder = os.path.join(work, "omb-installer-" + release)
         os.makedirs(folder)
-        shutil.copy(os.path.join(SOURCE, "omb_install.py"), os.path.join(folder, "omb-install"))
-        os.chmod(os.path.join(folder, "omb-install"), 0o755)
-        for name in ("playbook.yml", "ansible.cfg", "README.txt", "answers-example.ini"):
+        for name in ("omb-install", "omb_install.py", "omb_install_kubernetes.py", "playbook.yml", "ansible.cfg", "README.txt", "answers-example.ini"):
             shutil.copy(os.path.join(SOURCE, name), folder)
         for name in ("LICENSE", "NOTICE"):
             shutil.copy(os.path.join(REPO, name), folder)
+        shutil.copytree(CHART, os.path.join(folder, "chart"), ignore=shutil.ignore_patterns("tests"))
         copy_role(folder)
         fetch_collections(folder, cache)
         for arch in [None] + offline:

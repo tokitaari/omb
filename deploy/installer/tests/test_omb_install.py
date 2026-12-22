@@ -87,7 +87,8 @@ class FakeSystem:
         if cmd[1:3] == ["secret", "exists"]:
             return Result(0 if cmd[3] in self.secrets else 1)
         if cmd[1:3] == ["secret", "inspect"]:
-            return Result(stdout=self.secrets[cmd[-1]] + "\n")
+            found = cmd[-1] in self.secrets
+            return Result(stdout=self.secrets[cmd[-1]] + "\n") if found else Result(125, stderr="no such secret")
         if cmd[1:3] == ["volume", "exists"]:
             return Result(0 if cmd[3] in self.volumes else 1)
         if cmd[1:3] == ["image", "exists"]:
@@ -520,6 +521,13 @@ class SecondRunTest(HostTest):
         _, _, variables, second = self.install({"database": {"type": "container"}, "rabbitmq": {"enabled": "yes", "host": "r2"}}, {})
         self.assertEqual(first, second)
         self.assertEqual("r2", variables["omb_environment"]["RABBITMQ_HOST"])
+
+    def test_the_same_administrator_password_keeps_its_hash(self):
+        # An answer file gives the password in each run. A new salt restarts the bridge without a cause.
+        answers = {"database": {"type": "container"}}
+        first, same, other = [self.install(answers, {"ADMIN_PASSWORD": p})[3] for p in ("a", "a", "b")]
+        self.assertEqual(first, same)
+        self.assertNotEqual(first, other)
 
     def test_a_new_port_closes_the_old_port_in_the_firewall(self):
         self.install()

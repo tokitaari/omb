@@ -494,6 +494,10 @@ Notes:
 3. To roll back later, run `sudo ./omb-install update --allow-older` from the archive of the old
    version. The installer makes a dump first and keeps the current database.
 
+On Kubernetes, add `--kubernetes` and do not use `sudo`. The
+[installation guide](installation-guide.md#update-and-remove-the-bridge-on-kubernetes) has the
+details.
+
 ### On RHEL with the Ansible role
 
 `podman-auto-update.timer` updates the image each day. If the new container does not become
