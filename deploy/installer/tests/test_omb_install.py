@@ -68,7 +68,7 @@ class FakeSystem:
         self.root, self.arch, self.memory, self.free = True, "x86_64", 4096, 20000
         self.packages, self.available = {"podman", "container-selinux", "ansible-core"}, True
         self.podman_version, self.selinux = "5.8.2", "Enforcing"
-        self.secrets, self.volumes, self.images = {}, set(), set()
+        self.stored, self.volumes, self.images = {}, set(), set()
         self.busy, self.unreachable, self.active = set(), set(), False
         self.http = {"liveness": 200, "readiness": 200}
         self.role_code, self.calls, self.roles = 0, [], []
@@ -85,10 +85,10 @@ class FakeSystem:
         if cmd[0] == "getenforce":
             return Result(stdout=self.selinux + "\n")
         if cmd[1:3] == ["secret", "exists"]:
-            return Result(0 if cmd[3] in self.secrets else 1)
+            return Result(0 if cmd[3] in self.stored else 1)
         if cmd[1:3] == ["secret", "inspect"]:
-            found = cmd[-1] in self.secrets
-            return Result(stdout=self.secrets[cmd[-1]] + "\n") if found else Result(125, stderr="no such secret")
+            found = cmd[-1] in self.stored
+            return Result(stdout=self.stored[cmd[-1]] + "\n") if found else Result(125, stderr="no such secret")
         if cmd[1:3] == ["volume", "exists"]:
             return Result(0 if cmd[3] in self.volumes else 1)
         if cmd[1:3] == ["image", "exists"]:
@@ -110,7 +110,7 @@ class FakeSystem:
         if cmd[:2] == ["podman", "rmi"]:
             self.images.discard(cmd[-1][len("id-of-"):])
         if cmd[1:3] == ["secret", "rm"]:
-            del self.secrets[cmd[3]]
+            del self.stored[cmd[3]]
         for kind, values in (("volume", self.volumes), ("network", self.networks), ("container", self.containers)):
             if cmd[0] == "podman" and cmd[1] == kind and cmd[2] == "rm":
                 values.remove(cmd[-1])
@@ -149,7 +149,7 @@ class FakeSystem:
             self.on_role()
         if self.role_code == 0:
             for name, value in dict(passwords["secrets"], DB_PASSWORD=passwords["database_password"]).items():
-                self.secrets[omb_install.secret_name(name)] = value
+                self.stored[omb_install.secret_name(name)] = value
             if variables["omb_database"] == "container":
                 self.volumes.add("omb-postgres")
             self.active = True
@@ -547,7 +547,7 @@ class SecondRunTest(HostTest):
     def test_the_password_of_a_removed_connection_goes_away(self):
         self.install(variables={"OMB_SMB_NAS_PASSWORD": ""}, given={"ADMIN_PASSWORD": "a", "OMB_SMB_NAS_PASSWORD": "n"})
         self.install(given={})
-        self.assertEqual({"omb-db-password", "omb-omb-admin-password-hash"}, set(self.system.secrets))
+        self.assertEqual({"omb-db-password", "omb-omb-admin-password-hash"}, set(self.system.stored))
 
     def test_the_type_of_the_database_does_not_change(self):
         self.install()
@@ -562,7 +562,7 @@ class SecondRunTest(HostTest):
         self.assertEqual("installing", json.loads(self.state_file("state.json"))["status"])
         # The role stored the secret and made the volume before it failed.
         password = self.system.roles[-1][3]["database_password"]
-        self.system.secrets["omb-db-password"] = password
+        self.system.stored["omb-db-password"] = password
         self.system.volumes.add("omb-postgres")
         self.system.role_code = 0
         self.assertEqual(password, self.install()[3]["database_password"])
@@ -848,7 +848,7 @@ class UninstallTest(HostTest):
         self.write_root("etc/omb/tls/ca.crt", "x")
         self.write_root("etc/containers/systemd/omb-other.container", "Image=other\n")
         self.system.images.add("docker.io/library/other:1")
-        self.system.secrets["other"] = "o"
+        self.system.stored["other"] = "o"
 
     def exists(self, name):
         return os.path.exists(os.path.join(self.root, name))
@@ -860,7 +860,7 @@ class UninstallTest(HostTest):
             self.assertFalse(self.exists("etc/containers/systemd/" + name), name)
         self.assertFalse(self.exists("etc/systemd/system/omb-postgres-backup.timer"))
         self.assertTrue(self.exists("etc/containers/systemd/omb-other.container"))
-        self.assertEqual({"omb-db-password", "other"}, set(self.system.secrets))
+        self.assertEqual({"omb-db-password", "other"}, set(self.system.stored))
         self.assertEqual(({"omb-postgres"}, set(), set()), (self.system.volumes, self.system.networks, self.system.containers))
         self.assertEqual({"docker.io/library/other:1"}, self.system.images)
         self.assertTrue(self.exists("etc/omb/tls/ca.crt") and self.exists("var/lib/omb/backup/omb-1.dump"))
@@ -876,7 +876,7 @@ class UninstallTest(HostTest):
         self.assertEqual({"docker.io/library/other:1"}, self.system.images)
 
     def test_a_new_installation_uses_the_kept_database(self):
-        password = self.system.secrets["omb-db-password"]
+        password = self.system.stored["omb-db-password"]
         self.installer().uninstall(yes=True)
         self.system.busy.clear()
         with self.assertRaisesRegex(InstallError, "missing passwords: ADMIN_PASSWORD"):
@@ -901,7 +901,7 @@ class UninstallTest(HostTest):
     def test_delete_data_removes_everything(self):
         terminal = FakeTerminal(["y", "delete"])
         self.installer(terminal).uninstall(delete_data=True)
-        self.assertEqual((set(), {"other": "o"}), (self.system.volumes, self.system.secrets))
+        self.assertEqual((set(), {"other": "o"}), (self.system.volumes, self.system.stored))
         for name in ("etc/omb", "var/lib/omb", "var/lib/omb-installer", "var/log/omb-installer.log"):
             self.assertIn("/" + name, terminal.output())
             self.assertFalse(self.exists(name), name)
@@ -939,7 +939,7 @@ class UninstallTest(HostTest):
         terminal = FakeTerminal(["y", "delete"])
         self.installer(terminal).uninstall(delete_data=True)
         self.assertIn("The external database stays", terminal.output())
-        self.assertEqual({"other"}, set(self.system.secrets))
+        self.assertEqual({"other"}, set(self.system.stored))
 
 
 class FakeSsh:

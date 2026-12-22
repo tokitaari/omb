@@ -71,7 +71,7 @@ class KubernetesInstaller(Installer):
             if not re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?", value):
                 raise InstallError("%s %s: use lower-case letters, digits and -, not more than 40 characters" % (label, value))
         self.context, self.namespace, self.name, self.minutes = context, namespace, name, minutes
-        self.secret, self.config_map = name + "-credentials", name + "-installer"
+        self.credentials_name, self.config_map = name + "-credentials", name + "-installer"
         # The names that the templates of the chart make.
         self.deployment = name if "omb" in name else name + "-omb"
         self.cluster = self.deployment + "-db"
@@ -145,7 +145,7 @@ class KubernetesInstaller(Installer):
 
     def secret_data(self):
         """The Base64 values of the Secret."""
-        return (self.get("secret", self.secret) or {}).get("data") or {}
+        return (self.get("secret", self.credentials_name) or {}).get("data") or {}
 
     @staticmethod
     def key(variable):
@@ -157,7 +157,7 @@ class KubernetesInstaller(Installer):
     def current_secret(self, variable):
         data = self.secret_data()
         if self.key(variable) not in data:
-            raise InstallError("the Secret %s has no key %s. Run omb-install install --kubernetes" % (self.secret, self.key(variable)))
+            raise InstallError("the Secret %s has no key %s. Run omb-install install --kubernetes" % (self.credentials_name, self.key(variable)))
         return base64.b64decode(data[self.key(variable)]).decode()
 
     def history(self):
@@ -240,7 +240,7 @@ class KubernetesInstaller(Installer):
         say("\nThe installer will do this in the cluster %s:" % self.context)
         if not self.namespace_exists():
             say("  - make the namespace %s" % self.namespace)
-        say("  - store %d password(s) in the Secret %s" % (len(given), self.secret) if given else "  - keep the current passwords")
+        say("  - store %d password(s) in the Secret %s" % (len(given), self.credentials_name) if given else "  - keep the current passwords")
         say("  - install the Helm release %s with the image %s" % (self.name, self.release.references(answers)["bridge"]["reference"]))
         if answers.get("database", "type") == "cloudnativepg":
             say("  - make the database cluster %s with CloudNativePG" % self.cluster)
@@ -289,9 +289,9 @@ class KubernetesInstaller(Installer):
         self.save(answers, status)
         try:
             say("  ...   Store the passwords")
-            self.put("Secret", self.secret, data)
+            self.put("Secret", self.credentials_name, data)
             say("  ...   Install the Helm release and wait until the bridge is ready")
-            values = helm_values(answers, self.release.references(answers)["bridge"], self.secret, data)
+            values = helm_values(answers, self.release.references(answers)["bridge"], self.credentials_name, data)
             self.need(self.helm("upgrade", self.name, os.path.join(self.release.folder, "chart"), "--install", "--wait",
                                 "--timeout", "%dm" % self.minutes, "--values", "-", input=json.dumps(values)), "helm reports")
             self.save(answers, "installed")
@@ -320,7 +320,7 @@ class KubernetesInstaller(Installer):
     def return_to(self, revision, data, files, reason, version):
         self.terminal.say("\nGo back to version %s with its settings" % version)
         try:
-            self.put("Secret", self.secret, data)
+            self.put("Secret", self.credentials_name, data)
             self.need(self.helm("rollback", self.name, str(revision), "--wait", "--timeout", "%dm" % self.minutes), "helm reports")
         except InstallError as error:
             raise InstallError("%s. Version %s does not start: %s. Correct the cause and run the command again" % (reason, version, error))
@@ -404,7 +404,7 @@ class KubernetesInstaller(Installer):
         say("Open Message Bridge %s (%s)\n\nThe installer will do this in the cluster %s, namespace %s:"
             % (state["version"], state["status"], self.context, self.namespace))
         say("  - uninstall the Helm release %s" % self.name)
-        say("  - remove the Secret %s with the passwords" % self.secret)
+        say("  - remove the Secret %s with the passwords" % self.credentials_name)
         if delete_data:
             if own:
                 say("  - DELETE the database cluster %s with the routes and the memory of delivered messages" % self.cluster)
@@ -430,7 +430,7 @@ class KubernetesInstaller(Installer):
         say("\n  ...   Uninstall the Helm release")
         if self.history():
             self.need(self.helm("uninstall", self.name, "--wait", "--timeout", "%dm" % self.minutes), "helm reports")
-        self.delete("secret", self.secret)
+        self.delete("secret", self.credentials_name)
         if not delete_data:
             self.save(answers, "uninstalled", version)
             say("  OK    the bridge is removed\n\nThe data is still there. To use it again, run omb-install install --kubernetes.")
