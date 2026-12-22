@@ -2378,3 +2378,20 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 - Class: `test_checker.ContainerMemoryTest`.
 - Expected: a container with 0 bytes or no value in `docker stats`, or a missing container, gives no point. The line of the chart has a gap there. Samples without container data are left out.
 - First run: failed before the correction. Before, a stopped container showed 0 MiB. Check: the report of the 60-minute cloud run shows a gap for IBM MQ after `kill ibmmq`.
+
+## Order with bursts and restarts
+
+### T-260 An older file that waits stops the newer files
+- Classes: `bridge.StableForReadLockTest` (tests `anOlderFileThatChangedStopsTheNewerFilesOfThePoll`, `aNewOlderFileStopsTheNewerFilesOfThePoll`, `theStopEndsWithThePollEvenWhenTheWaitingFileIsGone`), `bridge.SmbSourceUriTest` (test `usesTheReadLockOfTheBridgeAndNoFileAge`), `bridge.SmbStableForIT` (test `newerFilesWaitForAnOlderFileThatChanges`).
+- Expected: in a poll, the first file that waits stops all newer files of that poll. The stop ends at the next poll, also when the waiting file is gone. The endpoint has `pollStrategy=#ombStableForPoll-<route>`. With real Samba, an older file that changes its size for 4 s arrives before two newer files.
+- First run: `SmbStableForIT` failed with 0.3.9: the two newer files arrived first. In the third 12-hour network fault test, three burst files arrived 3 to 9 s late: DPCU1 seq 3777, DPCU2 seq 6243 and 6257.
+
+### T-261 The read lock logs a changed file and a file that appears late
+- Class: `bridge.StableForReadLockTest` (test `aFileThatAppearsAfterNewerFilesWereReadGivesAWarning`).
+- Expected: a file that changes while it waits gives one `INFO` line with the old and new size and time. A file that appears after a newer file was read gives a `WARN` line with both names.
+- First run: failed before the correction.
+
+### T-262 The Service Bus pair of the loopback uses sessions
+- Class: `dev.LoopbackSetupTest` (test `theServiceBusPairUsesSessions`).
+- Expected: the routes of DPCU3 in `config/loopback-test.yml`, `dev/loadtest/routes-retry-forever.yml` and `dev/netfault/omb-vm-vars.yml` have `sessions: true`. The emulator subscription `asb_from_DPCU3` requires sessions.
+- First run: failed before the correction. In the third 12-hour network fault test, DPCU3 seq 3635 arrived 60 s late after the planned restart of the bridge. Service Bus gave it again only when its lock expired.

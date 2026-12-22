@@ -69,8 +69,11 @@ public class BridgeRoutes extends RouteBuilder {
     private void configureRoute(BridgeRouteDefinition route) {
         if (route.source().type() == EndpointType.SMB) {
             // A new read lock for each build of the route: a changed route starts with an empty list.
-            getCamelContext().getRegistry().bind(StableForReadLock.beanName(route.id()),
-                    new StableForReadLock(route.source().effectiveStableFor()));
+            // Its poll strategy tells it when a poll starts, so that a waiting file stops only newer files of that poll.
+            StableForReadLock readLock = new StableForReadLock(route.source().effectiveStableFor());
+            getCamelContext().getRegistry().bind(StableForReadLock.beanName(route.id()), readLock);
+            getCamelContext().getRegistry().bind(StableForReadLock.pollStrategyBeanName(route.id()),
+                    readLock.pollStrategy());
         }
         RouteDefinition definition = from(sourceUri(route.source(), route.id()))
                 .routeId(route.id())
@@ -343,6 +346,7 @@ public class BridgeRoutes extends RouteBuilder {
             // A folder for each hour stays small: Samba renames into a folder with many files slowly.
             case SMB -> smbUri(source)
                     + "&exclusiveReadLockStrategy=#" + StableForReadLock.beanName(routeId)
+                    + "&pollStrategy=#" + StableForReadLock.pollStrategyBeanName(routeId)
                     + "&sortBy=file:modified;file:name&delay=1000"
                     + (source.afterRead() == AfterRead.DELETE ? "&delete=true" : "&move=" + DONE_MOVE);
             case SERVICEBUS -> serviceBusSourceUri(source);

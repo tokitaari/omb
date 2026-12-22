@@ -2,7 +2,7 @@
 # Chart and image version of the bridge. The version follows the collection's version. The chart is
 # published with every release as a signed OCI artifact; the chart's default image is
 # ghcr.io/tokitaari/omb:<version>.
-omb_version: "0.3.9"
+omb_version: "0.3.10"
 omb_chart: oci://ghcr.io/tokitaari/charts/omb
 # For a registry mirror without TLS (tests only).
 omb_chart_plain_http: false

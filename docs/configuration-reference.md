@@ -431,6 +431,11 @@ You define each share one time under `omb.smb.<name>`. Endpoints use it with `co
   file only with the values that it saw before. Thus a difference between the clocks of the
   bridge and of the file server has no effect. Before 0.3.9, the bridge did not read a file until
   its own clock was later than the file time.
+- An older file that waits also stops the newer files, so the order stays. For example, a file
+  that changes stops all newer files until it did not change for `stable-for`. Thus a file that
+  never stops changing stops the route. The log shows each file that changed while it waited.
+- A file can appear after newer files were read, for example when a writer sets an old file time.
+  The bridge then reads it after them, and the log shows a warning.
 - The bridge compares its clock with each SMB file server every 5 minutes. The gauge
   `omb_smb_clock_offset_seconds` (label `connection`) shows the server time minus the bridge
   time. A difference of more than 60 s gives a warning in the log and in the health details of

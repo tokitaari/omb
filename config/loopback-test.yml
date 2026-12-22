@@ -84,13 +84,14 @@ omb:
 
     # Pair 3: Azure Service Bus. Service Bus has no queue aliases: the bridge sends to the topic
     # asb_to_DPCU3 and reads it back through its subscription asb_from_DPCU3.
+    # The subscription requires sessions: strict order needs them, also after a restart of the bridge.
     - id: DPCU3-smb-to-asb
       source: {type: smb, connection: smb_to_DPCU3, directory: /}
-      target: {type: servicebus, connection: emulator, topic: asb_to_DPCU3}
+      target: {type: servicebus, connection: emulator, topic: asb_to_DPCU3, sessions: true}
       redelivery: {max-redeliveries: 3, initial-delay: 1s, max-delay: 10s}
       dead-letter: {type: servicebus, connection: emulator, queue: asb_dlq_to_DPCU3}
     - id: DPCU3-asb-to-smb
-      source: {type: servicebus, connection: emulator, topic: asb_to_DPCU3, subscription: asb_from_DPCU3}
+      source: {type: servicebus, connection: emulator, topic: asb_to_DPCU3, subscription: asb_from_DPCU3, sessions: true}
       target: {type: smb, connection: smb_from_DPCU3, directory: /}
       redelivery: {max-redeliveries: 3, initial-delay: 1s, max-delay: 10s}
       dead-letter: {type: servicebus, connection: emulator, queue: asb_dlq_from_DPCU3}

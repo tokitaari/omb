@@ -65,10 +65,10 @@ The test takes approximately 20 to 30 minutes. Each CIS scan takes some minutes.
 10. Start the VM.
 11. In the boot menu, select **Install Rocky Linux 9**. Do not push Enter. Push `e`.
 12. Find the line that starts with `linux`. Go to the end of this line. Type a space and this text.
-    Replace `0.3.9` with the release that you want to test:
+    Replace `0.3.10` with the release that you want to test:
 
     ```text
-    inst.ks=https://raw.githubusercontent.com/tokitaari/omb/0.3.9/e2e/rhel/rocky9-cis-l2.ks console=tty0
+    inst.ks=https://raw.githubusercontent.com/tokitaari/omb/0.3.10/e2e/rhel/rocky9-cis-l2.ks console=tty0
     ```
 
     - The path contains `e2e/rhel/`. The file name contains `cis-l2`: a lowercase L, then the
@@ -111,10 +111,10 @@ The test takes approximately 20 to 30 minutes. Each CIS scan takes some minutes.
    python3.12 -m pip install ansible
    ```
 
-4. Get the release. Replace `0.3.9` with the release that you want to test:
+4. Get the release. Replace `0.3.10` with the release that you want to test:
 
    ```sh
-   git clone --branch 0.3.9 https://github.com/tokitaari/omb.git
+   git clone --branch 0.3.10 https://github.com/tokitaari/omb.git
    cd omb
    ```
 
