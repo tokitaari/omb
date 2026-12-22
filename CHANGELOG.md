@@ -32,12 +32,20 @@ change.
   are signed with cosign.
 - The command `omb-install check` examines a host and changes nothing (#82). The command
   `omb-install status` shows the version, the services, the health and the last database dump.
+- The command `omb-install update` installs the version of its archive (#83). It stops the bridge
+  and dumps the database container first. If the new version does not become healthy, it starts the
+  old version again with its old files.
+- The command `omb-install uninstall` removes the bridge and keeps the data (#83). With
+  `--delete-data`, it also deletes the data after a second confirmation.
 - The Ansible role `omb_rhel` has the variable `omb_install_packages` (#82). With `false`, the role
   does not use dnf, for hosts without a package source.
 
 ### Fixed
 - The installation guide and the Ansible README installed version 0.2.1 of the Ansible collection
   (#82). They now have the current version, and a test compares the versions with `pom.xml`.
+- The Ansible role `omb_rhel` restarts the database container when its unit changes (#83). Before, a
+  new PostgreSQL image had no effect until the next start of the host.
+- The Ansible role `omb_rhel` does not start a new or stopped bridge two times in one run (#83).
 - The administration guide told that each Ansible role rolls back after a failed update (#82). Only
   `omb_kubernetes` does this.
 

@@ -485,7 +485,16 @@ Notes:
    `omb_kubernetes` rolls back automatically when the bridge does not become ready. The role
    `omb_rhel` does not. Set the previous `omb_version` and run the playbook again.
 
-### On RHEL
+### With the installer
+
+1. To update, run `sudo ./omb-install update` from the archive of the new version. The
+   [installation guide](installation-guide.md#update-with-the-installer) has the details.
+2. If the new version does not become healthy, the installer goes back to the old version
+   automatically.
+3. To roll back later, run `sudo ./omb-install update --allow-older` from the archive of the old
+   version. The installer makes a dump first and keeps the current database.
+
+### On RHEL with the Ansible role
 
 `podman-auto-update.timer` updates the image each day. If the new container does not become
 healthy, it rolls back. For controlled updates, set an exact `omb_version` and
@@ -494,6 +503,9 @@ healthy, it rolls back. For controlled updates, set an exact `omb_version` and
 ### Database migrations
 
 The bridge updates its tables with Flyway when it starts. An existing database keeps its data.
+
+An older version starts with the tables of a newer version and ignores the new tables. If a
+release changes this, its entry in the changelog has the mark **Breaking**.
 
 ## Back up and restore
 
@@ -524,7 +536,8 @@ To restore after a disaster:
 
 ### PostgreSQL container on RHEL
 
-Refer to [deploy/ansible/README.md](../deploy/ansible/README.md#database).
+Refer to [deploy/ansible/README.md](../deploy/ansible/README.md#database). This is also correct for
+the database container of the installer.
 
 ## Troubleshooting
 

@@ -133,6 +133,8 @@ Backup and restore of the `container` database:
 - Each day at 02:00, the timer `omb-postgres-backup.timer` writes a `pg_dump` to
   `/var/lib/omb/backup`. It deletes dumps that are older than 7 days (`omb_postgres_backup_days`).
 - Copy that directory to a different system with your backup tool.
+- The installer `omb-install` also writes `before-update-*.dump` before each update. The timer does
+  not delete these files.
 - To restore, use `podman exec -i omb-postgres pg_restore -U omb -d omb --clean < <dump>`.
 
 ## Operation

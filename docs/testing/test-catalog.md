@@ -2533,7 +2533,7 @@ The unit tests use a fake bridge host. Run them with
 
 ### T-286 A second run
 - Class: `test_omb_install.SecondRunTest`.
-- Expected: the current passwords and the database password stay. The type of the database does not change. A failed run can be repeated. An installed version is not replaced by a different version. A new port closes the old port in firewalld.
+- Expected: the current passwords and the database password stay. The type of the database does not change. A failed run can be repeated. An installed version is not replaced by a different version. A new port closes the old port in firewalld. The password of a removed connection goes away.
 
 ### T-287 The questions
 - Class: `test_omb_install.QuestionsTest`.
@@ -2576,3 +2576,36 @@ The unit tests use a fake bridge host. Run them with
 - Class: `dev.DocsVersionTest`.
 - Expected: the commands of the installation guide and the Ansible README have the version of `pom.xml`.
 - First run: failed. The section for RHEL 9 and the Ansible README had 0.2.1.
+
+### T-299 The update
+- Classes: `test_omb_install.UpdateTest`, `UpdateExternalTest`, `PipeTest` and `FailureTest`.
+- Expected: the order is images, stop, dump, new version. The settings and passwords stay. Only root can read the dump.
+- Expected after a failure, after Ctrl-C and after a failed dump: the files of the old version are back, and the old version runs. The installer does not restore the dump. An update that did not end keeps the files of the old version for the next run.
+- Expected refusals: a different major version of PostgreSQL, a missing image of the old version, and an older version without `--allow-older`. The same version changes nothing.
+- First run: failed before the command existed.
+
+### T-300 The removal
+- Class: `test_omb_install.UninstallTest`.
+- Expected: `uninstall` removes the units, containers, images, passwords and ports of the bridge, and nothing of other programs. The database, its password and the configuration stay, and a new installation uses them. `--delete-data` needs a terminal and the word `delete`. A command that failed can be repeated. An external database stays.
+- First run: failed before the command existed.
+
+### T-301 Update and removal over SSH
+- Class: `test_omb_install.RemoteTest`, method `test_update_and_uninstall`.
+- Expected: the options go to the host. `update` copies the images, `uninstall` does not.
+
+### T-302 The role restarts only what changed
+- Class: `deploy/ansible/tests/test_omb_rhel.QuadletUnitTest`.
+- Expected: a changed unit of the database restarts the database. A bridge that the role started in the same run does not start again.
+
+### T-303 to T-306 Live check: update and removal
+- Script: `e2e/installer-e2e.sh` with `MODE=update` (T-303 to T-305) and `MODE=ssh` (T-306). The script makes two later versions from the image of this branch. Version 99.1.0 adds a table. Version 99.2.0 adds the same table and then fails in a second migration. Both have PostgreSQL 18.6 in the place of 18.7.
+
+| Test | Expected |
+|---|---|
+| T-303 | The update to 99.2.0 fails and shows the SQL error. The old version runs again with the old images and the changed database. A message goes through the route |
+| T-304 | An update that gets the signal of a closed SSH connection goes back. The next update installs 99.1.0 and the other PostgreSQL image. The route and the passwords stay. `update --allow-older` then returns to the first version |
+| T-305 | `uninstall` leaves only the data and the database password. A new installation uses the data, and the route operates again |
+| T-306 | `uninstall --delete-data` over SSH asks two times. No file, password, volume, container or image stays |
+
+- Result (2026-12-22): T-293 to T-297 and T-303 to T-306 passed on Rocky Linux 9.9 and on AlmaLinux 9.9 (x86_64 containers, SELinux not enforcing). T-180 to T-186 and T-200 of the changed role passed on Rocky Linux 9.9.
+- First run of T-305: failed. After an update, `uninstall` left the PostgreSQL image of the version before. The code is corrected.

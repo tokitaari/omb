@@ -1,4 +1,4 @@
-"""Unit tests of the installer omb-install (T-282 to T-290 in docs/testing/test-catalog.md).
+"""Unit tests of the installer omb-install (T-282 to T-290 and T-299 to T-301 in docs/testing/test-catalog.md).
 
 The tests use a fake bridge host. They need Python 3.9 or later, but no SSH, Podman or Ansible.
 Run with: python3 -m unittest discover -s deploy/installer/tests
@@ -60,7 +60,11 @@ class FakeTerminal:
 class FakeSystem:
     """A Rocky Linux 9 host. Podman secrets, packages, ports and connections are Python values."""
 
-    def __init__(self):
+    def __init__(self, folder):
+        self.folder = folder
+        self.stopped, self.broken, self.dump_code, self.dump_data = [], set(), 0, b"PGDMP data"
+        self.looping = False
+        self.networks, self.containers, self.on_role = set(), set(), None
         self.root, self.arch, self.memory, self.free = True, "x86_64", 4096, 20000
         self.packages, self.available = {"podman", "container-selinux", "ansible-core"}, True
         self.podman_version, self.selinux = "5.8.2", "Enforcing"
@@ -89,13 +93,46 @@ class FakeSystem:
         if cmd[1:3] == ["image", "exists"]:
             return Result(0 if cmd[3] in self.images else 1)
         if cmd[:2] == ["systemctl", "is-active"]:
-            return Result(0 if self.active else 3, "active\n" if self.active else "inactive\n")
+            return Result(0 if self.active else 3, "active\n" if self.active else "activating\n" if self.looping else "inactive\n")
+        if cmd[:2] == ["systemctl", "stop"] and cmd[2] == "omb.service":
+            self.active = self.looping = False
+        if cmd[:2] == ["systemctl", "start"]:
+            image = re.search("Image=(.*)", self.read("etc/containers/systemd/omb.container")).group(1)
+            self.active, self.looping = image not in self.broken, image in self.broken
+            return Result(0 if self.active else 1)
+        if cmd[1:3] in (["network", "exists"], ["container", "exists"]):
+            return Result(0 if cmd[3] in (self.networks if cmd[1] == "network" else self.containers) else 1)
+        if cmd[1:3] == ["image", "inspect"]:
+            return Result(stdout="id-of-%s\n" % cmd[-1]) if cmd[-1] in self.images else Result(1)
+        if text.startswith("podman images"):
+            return Result(stdout="".join("id-of-%s %s\n" % (i, re.sub(r":[^:/]+(@.*)?$", "", i)) for i in sorted(self.images)))
+        if cmd[:2] == ["podman", "rmi"]:
+            self.images.discard(cmd[-1][len("id-of-"):])
+        if cmd[1:3] == ["secret", "rm"]:
+            del self.secrets[cmd[3]]
+        for kind, values in (("volume", self.volumes), ("network", self.networks), ("container", self.containers)):
+            if cmd[0] == "podman" and cmd[1] == kind and cmd[2] == "rm":
+                values.remove(cmd[-1])
         return Result()
+
+    def read(self, name):
+        with open(os.path.join(self.folder, name)) as f:
+            return f.read()
+
+    def pipe(self, cmd, source=None, target=None):
+        """The dump of the database and its check."""
+        self.calls.append(cmd)
+        if target:
+            with open(target, "wb") as f:
+                f.write(self.dump_data)
+        return Result(self.dump_code, stderr="no space left" if self.dump_code else "")
 
     def show(self, cmd):
         self.calls.append(cmd)
         if cmd[0] == "dnf":
             self.packages.update(cmd[3:])
+        if cmd[:2] == ["podman", "pull"]:
+            self.images.add(cmd[-1])
         return 0
 
     def stream(self, cmd, env, log, on_line):
@@ -106,6 +143,9 @@ class FakeSystem:
         self.roles.append((cmd, env, variables, passwords))
         on_line("TASK [tokitaari.omb.omb_rhel : Start the bridge] ****")
         log.write("role output\n")
+        self.write_units(variables)
+        if self.on_role:
+            self.on_role()
         if self.role_code == 0:
             for name, value in dict(passwords["secrets"], DB_PASSWORD=passwords["database_password"]).items():
                 self.secrets[omb_install.secret_name(name)] = value
@@ -114,6 +154,22 @@ class FakeSystem:
             self.active = True
             self.busy |= {variables["omb_http_port"], variables["omb_management_port"]}
         return self.role_code
+
+    def write_units(self, variables):
+        image = "%s:%s" % (variables["omb_image"], variables["omb_version"])
+        files = {"etc/omb/application.yml": variables["omb_config"],
+                 "etc/containers/systemd/omb.network": "[Network]\n",
+                 "etc/containers/systemd/omb.container": "[Container]\nImage=%s\n" % image}
+        if variables["omb_database"] == "container":
+            files["etc/containers/systemd/omb-postgres.container"] = "Image=%s\n" % variables["omb_postgres_image"]
+            files["etc/containers/systemd/omb-postgres.volume"] = "[Volume]\n"
+            files["etc/systemd/system/omb-postgres-backup.timer"] = "[Timer]\n"
+        for name, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(self.folder, name)), exist_ok=True)
+            with open(os.path.join(self.folder, name), "w") as f:
+                f.write(text)
+        self.networks.add("omb")
+        self.containers.add("omb")
 
     def is_root(self):
         return self.root
@@ -153,7 +209,7 @@ class HostTest(unittest.TestCase):
         self.write_root("etc/os-release", ROCKY)
         os.makedirs(self.release_folder)
         self.write_release()
-        self.system = FakeSystem()
+        self.system = FakeSystem(self.root)
 
     def write_root(self, name, text):
         path = os.path.join(self.root, name)
@@ -161,10 +217,10 @@ class HostTest(unittest.TestCase):
         with open(path, "w") as f:
             f.write(text)
 
-    def write_release(self, version="0.4.0", offline=None, images=None):
+    def write_release(self, version="0.4.0", offline=None, images=None, postgres="18.7"):
         data = {"version": version, "images": images or {
             "bridge": {"name": "ghcr.io/tokitaari/omb", "tag": version, "digest": DIGEST},
-            "postgres": {"name": "docker.io/library/postgres", "tag": "18.7", "digest": DIGEST}}}
+            "postgres": {"name": "docker.io/library/postgres", "tag": postgres, "digest": DIGEST}}}
         if offline:
             data["offline"] = offline
         with open(os.path.join(self.release_folder, "release.json"), "w") as f:
@@ -333,6 +389,18 @@ class CheckTest(HostTest):
             self.installer().check()
 
 
+class PipeTest(HostTest):
+    """T-299: only root can read the dump."""
+
+    def test_the_file_and_the_error(self):
+        system, path = omb_install.System(), os.path.join(self.root, "dump")
+        self.assertEqual(0, system.pipe(["printf", "a\\0b"], target=path).returncode)
+        self.assertEqual(0o600, stat.S_IMODE(os.stat(path).st_mode))
+        self.assertEqual(0, system.pipe(["grep", "-qa", "b"], source=path).returncode)
+        result = system.pipe(["sh", "-c", "echo full >&2; exit 3"], target=path)
+        self.assertEqual((3, "full\n"), (result.returncode, result.stderr))
+
+
 class PortTest(unittest.TestCase):
     """T-284: a port is free when no program listens on it. The check opens no port itself."""
 
@@ -379,7 +447,8 @@ class InstallTest(HostTest):
         self.install()
         for name in ("var/lib/omb-installer/answers.ini", "var/lib/omb-installer/state.json", "var/log/omb-installer.log"):
             self.assertEqual(0o600, stat.S_IMODE(os.stat(os.path.join(self.root, name)).st_mode), name)
-        self.assertEqual({"version": "0.4.0", "completed": "0.4.0", "status": "installed", "database": "container"},
+        self.assertEqual({"version": "0.4.0", "completed": "0.4.0", "status": "installed", "database": "container",
+                          "postgres": "18.7"},
                          {k: v for k, v in json.loads(self.state_file("state.json")).items() if k != "changed"})
 
     def test_missing_packages_and_images_come_first(self):
@@ -428,6 +497,20 @@ class InstallTest(HostTest):
             self.install()
 
 
+class FailureTest(HostTest):
+    """T-299: a failure shows the cause, not only the end of a Java stack trace."""
+
+    def test_the_cause_is_visible(self):
+        journal = "Caused by: ERROR: syntax error at THIS\n" + "\tat org.postgresql.X(X.java:1)\n\n" * 100
+        journal += "\t... 107 common frames omitted\nomb.service: Failed with result 'exit-code'.\n"
+        run = self.system.run
+        self.system.run = lambda cmd, **k: Result(stdout=journal) if cmd[0] == "journalctl" else run(cmd, **k)
+        self.system.role_code = 2
+        with self.assertRaises(InstallError):
+            self.install()
+        self.assertIn("  | Caused by: ERROR: syntax error at THIS\n  | omb.service: Failed", self.terminal.output())
+
+
 class SecondRunTest(HostTest):
     """T-286: a second run keeps the passwords and the database."""
 
@@ -446,6 +529,17 @@ class SecondRunTest(HostTest):
                           "firewall-cmd --permanent --remove-port=8080/tcp"], commands)
         self.install({"database": {"type": "container"}, "web": {"port": "9090"}}, {})
         self.assertEqual(3, len([c for c in self.system.calls if c[0] == "firewall-cmd"]))
+
+    def test_a_management_port_on_the_network_is_also_closed(self):
+        self.install({"database": {"type": "container"}, "web": {"management-address": "0.0.0.0"}})
+        self.install({"database": {"type": "container"}}, {})
+        self.assertIn(["firewall-cmd", "--permanent", "--remove-port=8081/tcp"], self.system.calls)
+        self.assertNotIn(["firewall-cmd", "--permanent", "--remove-port=8080/tcp"], self.system.calls)
+
+    def test_the_password_of_a_removed_connection_goes_away(self):
+        self.install(variables={"OMB_SMB_NAS_PASSWORD": ""}, given={"ADMIN_PASSWORD": "a", "OMB_SMB_NAS_PASSWORD": "n"})
+        self.install(given={})
+        self.assertEqual({"omb-db-password", "omb-omb-admin-password-hash"}, set(self.system.secrets))
 
     def test_the_type_of_the_database_does_not_change(self):
         self.install()
@@ -469,7 +563,7 @@ class SecondRunTest(HostTest):
     def test_a_different_version_is_not_changed(self):
         self.install()
         self.write_release("0.5.0")
-        with self.assertRaisesRegex(InstallError, "version 0.4.0 is installed.*cannot update yet"):
+        with self.assertRaisesRegex(InstallError, "version 0.4.0 is installed.*omb-install update"):
             self.install()
         # Also after a run of 0.4.0 that failed later: the installed version is not lost.
         self.write_release("0.4.0")
@@ -478,7 +572,7 @@ class SecondRunTest(HostTest):
             self.install()
         self.write_release("0.5.0")
         self.system.role_code = 0
-        with self.assertRaisesRegex(InstallError, "cannot update yet"):
+        with self.assertRaisesRegex(InstallError, "omb-install update"):
             self.install()
 
     def test_a_corrected_installer_repeats_a_first_installation_that_failed(self):
@@ -580,6 +674,266 @@ class StatusTest(HostTest):
         self.assertFalse(self.installer().status())
 
 
+class UpdateTest(HostTest):
+    """T-299: update makes a dump, installs the new version, and goes back after a failure."""
+
+    OLD = "ghcr.io/tokitaari/omb:0.4.0@" + DIGEST
+    NEW = "ghcr.io/tokitaari/omb:0.5.0@" + DIGEST
+
+    def setUp(self):
+        super().setUp()
+        self.first = self.install({"database": {"type": "container"}, "rabbitmq": {"enabled": "yes", "host": "r"}},
+                                  {"ADMIN_PASSWORD": "a", "RABBITMQ_PASSWORD": "r"})
+        self.system.calls.clear()
+        self.write_release("0.5.0")
+
+    def update(self, **options):
+        self.installer().update(yes=True, **options)
+
+    def state(self):
+        return json.loads(self.state_file("state.json"))
+
+    def unit(self):
+        return self.system.read("etc/containers/systemd/omb.container")
+
+    def commands(self):
+        return [" ".join(c) for c in self.system.calls]
+
+    def dumps(self):
+        folder = os.path.join(self.root, "var/lib/omb/backup")
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    def test_the_new_version_with_the_same_settings_and_passwords(self):
+        self.update()
+        _, _, variables, passwords = self.system.roles[-1]
+        self.assertEqual("0.5.0@" + DIGEST, variables["omb_version"])
+        self.assertEqual(self.first[3], passwords)
+        self.assertEqual(self.first[2]["omb_environment"], variables["omb_environment"])
+        self.assertEqual(("0.5.0", "0.5.0", "installed"), tuple(self.state()[k] for k in ("version", "completed", "status")))
+        self.assertIn("http://bridge01.example.com:8080", self.terminal.output())
+
+    def test_the_download_comes_before_the_stop_and_the_dump_after_it(self):
+        self.update()
+        commands = self.commands()
+        order = [commands.index("podman pull -q " + self.NEW), commands.index("systemctl stop omb.service"),
+                 next(i for i, c in enumerate(commands) if "pg_dump" in c)]
+        self.assertEqual(sorted(order), order)
+        name, = self.dumps()
+        self.assertRegex(name, r"^before-update-0\.4\.0-\d{8}-\d{6}\.dump$")
+        self.assertIn(name, self.terminal.output())
+
+    def test_a_failed_update_goes_back(self):
+        before = self.unit()
+        self.system.role_code = 2
+        # The new version also adds a unit that the old version does not know.
+        self.system.on_role = lambda: self.write_root("etc/containers/systemd/omb-postgres-new.container", "Image=x\n")
+        with self.assertRaisesRegex(InstallError, "0.5.0 failed.*0.4.0 runs again"):
+            self.update()
+        self.assertEqual(before, self.unit())
+        self.assertFalse(os.path.exists(os.path.join(self.root, "etc/containers/systemd/omb-postgres-new.container")))
+        self.assertTrue(self.system.active)
+        self.assertEqual(("0.4.0", "installed"), (self.state()["completed"], self.state()["status"]))
+        self.assertEqual(1, len(self.dumps()))
+        # The installer does not restore the dump by itself.
+        self.assertFalse([c for c in self.commands() if "pg_restore" in c and "--list" not in c])
+        self.system.role_code, self.system.on_role = 0, None
+        self.update()
+        self.assertEqual("0.5.0", self.state()["completed"])
+
+    def test_ctrl_c_goes_back(self):
+        def stop():
+            raise KeyboardInterrupt
+        self.system.on_role = stop
+        with self.assertRaisesRegex(InstallError, "0.4.0 runs again"):
+            self.update()
+        self.assertIn("0.4.0", self.unit())
+
+    def test_a_dump_that_fails_changes_no_file(self):
+        before = self.unit()
+        self.system.dump_code = 1
+        with self.assertRaisesRegex(InstallError, "no space left.*0.4.0 runs again"):
+            self.update()
+        self.assertEqual((before, 1, []), (self.unit(), len(self.system.roles), self.dumps()))
+        self.assertTrue(self.system.active)
+
+    def test_an_interrupted_update_keeps_the_files_of_the_old_version(self):
+        # The old version does not start after the failure, for example because of a full disk.
+        self.system.role_code = 2
+        self.system.broken.add(self.OLD)
+        with self.assertRaisesRegex(InstallError, "0.4.0 does not start"):
+            self.update()
+        self.assertEqual("updating", self.state()["status"])
+        # A power failure can also leave the files of the new version.
+        self.write_root("etc/containers/systemd/omb.container", "Image=%s\n" % self.NEW)
+        self.system.broken.clear()
+        with self.assertRaisesRegex(InstallError, "0.4.0 runs again"):
+            self.update()
+        self.assertIn(self.OLD, self.unit())
+
+    def test_the_same_version_changes_nothing(self):
+        self.write_release("0.4.0")
+        self.update()
+        self.assertIn("0.4.0 is already installed", self.terminal.output())
+        self.assertEqual(1, len(self.system.roles))
+
+    def test_an_older_version_needs_an_option(self):
+        self.write_release("0.10.0")
+        self.update()
+        self.write_release("0.9.0")
+        with self.assertRaisesRegex(InstallError, "--allow-older"):
+            self.update()
+        self.update(allow_older=True)
+        self.assertEqual("0.9.0", self.state()["completed"])
+
+    def test_a_different_major_version_of_postgresql_is_refused(self):
+        self.write_release("0.5.0", postgres="19.1")
+        with self.assertRaisesRegex(InstallError, "PostgreSQL 18.*PostgreSQL 19"):
+            self.update()
+        self.write_release("0.5.0", postgres="18.9")
+        self.update()
+        self.assertEqual("18.9", self.state()["postgres"])
+
+    def test_without_the_old_image_nothing_changes(self):
+        self.system.images.remove(self.OLD)
+        with self.assertRaisesRegex(InstallError, "Nothing changed"):
+            self.update()
+        self.assertIn("podman pull " + self.OLD, self.terminal.output())
+        self.assertTrue(self.system.active)
+
+    def test_without_an_installation_or_a_yes(self):
+        with self.assertRaisesRegex(InstallError, "add --yes"):
+            self.installer().update()
+        terminal = FakeTerminal(["n"])
+        self.installer(terminal).update()
+        self.assertIn("Nothing changed.", terminal.output())
+        self.assertEqual(1, len(self.system.roles))
+        self.setUp()
+        os.remove(os.path.join(self.root, "var/lib/omb-installer/state.json"))
+        with self.assertRaisesRegex(InstallError, "without this installer"):
+            self.update()
+
+    def test_check_tells_that_an_update_is_possible(self):
+        self.installer().check()
+        self.assertIn("omb-install update", self.terminal.output())
+
+
+class UpdateExternalTest(HostTest):
+    """T-299: the installer makes no dump of an external database."""
+
+    def test_a_note_and_no_dump(self):
+        self.install({"database": {"url": "jdbc:postgresql://db/omb"}}, {"ADMIN_PASSWORD": "a", "DB_PASSWORD": "d"})
+        self.write_release("0.5.0")
+        self.installer().update(yes=True)
+        self.assertIn("makes no dump of the external database", self.terminal.output())
+        self.assertFalse([c for c in self.system.calls if "pg_dump" in c])
+        self.assertEqual("d", self.system.roles[-1][3]["database_password"])
+
+
+class UninstallTest(HostTest):
+    """T-300: uninstall keeps the data, or deletes it after a second confirmation."""
+
+    def setUp(self):
+        super().setUp()
+        self.install({"database": {"type": "container"}, "rabbitmq": {"enabled": "yes", "host": "r"}},
+                     {"ADMIN_PASSWORD": "a", "RABBITMQ_PASSWORD": "r"})
+        self.write_root("var/lib/omb/backup/omb-1.dump", "x")
+        self.write_root("etc/omb/tls/ca.crt", "x")
+        self.write_root("etc/containers/systemd/omb-other.container", "Image=other\n")
+        self.system.images.add("docker.io/library/other:1")
+        self.system.secrets["other"] = "o"
+
+    def exists(self, name):
+        return os.path.exists(os.path.join(self.root, name))
+
+    def test_the_data_stays(self):
+        self.installer().uninstall(yes=True)
+        self.assertFalse(self.system.active)
+        for name in ("omb.container", "omb.network", "omb-postgres.container", "omb-postgres.volume"):
+            self.assertFalse(self.exists("etc/containers/systemd/" + name), name)
+        self.assertFalse(self.exists("etc/systemd/system/omb-postgres-backup.timer"))
+        self.assertTrue(self.exists("etc/containers/systemd/omb-other.container"))
+        self.assertEqual({"omb-db-password", "other"}, set(self.system.secrets))
+        self.assertEqual(({"omb-postgres"}, set(), set()), (self.system.volumes, self.system.networks, self.system.containers))
+        self.assertEqual({"docker.io/library/other:1"}, self.system.images)
+        self.assertTrue(self.exists("etc/omb/tls/ca.crt") and self.exists("var/lib/omb/backup/omb-1.dump"))
+        self.assertIn(["firewall-cmd", "--permanent", "--remove-port=8080/tcp"], self.system.calls)
+        self.assertFalse(self.installer().status())
+        self.assertIn("The data of version 0.4.0 is still on this host", self.terminal.output())
+
+    def test_after_an_update_the_old_images_also_go_away(self):
+        self.write_release("0.5.0", postgres="18.8")
+        self.installer().update(yes=True)
+        self.assertEqual(5, len(self.system.images))
+        self.installer().uninstall(yes=True)
+        self.assertEqual({"docker.io/library/other:1"}, self.system.images)
+
+    def test_a_new_installation_uses_the_kept_database(self):
+        password = self.system.secrets["omb-db-password"]
+        self.installer().uninstall(yes=True)
+        self.system.busy.clear()
+        with self.assertRaisesRegex(InstallError, "missing passwords: ADMIN_PASSWORD"):
+            self.install(given={})
+        for version, postgres, message in (("0.3.9", "18.7", "0.4.0 or later"), ("0.5.0", "19.1", "PostgreSQL 19")):
+            self.write_release(version, postgres=postgres)
+            with self.assertRaisesRegex(InstallError, message):
+                self.install()
+        self.write_release("0.5.0")
+        self.assertEqual(password, self.install()[3]["database_password"])
+        self.assertEqual("0.5.0", json.loads(self.state_file("state.json"))["completed"])
+
+    def test_delete_data_needs_the_word(self):
+        terminal = FakeTerminal(["y", "yes"])
+        self.installer(terminal).uninstall(delete_data=True)
+        self.assertIn("Nothing changed.", terminal.output())
+        self.assertTrue(self.system.active)
+        with self.assertRaisesRegex(InstallError, "needs a terminal"):
+            self.installer().uninstall(yes=True, delete_data=True)
+        self.assertTrue(self.system.active)
+
+    def test_delete_data_removes_everything(self):
+        terminal = FakeTerminal(["y", "delete"])
+        self.installer(terminal).uninstall(delete_data=True)
+        self.assertEqual((set(), {"other": "o"}), (self.system.volumes, self.system.secrets))
+        for name in ("etc/omb", "var/lib/omb", "var/lib/omb-installer", "var/log/omb-installer.log"):
+            self.assertIn("/" + name, terminal.output())
+            self.assertFalse(self.exists(name), name)
+        self.system.busy.clear()
+        self.install()
+
+    def test_the_data_can_be_deleted_later(self):
+        self.installer().uninstall(yes=True)
+        self.installer(FakeTerminal(["y", "delete"])).uninstall(delete_data=True)
+        self.assertEqual(set(), self.system.volumes)
+        self.assertFalse(self.exists("etc/omb"))
+
+    def test_a_step_that_fails_can_be_repeated(self):
+        run = self.system.run
+        self.system.run = lambda cmd, **k: Result(1, stderr="network is in use") if cmd[1:3] == ["network", "rm"] else run(cmd, **k)
+        with self.assertRaisesRegex(InstallError, "network is in use.*uninstall again"):
+            self.installer().uninstall(yes=True)
+        self.system.run = run
+        self.installer().uninstall(yes=True)
+        self.assertEqual("uninstalled", json.loads(self.state_file("state.json"))["status"])
+
+    def test_nothing_to_remove(self):
+        self.installer(FakeTerminal(["y", "delete"])).uninstall(delete_data=True)
+        with self.assertRaisesRegex(InstallError, "nothing on this host"):
+            self.installer().uninstall(yes=True)
+        self.write_root("etc/omb/application.yml", "omb: {}\n")
+        with self.assertRaisesRegex(InstallError, "without this installer"):
+            self.installer().uninstall(yes=True)
+
+    def test_an_external_database_stays(self):
+        self.setUp()
+        self.installer(FakeTerminal(["y", "delete"])).uninstall(delete_data=True)
+        self.system.busy.clear()
+        self.install({"database": {"url": "jdbc:postgresql://db/omb"}}, {"ADMIN_PASSWORD": "a", "DB_PASSWORD": "d"})
+        terminal = FakeTerminal(["y", "delete"])
+        self.installer(terminal).uninstall(delete_data=True)
+        self.assertIn("The external database stays", terminal.output())
+        self.assertEqual({"other"}, set(self.system.secrets))
+
+
 class FakeSsh:
     """Records the ssh commands. The host gives a folder for the copy."""
 
@@ -654,6 +1008,20 @@ class RemoteTest(HostTest):
         self.assertIn("sudo -n python3", ssh.inputs[-1][0])
         self.assertEqual({"ADMIN_PASSWORD": "a"}, json.loads(ssh.inputs[-1][1]))
 
+    def test_update_and_uninstall(self):
+        """T-301"""
+        ssh = FakeSsh()
+        self.execute(ssh, "update", yes=True, options=["--allow-older"], terminal=FakeTerminal(interactive=False))
+        self.assertIn(("images/bridge.tar", 0, ""), ssh.files)
+        self.assertEqual("sudo -n python3 /var/tmp/omb-installer.Ab12Cd34/omb-install update --allow-older --yes", ssh.inputs[-1][0])
+        self.assertEqual("", ssh.inputs[-1][1])
+        ssh = FakeSsh()
+        self.execute(ssh, "uninstall", options=["--delete-data"])
+        run = ssh.remote("omb-install uninstall")[0]
+        self.assertIn("-t", run)
+        self.assertTrue(run[-1].endswith("omb-install uninstall --delete-data"))
+        self.assertFalse([f for f in ssh.files if f[0].startswith("images")])
+
     def test_a_host_name_cannot_be_an_option_of_ssh(self):
         with self.assertRaises(InstallError):
             omb_install.Remote(None, "-oProxyCommand=x")
@@ -663,7 +1031,8 @@ class CommandLineTest(unittest.TestCase):
     """T-282: the command line refuses combinations that cannot work."""
 
     def test_wrong_combinations(self):
-        for argv in (["check", "--user", "a"], ["install", "--yes"], ["install", "--host", "a", "--answers", "b"], []):
+        for argv in (["check", "--user", "a"], ["install", "--yes"], ["install", "--host", "a", "--answers", "b"],
+                     ["uninstall", "--yes", "--delete-data"], []):
             with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 omb_install.arguments(argv)
 

@@ -5,6 +5,10 @@ On the bridge host:
   sudo ./omb-install install
   sudo ./omb-install status
 
+Update from the archive of the new version, and remove:
+  sudo ./omb-install update
+  sudo ./omb-install uninstall
+
 From an admin computer (Mac or Linux with Python 3.9 or later and ssh):
   ./omb-install install --host bridge01.example.com --user admin
 

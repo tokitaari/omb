@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # End-to-end test of the installer omb-install (deploy/installer). See docs/testing/test-catalog.md
-# (T-293 to T-297).
+# (T-293 to T-297 and T-303 to T-306).
 #
 # The script starts new servers as systemd containers (e2e/installer/Dockerfile) and installs the
 # bridge from the archives in ARCHIVES. A RabbitMQ container is the message system.
 #   MODE=online    T-293 install with an answer file, T-294 change and repeat, T-295 failed run
 #   MODE=offline   T-296 install without network access from the offline archive
 #   MODE=ssh       T-297 install from this computer over SSH, with and without a sudo password
+#                  T-306 remove the bridge and its data over SSH
+#   MODE=update    T-303 failed update, T-304 interrupted and correct update, T-305 uninstall and install again
 #   MODE=all       all of them (default)
 # Prerequisites: docker, python3, curl, ssh; the host image; the archives of dev/build-installer.py with
 # an image in the registry REGISTRY; and the image rabbitmq:4.4.1-management (RABBIT_IMAGE).
@@ -14,6 +16,8 @@
 #   docker build -t localhost:5000/omb:<version> . && docker push localhost:5000/omb:<version>
 #   dev/build-installer.py --digest <digest of the push> --out target/installer --offline amd64 \
 #     --bridge-source localhost:5000/omb --no-tls-verify
+# MODE=update makes two later versions from this image and pushes them to PUSH_REGISTRY. They have the
+# PostgreSQL image OTHER_POSTGRES, to test the change of the database image.
 # Behind a proxy, PROXY is its URL as seen from a container.
 # Usage: MODE=online HOST_IMAGE=omb-e2e/installer-rocky9 e2e/installer-e2e.sh
 set -euo pipefail
@@ -27,6 +31,8 @@ POSTGRES_NAME=${POSTGRES_NAME:-docker.io/library/postgres}
 ARCHIVES=${ARCHIVES:-target/installer}
 GATEWAY=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
 REGISTRY=${REGISTRY:-$GATEWAY:5000}
+PUSH_REGISTRY=${PUSH_REGISTRY:-localhost:5000}
+OTHER_POSTGRES=${OTHER_POSTGRES:-18.6}
 PROXY=${PROXY:-}
 NAME=omb-installer-$MODE
 FOLDER=/root/omb-installer-$VERSION
@@ -109,9 +115,14 @@ omb:
       source: {type: rabbitmq, queue: e2e.in}
       target: {type: rabbitmq, queue: e2e.out}
 EOF
+  message 1
+}
+
+# message <n>: message number n goes through the route.
+message() {
   rabbit -X POST "http://$(address "$RABBIT"):15672/api/exchanges/%2F/amq.default/publish" \
-    -d '{"properties":{"delivery_mode":2,"message_id":"e2e-1"},"routing_key":"e2e.in","payload":"hello","payload_encoding":"string"}' >/dev/null
-  eventually 60 queue_has e2e.out 1 || fail "the message did not arrive"
+    -d "{\"properties\":{\"delivery_mode\":2,\"message_id\":\"e2e-$1\"},\"routing_key\":\"e2e.in\",\"payload\":\"hello\",\"payload_encoding\":\"string\"}" >/dev/null
+  eventually 60 queue_has e2e.out "$1" || fail "message $1 did not arrive"
 }
 
 no_passwords_on_the_host() {
@@ -225,14 +236,122 @@ over_ssh() {
   PATH="$WORK/bin:$PATH" "$WORK/omb-installer-$VERSION/omb-install" install --host "$(address "$HOST")" --user admin \
     --answers "$WORK/answers.ini" --yes < /dev/null || fail "the run without a terminal failed"
   pass "T-297 check, install and status over SSH, with and without a sudo password, no copy left on the host"
+
+  step "T-306 Remove the bridge and its data over SSH"
+  on rm /etc/sudoers.d/e2e-admin
+  PATH="$WORK/bin:$PATH" python3 e2e/installer/ssh-session.py "$WORK/omb-installer-$VERSION/omb-install" \
+    "$(address "$HOST")" delete-data sudo-e2e || fail "the removal over SSH failed"
+  if on sh -c 'ls -d /etc/omb /var/lib/omb /var/lib/omb-installer /var/log/omb-installer.log /var/tmp/omb-installer.*' 2>/dev/null; then
+    fail "a file is still on the host"
+  fi
+  [ -z "$(on podman volume ls -q)$(on podman secret ls -q)$(on podman ps -aq)$(on podman images -q)" ] || fail "a Podman object stays"
+  pass "T-306 no data, passwords, containers or images stay on the host"
+}
+
+# later_version <version> <migration file>...: an image and an archive of a later version with new tables.
+later_version() {
+  local version=$1 image="$PUSH_REGISTRY/omb:$1" digest file; shift
+  mkdir -p "$WORK/$version"
+  cp "$@" "$WORK/$version/"
+  printf 'FROM %s\nCOPY *.sql /app/BOOT-INF/classes/db/migration/\n' "$PUSH_REGISTRY/omb:$VERSION" > "$WORK/$version/Dockerfile"
+  docker build -q -t "$image" "$WORK/$version" >/dev/null
+  docker push -q "$image" >/dev/null
+  digest=$(skopeo inspect --tls-verify=false --format '{{.Digest}}' "docker://$image")
+  file=$WORK/omb-installer-$version
+  mkdir "$file"
+  tar -xzf "$ARCHIVES/omb-installer-$VERSION.tar.gz" -C "$file" --strip-components=1
+  python3 - "$file/release.json" "$version" "$digest" "$OTHER_POSTGRES" "$(skopeo inspect --format '{{.Digest}}' "docker://$POSTGRES_NAME:$OTHER_POSTGRES")" <<'EOF'
+import json, sys
+path, version, digest, postgres, postgres_digest = sys.argv[1:]
+data = json.load(open(path))
+data["version"] = version
+data["images"]["bridge"].update(tag=version, digest=digest)
+data["images"]["postgres"].update(tag=postgres, digest=postgres_digest)
+json.dump(data, open(path, "w"))
+EOF
+  tar -cf - -C "$WORK" "omb-installer-$version" | docker exec -i "$HOST" tar -xf - -C /root
+}
+later() { local version=$1; shift; on env HTTPS_PROXY="$PROXY" NO_PROXY="$GATEWAY" "/root/omb-installer-$version/omb-install" "$@"; }
+unit_image() { on sed -n 's/^Image=//p' "/etc/containers/systemd/$1.container"; }
+# runs_image <container> <reference>: Podman shows the digest of the reference, but not its tag.
+runs_image() { [ "$(on podman inspect --format '{{.ImageName}}' "$1" 2>/dev/null | sed 's/.*@//')" = "${2##*@}" ]; }
+database() { on podman exec omb-postgres psql -U omb -d omb -Atc "$1"; }
+dumps() { on sh -c 'ls /var/lib/omb/backup | grep -c "^before-update-" || true'; }
+
+update() {
+  step "T-303 A failed update goes back to the old version"
+  new_host "$NAME-update"
+  unpack "$ARCHIVES/omb-installer-$VERSION.tar.gz"
+  answers 8080 "$(images)"
+  echo 'CREATE TABLE E2E_NEW (ID INT);' > "$WORK/V9001__e2e.sql"
+  echo 'THIS IS NOT SQL;' > "$WORK/V9002__e2e.sql"
+  later_version 99.1.0 "$WORK/V9001__e2e.sql"
+  later_version 99.2.0 "$WORK/V9001__e2e.sql" "$WORK/V9002__e2e.sql"
+  docker cp -q "$WORK" "$HOST:/root/answers"
+  installer install --answers /root/answers/answers.ini --yes > "$WORK/install.log" || { cat "$WORK/install.log"; fail "the installation failed"; }
+  on rm -rf /root/answers
+  check_bridge 8080
+  local old old_postgres password
+  old=$(unit_image omb); old_postgres=$(unit_image omb-postgres)
+  password=$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-db-password)
+  on "/root/omb-installer-99.1.0/omb-install" check || fail "check of the later version failed"
+  if later 99.2.0 install --answers /dev/null --yes; then fail "install replaced a different version"; fi
+  if later 99.2.0 update --yes > "$WORK/failed.log" 2>&1; then fail "the update did not fail"; fi
+  cat "$WORK/failed.log"
+  grep -q "ERROR: the update to 99.2.0 failed.*Version $VERSION runs again" "$WORK/failed.log" || fail "no clear error"
+  [ "$(database "SELECT COUNT(*) FROM pg_tables WHERE tablename = 'e2e_new'")" = 1 ] || fail "the new version did not change the database"
+  [ "$(unit_image omb) $(unit_image omb-postgres)" = "$old $old_postgres" ] || fail "the units are not the old units"
+  runs_image omb "$old" || fail "the old version does not run"
+  [ "$(dumps)" = 1 ] || fail "there is no dump"
+  on "$FOLDER/omb-install" status || fail "the status is not good"
+  message 2
+  pass "T-303 a migration fails, version $VERSION runs again with the changed database, and a message goes through"
+
+  step "T-304 An interrupted update goes back, and the next update installs the new version"
+  later 99.1.0 update --yes > "$WORK/stopped.log" 2>&1 & local run=$!
+  eventually 120 grep -q "Start the bridge" "$WORK/stopped.log" || fail "the update did not start the bridge"
+  on pkill -HUP -f "omb-install update"
+  if wait $run; then fail "the update did not stop"; fi
+  tail -5 "$WORK/stopped.log"
+  grep -q "Version $VERSION runs again" "$WORK/stopped.log" || fail "the interrupted update did not go back"
+  message 3
+  later 99.1.0 update --yes || fail "the update failed"
+  on "/root/omb-installer-99.1.0/omb-install" status | tee "$WORK/status.log" || fail "the status is not good"
+  grep -q "Version    99.1.0 (installed" "$WORK/status.log" || fail "the version is not 99.1.0"
+  runs_image omb-postgres "$(unit_image omb-postgres)" || fail "the database runs with the old image"
+  [ "$(unit_image omb-postgres)" != "$old_postgres" ] || fail "the database image did not change"
+  [ "$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-db-password)" = "$password" ] || fail "the database password changed"
+  message 4
+  no_passwords_on_the_host
+  later 99.1.0 update --yes | grep -q "already installed" || fail "a second update is not a no-op"
+  if installer update --yes; then fail "an older version was installed without --allow-older"; fi
+  installer update --yes --allow-older > "$WORK/older.log" || { cat "$WORK/older.log"; fail "the return to version $VERSION failed"; }
+  runs_image omb "$old" || fail "version $VERSION does not run"
+  runs_image omb-postgres "$old_postgres" || fail "the old PostgreSQL image does not run"
+  message 5
+  pass "T-304 the update installs version 99.1.0 and PostgreSQL $OTHER_POSTGRES, the route and the passwords stay, and --allow-older returns to $VERSION"
+
+  step "T-305 Uninstall keeps the data, and a new installation uses it"
+  installer uninstall --yes || fail "uninstall failed"
+  if on podman container exists omb || on podman network exists omb || on podman image exists "$old"; then fail "a Podman object stays"; fi
+  [ "$(on podman images -q | wc -l)" = 0 ] || fail "an image stays"
+  [ "$(on podman secret ls --format '{{.Name}}')" = omb-db-password ] || fail "wrong secrets stay"
+  if on sh -c 'ls /etc/containers/systemd/omb* /etc/systemd/system/omb-*' 2>/dev/null; then fail "a unit stays"; fi
+  [ -z "$(on systemctl list-units --all --plain --no-legend 'omb*')" ] || fail "systemd still knows a unit"
+  if on firewall-cmd --permanent --list-ports | grep -qw 8080/tcp; then fail "the port is still open"; fi
+  docker cp -q "$WORK" "$HOST:/root/answers"
+  installer install --answers /root/answers/answers.ini --yes || fail "the new installation failed"
+  message 6
+  pass "T-305 only the data stays, and the route works again after the new installation"
 }
 
 case $MODE in
+  update) update ;;
   online) online ;;
   offline) offline ;;
   ssh) over_ssh ;;
-  all) online; offline; over_ssh ;;
-  *) fail "MODE is online, offline, ssh or all" ;;
+  all) online; offline; over_ssh; update ;;
+  *) fail "MODE is online, offline, ssh, update or all" ;;
 esac
 echo
 echo "All $PASSED end-to-end checks of the installer passed."

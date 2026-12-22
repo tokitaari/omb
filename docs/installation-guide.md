@@ -448,12 +448,70 @@ sudo ./omb-install status
 The command shows the version, the services, the health and the last database dump. Its exit code
 is 0 only when the bridge is healthy and ready.
 
+### Update with the installer
+
+1. Read the release notes of the new version in [CHANGELOG.md](../CHANGELOG.md).
+2. With an external database, make a backup of it. The installer dumps only the database container
+   on the host.
+3. Copy the archive of the new version to the host and unpack it.
+4. Start the update from the new folder:
+
+```sh
+sudo ./omb-install update
+```
+
+The installer keeps the settings, the passwords and the routes. It asks no questions about them.
+
+```mermaid
+flowchart TD
+    dl["Get the images"] --> stop["Stop the bridge"] --> dump["Dump the database"] --> new["Install the new version"]
+    new --> healthy{"Healthy?"}
+    healthy -- "yes" --> ok["The new version runs"]
+    healthy -- "no" --> back["Put back the old files<br/>Start the old version"]
+```
+
+- While the bridge is stopped, the messages wait in the message systems.
+- If a step fails or you stop the update, the installer starts the old version again. This also
+  occurs when the SSH connection ends. The exit code is then 1.
+- The dump is `/var/lib/omb/backup/before-update-<old version>-<time>.dump`. The installer does not
+  delete it. Delete it when you do not need it.
+- The installer does not restore the dump. An old dump does not know the messages that the bridge
+  delivered later, thus duplicates can occur.
+- After a power failure during the update, run the same command again.
+- The installer refuses an update to a different major version of PostgreSQL.
+- The old images stay on the host. To delete all images that no container uses, run
+  `sudo podman image prune --all`.
+
+To go back to an older version after a correct update, read the
+[administration guide](administration-guide.md#with-the-installer).
+
+### Remove the bridge with the installer
+
+```sh
+sudo ./omb-install uninstall
+```
+
+The command removes the services, the containers, the images and the passwords, and closes the
+ports. The data stays: the database, `/etc/omb` and the dumps. A later `omb-install install` uses
+this data again and asks for the passwords.
+
+To delete the data also, use this command:
+
+```sh
+sudo ./omb-install uninstall --delete-data
+```
+
+It shows what it deletes and asks two times. You must type the word `delete`. You cannot undo this
+command. An external database always stays. Podman, Ansible and the audit rule for Podman stay on
+the host.
+
 ### Files of the installer
 
 | Path | Content |
 |---|---|
 | `/etc/omb/application.yml` | Settings of the bridge. The installer writes this file again in each run |
-| `/var/lib/omb-installer/` | The answers and the installed version, only for `root`. No passwords |
+| `/var/lib/omb-installer/` | The answers, the installed version and the files of the version before, only for `root`. No passwords |
+| `/var/lib/omb/backup/` | The daily dumps of the database container, and one dump before each update |
 | `/var/log/omb-installer.log` | Output of the Ansible role, only for `root`. No passwords |
 | Podman secrets `omb-*` | Passwords, and the password hash of the administrator |
 
@@ -464,7 +522,8 @@ is 0 only when the bridge is healthy and ready.
   cause and run the same command again.
 - The installer turns off `podman auto-update`, because the version is exact.
 - The installer refuses a host where the Ansible role installed the bridge before.
-- This version of the installer cannot update or remove a bridge.
+- `update` and `uninstall` also operate over SSH with `--host`. Without a terminal, add `--yes`.
+  `--delete-data` always needs a terminal.
 
 ## Install on Red Hat Enterprise Linux 9 (Podman Quadlet)
 

@@ -10,6 +10,7 @@ import subprocess
 import unittest
 
 import jinja2
+import jinja2.nativetypes
 import yaml
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
@@ -137,6 +138,28 @@ class QuadletUnitTest(unittest.TestCase):
         with open(os.path.join(ROLE, "handlers", "main.yml")) as f:
             handlers = {h["name"]: h for h in yaml.safe_load(f)}
         self.assertEqual("augenrules --load", handlers["Load the audit rules"]["ansible.builtin.command"])
+
+    def test_a_changed_database_unit_restarts_the_database(self):
+        # T-302. Before this, a new PostgreSQL image had no effect until the next start of the host.
+        with open(os.path.join(ROLE, "tasks", "main.yml")) as f:
+            tasks = {t["name"]: t for t in yaml.safe_load(f)}
+        task = tasks["Start the database"]
+        # Ansible has the filters selectattr and map from Jinja.
+        env = jinja2.nativetypes.NativeEnvironment()
+        for changed, expected in (("omb-postgres.container", "restarted"), ("omb.container", "started")):
+            results = [{"item": i, "changed": i == changed} for i in ("omb.container", "omb-postgres.container")]
+            units = env.from_string(task["vars"]["omb_changed_units"]).render(omb_units={"results": results})
+            state = env.from_string(task["ansible.builtin.systemd_service"]["state"]).render(omb_changed_units=units)
+            self.assertEqual(expected, state)
+
+    def test_a_bridge_that_the_role_started_does_not_start_again(self):
+        # T-302.
+        with open(os.path.join(ROLE, "tasks", "main.yml")) as f:
+            tasks = {t["name"]: t for t in yaml.safe_load(f)}
+        self.assertEqual("omb_started", tasks["Start the bridge"]["register"])
+        with open(os.path.join(ROLE, "handlers", "main.yml")) as f:
+            handlers = {h["name"]: h for h in yaml.safe_load(f)}
+        self.assertEqual("omb_started is not changed", handlers["Restart omb"]["when"])
 
     def test_ansible_lint_production_profile(self):
         result = subprocess.run(["ansible-lint"],
