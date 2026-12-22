@@ -2570,7 +2570,7 @@ The unit tests use a fake bridge host. Run them with
 | T-296 | The offline archive installs the bridge in a network without internet access. The bridge also restarts there |
 | T-297 | `check`, `install`, a run with questions and `status` over SSH. `sudo` asks for a password and uses its own terminal (`use_pty`). Then a run without a terminal and without a `sudo` password. No copy stays on the host |
 
-- Result (2026-12-22): T-293 to T-297 passed on Rocky Linux 9.9 (Podman 5.8, ansible-core 2.14.18, x86_64). SELinux is not enforcing in a container. The run on a VM with SELinux and the run on AlmaLinux 9 are open.
+- Result (2026-12-22): T-293 to T-297 passed on Rocky Linux 9.9 and on AlmaLinux 9.9 (Podman 5.8, ansible-core 2.14.18, x86_64). SELinux is not enforcing in a container. The run on a VM with SELinux is open.
 
 ### T-298 The guides have the current version
 - Class: `dev.DocsVersionTest`.
