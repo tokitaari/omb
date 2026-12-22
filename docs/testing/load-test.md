@@ -224,6 +224,12 @@ Each result folder has these files:
 | `omb-<n>.log` | Log of each start of the bridge |
 | `*.png` | Graphs: throughput, latency, backlog, bridge memory, container memory, dead letters |
 
+Examples from a failure test of 47 minutes. A dashed line is a step of the failure plan:
+
+![Throughput graph of a failure test](../images/report-failures-throughput.png)
+
+![Latency graph of a failure test](../images/report-failures-latency.png)
+
 To make the report again from the files, run:
 
 ```sh
