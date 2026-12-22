@@ -93,7 +93,7 @@ jobs:
             echo "### Installation"
             echo "- Image: \`$IMAGE:$VERSION\` (linux/amd64, linux/arm64)"
             echo "- Helm chart: \`helm install omb oci://ghcr.io/tokitaari/charts/omb --version $VERSION\` (or the attached \`omb-$VERSION.tgz\`)"
-            echo "- Installer for Kubernetes, RHEL 9, Rocky Linux 9 and AlmaLinux 9: \`omb-installer-$VERSION.tar.gz\`, or \`omb-installer-$VERSION-offline-<amd64 or arm64>.tar.gz\` for Linux hosts without internet access"
+            echo "- Installer for Kubernetes and for RHEL, Rocky Linux and AlmaLinux 9 and 10: \`omb-installer-$VERSION.tar.gz\`, or \`omb-installer-$VERSION-offline-<amd64 or arm64>.tar.gz\` for Linux hosts without internet access"
             echo "- Jar: \`java -jar omb-$VERSION.jar\` (Java 21)"
             echo "- Software bill of materials: \`omb-$VERSION.cdx.json\` (CycloneDX)"
             echo "- Verify the image: \`cosign verify $IMAGE:$VERSION --certificate-identity-regexp '^https://github.com/tokitaari/omb/\\.github/workflows/release\\.yml@' --certificate-oidc-issuer https://token.actions.githubusercontent.com\`"

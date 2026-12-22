@@ -5,7 +5,7 @@ version: 0.4.0
 readme: README.md
 authors:
   - tokitaari
-description: Deploy Open Message Bridge on RHEL 9 with Podman Quadlet and on Kubernetes with its Helm chart.
+description: Deploy Open Message Bridge on RHEL 9 and 10 with Podman Quadlet and on Kubernetes with its Helm chart.
 license:
   - Apache-2.0
 tags: [application, infrastructure, linux]

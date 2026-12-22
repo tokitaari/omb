@@ -152,6 +152,17 @@ class QuadletUnitTest(unittest.TestCase):
             state = env.from_string(task["ansible.builtin.systemd_service"]["state"]).render(omb_changed_units=units)
             self.assertEqual(expected, state)
 
+    def test_a_start_after_failed_starts_is_not_refused(self):
+        # After five quick failures, systemd refuses the next start for some seconds.
+        with open(os.path.join(ROLE, "tasks", "main.yml")) as f:
+            tasks = yaml.safe_load(f)
+        names = [t["name"] for t in tasks]
+        reset = names.index("Forget the failed starts of an earlier run")
+        self.assertEqual("systemctl reset-failed omb.service omb-postgres.service", tasks[reset]["ansible.builtin.command"])
+        self.assertIs(False, tasks[reset]["failed_when"])
+        self.assertLess(names.index("Generate the services from the Quadlet units"), reset)
+        self.assertLess(reset, names.index("Start the database"))
+
     def test_a_bridge_that_the_role_started_does_not_start_again(self):
         # T-302.
         with open(os.path.join(ROLE, "tasks", "main.yml")) as f:

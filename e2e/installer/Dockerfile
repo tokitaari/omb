@@ -1,7 +1,8 @@
-# Test host for e2e/installer-e2e.sh: a new Rocky Linux 9 or AlmaLinux 9 server with systemd,
+# Test host for e2e/installer-e2e.sh: a new Rocky Linux or AlmaLinux server with systemd,
 # firewalld, sudo and an SSH server. Podman and Ansible are missing, because the installer installs them.
 #   docker build -t omb-e2e/installer-rocky9 e2e/installer
 #   docker build -t omb-e2e/installer-alma9 --build-arg BASE=almalinux:9 e2e/installer
+# For version 10, use BASE=rockylinux/rockylinux:10 or BASE=almalinux:10.
 # Behind a proxy that intercepts TLS, also give --network host --build-arg PROXY=<https proxy URL>.
 # Put its CA certificate into e2e/installer/proxy-ca.crt (not committed).
 ARG BASE=rockylinux/rockylinux:9

@@ -3,6 +3,7 @@
 # task of the role finds the packages installed. The image keeps the repository metadata
 # (metadata_expire=-1), so the task runs without network access. SELinux cannot be enforcing in a container.
 #   docker build -t omb-e2e/rocky9 -f e2e/rhel/Dockerfile.rocky9 e2e/rhel
+# For Rocky Linux 10, add --build-arg BASE=rockylinux/rockylinux:10 and use the name omb-e2e/rocky10.
 #   HOST_IMAGE=omb-e2e/rocky9 e2e/rhel-quadlet-e2e.sh
 # Packages come directly from dl.rockylinux.org (no mirror list). Behind a proxy that intercepts TLS,
 # also give --network host --build-arg PROXY=<https proxy URL>. Put its CA certificate into

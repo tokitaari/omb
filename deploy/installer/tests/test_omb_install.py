@@ -336,12 +336,22 @@ class CheckTest(HostTest):
         self.assertFalse(os.path.exists(os.path.join(self.root, "var/lib/omb-installer")))
         self.assertFalse(any(c[0] == "podman" and c[1] in ("pull", "load") for c in self.system.calls))
 
+    def test_version_10(self):
+        for system, version in (("rhel", "10.0"), ("rocky", "10.3"), ("almalinux", "10.3")):
+            with self.subTest(system):
+                self.setUp()
+                self.write_root("etc/os-release", 'ID="%s"\nVERSION_ID="%s"\n' % (system, version))
+                self.system.podman_version = "6.1.4"
+                self.installer().check()
+                self.assertNotIn("ERROR", self.terminal.output())
+
     def test_each_problem_stops_the_installation(self):
         def os_release(text):
             return lambda: self.write_root("etc/os-release", text)
         for name, change, message in (
-                ("other system", os_release('ID=fedora\nNAME=Fedora\nVERSION_ID=41\n'), "needs RHEL 9"),
-                ("major 10", os_release('ID="rhel"\nVERSION_ID="10.1"\n'), "needs RHEL 9"),
+                ("other system", os_release('ID=fedora\nNAME=Fedora\nVERSION_ID=41\n'), "version 9 or 10"),
+                ("major 8", os_release('ID="rhel"\nVERSION_ID="8.10"\n'), "needs RHEL, Rocky Linux or AlmaLinux, version 9 or 10"),
+                ("major 11", os_release('ID="rhel"\nVERSION_ID="11.0"\n'), "version 9 or 10"),
                 ("9.4", os_release('ID="almalinux"\nVERSION_ID="9.4"\n'), "9.5 or later"),
                 ("processor", lambda: setattr(self.system, "arch", "s390x"), "processor type s390x"),
                 ("podman", lambda: setattr(self.system, "podman_version", "4.9.4"), "version 5 or later"),

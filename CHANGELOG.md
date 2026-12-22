@@ -41,6 +41,8 @@ change.
   `--kubernetes` (#84). It uses `helm` and `kubectl` directly and needs no Ansible. The database is
   an existing PostgreSQL or a CloudNativePG cluster. If a change fails, the installer goes back to
   the last Helm revision and its passwords. The Ansible role `omb_kubernetes` stays supported.
+- The installer and the Ansible role `omb_rhel` also support RHEL 10, Rocky Linux 10 and AlmaLinux 10
+  (#85). These systems have Podman 5 or 6.
 - The Ansible role `omb_rhel` has the variable `omb_install_packages` (#82). With `false`, the role
   does not use dnf, for hosts without a package source.
 
@@ -50,6 +52,8 @@ change.
 - The Ansible role `omb_rhel` restarts the database container when its unit changes (#83). Before, a
   new PostgreSQL image had no effect until the next start of the host.
 - The Ansible role `omb_rhel` does not start a new or stopped bridge two times in one run (#83).
+- The Ansible role `omb_rhel` starts the bridge again immediately after failed starts (#85). Before,
+  systemd refused a new run for some seconds ("Start request repeated too quickly").
 - The administration guide told that each Ansible role rolls back after a failed update (#82). Only
   `omb_kubernetes` does this.
 

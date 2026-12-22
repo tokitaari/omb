@@ -2,7 +2,7 @@
 
 This collection installs Open Message Bridge on two types of target:
 
-- Red Hat Enterprise Linux 9 with Podman Quadlet. The bridge runs as the same hardened image as on
+- Red Hat Enterprise Linux 9 or 10 with Podman Quadlet. The bridge runs as the same hardened image as on
   Kubernetes (`ghcr.io/tokitaari/omb`). systemd controls it.
 - Kubernetes or OpenShift, with the Helm chart of the bridge.
 
@@ -39,8 +39,8 @@ image 0.4.0.
 
 ## Requirements
 
-- RHEL 9.5 or later (Podman 5; RHEL 9.6 has Podman 5.4), or a rebuild such as AlmaLinux or Rocky
-  Linux 9. The host needs access to the RHEL AppStream repository and to the registry of the image
+- RHEL 9.5 or later (Podman 5; RHEL 9.6 has Podman 5.4), RHEL 10, or a rebuild such as AlmaLinux
+  or Rocky Linux. Podman 6 needs cgroups v2, the default of RHEL 9 and 10. The host needs access to the RHEL AppStream repository and to the registry of the image
   (or a mirror; set `omb_image`).
 - Ansible 2.16 or later on the control node, with the collections `containers.podman` and
   `ansible.posix`.
@@ -206,8 +206,9 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-
   installation, idempotence, message flow, lockdown, backup, restart after a failed health check
   and the auto-update rollback (T-180 to T-186).
   - With `HOST_IMAGE=omb-e2e/rocky9` (built from `e2e/rhel/Dockerfile.rocky9`), the target host is
-    Rocky Linux 9. The test then also examines the dnf and firewalld tasks (T-200).
-  - For SELinux in enforcing mode, you must use a RHEL 9, Rocky Linux 9 or AlmaLinux 9 VM. In the
+    Rocky Linux 9. The test then also examines the dnf and firewalld tasks (T-200). For version 10,
+    build the image with `--build-arg BASE=rockylinux/rockylinux:10`.
+  - For SELinux in enforcing mode, you must use a RHEL, Rocky Linux or AlmaLinux VM. In the
     VM, `sudo TARGET=local e2e/rhel-quadlet-e2e.sh` does the same checks on the VM. It also makes
     sure that the containers are confined and that SELinux denied nothing (T-203).
   - On a VM with OpenSCAP, the test also makes sure that the role breaks no rule of the CIS Level

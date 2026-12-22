@@ -43,8 +43,20 @@ fail() { echo "FAIL: $*"; exit 1; }
 if [ "$TARGET" = local ]; then
   on() { "$@"; }
 else
-  on() { docker exec -i "$HOST" "$@"; }
+  # The cgroup namespace of systemd (e2e/rhel/cgroup2-init.sh), because "podman top" reads cgroup paths.
+  on() { docker exec -i "$HOST" nsenter --target 1 --cgroup -- "$@"; }
 fi
+# start_systemd <name> [docker options]: starts a host image with systemd and cgroups v2.
+start_systemd() {
+  local name=$1; shift
+  if [ "$(docker info --format '{{.CgroupVersion}}')" = 2 ]; then
+    docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
+      "$@" "$HOST_IMAGE" >/dev/null
+  else
+    docker run -d --name "$name" --privileged --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
+      -v "$PWD/e2e/rhel/cgroup2-init.sh:/cgroup2-init.sh:ro" "$@" "$HOST_IMAGE" /cgroup2-init.sh "$name" >/dev/null
+  fi
+}
 eventually() {
   local timeout=$1; shift
   local end=$((SECONDS + timeout))
@@ -95,10 +107,9 @@ if [ "$TARGET" = local ]; then
   # the images after the first playbook run (see below).
 else
   step "Target host: systemd container with Podman"
-  docker rm -f "$HOST" >/dev/null 2>&1 || true
+  docker rm -f -v "$HOST" >/dev/null 2>&1 || true
   docker image inspect "$HOST_IMAGE" >/dev/null 2>&1 || fail "build $HOST_IMAGE first (see the header of e2e/rhel/Dockerfile or Dockerfile.rocky9)"
-  docker run -d --name "$HOST" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-    --tmpfs /run --tmpfs /run/lock "$HOST_IMAGE" >/dev/null
+  start_systemd "$HOST"
   eventually 60 on systemctl is-system-running --wait || on systemctl is-system-running || true
   for image in "omb:$VERSION" rabbitmq:4.4.1-management "${PG_IMAGE%@*}" registry:3; do
     docker save "$image" | docker exec -i "$HOST" podman load -q >/dev/null
@@ -163,8 +174,8 @@ eventually 60 on curl -sf http://127.0.0.1:8081/actuator/health/readiness || fai
 pass "T-180 omb-postgres.service and omb.service active, bridge healthy and ready"
 
 if on test -f /etc/redhat-release; then
-  step "T-200 On RHEL 9 (rebuild): dnf and firewalld"
-  grep -A1 "Install Podman 5 with Quadlet" "$WORK/run1.log" | grep -Eq "^(ok|changed): \[$HOST\]" || fail "dnf task did not run"
+  step "T-200 On RHEL (rebuild): dnf and firewalld"
+  grep -A1 "Install Podman 5 or later with Quadlet" "$WORK/run1.log" | grep -Eq "^(ok|changed): \[$HOST\]" || fail "dnf task did not run"
   on rpm -q podman container-selinux >/dev/null || fail "podman or container-selinux missing"
   [ "$(on firewall-cmd --state 2>/dev/null)" = running ] || fail "firewalld not running"
   for scope in "" --permanent; do

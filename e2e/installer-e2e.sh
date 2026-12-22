@@ -34,7 +34,7 @@ REGISTRY=${REGISTRY:-$GATEWAY:5000}
 PUSH_REGISTRY=${PUSH_REGISTRY:-localhost:5000}
 OTHER_POSTGRES=${OTHER_POSTGRES:-18.6}
 PROXY=${PROXY:-}
-NAME=omb-installer-$MODE
+NAME=${NAME:-omb-installer-$MODE}
 FOLDER=/root/omb-installer-$VERSION
 # A password with the characters that a shell, YAML, Jinja and systemd change.
 RABBIT_PASSWORD="r{{ 1+1 }}'\"\$x %n\\ #"
@@ -60,14 +60,24 @@ api() { curl -s --noproxy '*' -u "ops:$ADMIN_PASSWORD" "$@"; }
 rabbit() { curl -sf --noproxy '*' -u "omb:$RABBIT_PASSWORD" -H 'content-type: application/json' "$@"; }
 queue_has() { [ "$(rabbit "http://$(address "$RABBIT"):15672/api/queues/%2F/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["messages"])')" -ge "$2" ]; }
 
+# start_systemd <name> [docker options]: starts a host image with systemd and cgroups v2.
+start_systemd() {
+  local name=$1; shift
+  if [ "$(docker info --format '{{.CgroupVersion}}')" = 2 ]; then
+    docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
+      "$@" "$HOST_IMAGE" >/dev/null
+  else
+    docker run -d --name "$name" --privileged --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
+      -v "$PWD/e2e/rhel/cgroup2-init.sh:/cgroup2-init.sh:ro" "$@" "$HOST_IMAGE" /cgroup2-init.sh "$name" >/dev/null
+  fi
+}
 # new_host <name> [docker options]: a new server without Podman, and a RabbitMQ in the same network.
 new_host() {
   HOST=$1; shift
   RABBIT=$HOST-rabbitmq
-  docker rm -f "$HOST" "$RABBIT" >/dev/null 2>&1 || true
+  docker rm -f -v "$HOST" "$RABBIT" >/dev/null 2>&1 || true
   docker run -d --name "$RABBIT" "$@" -e RABBITMQ_DEFAULT_USER=omb -e RABBITMQ_DEFAULT_PASS="$RABBIT_PASSWORD" "$RABBIT_IMAGE" >/dev/null
-  docker run -d --name "$HOST" --hostname bridge01.example.com --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-    --tmpfs /run --tmpfs /run/lock "$@" "$HOST_IMAGE" >/dev/null
+  start_systemd "$HOST" --hostname bridge01.example.com "$@"
   eventually 60 on systemctl is-active firewalld || fail "the host $HOST did not start"
   on sh -c 'mkdir -p /etc/containers/registries.conf.d && cat > /etc/containers/registries.conf.d/50-e2e.conf' <<EOF
 [[registry]]
