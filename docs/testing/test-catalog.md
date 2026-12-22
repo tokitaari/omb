@@ -2524,7 +2524,7 @@ The unit tests use a fake bridge host. Run them with
 
 ### T-284 The checks of the host
 - Class: `test_omb_install.CheckTest`.
-- Expected: a wrong system, version, processor type or Podman version stops the installation before the first change. The same is true for a disk that is too small and for a port that is not free. A message system without connection gives a warning. A database without connection gives an error. An installation of the Ansible role is not changed.
+- Expected: RHEL, Rocky Linux and AlmaLinux pass with version 9.5 or later and with version 10. A wrong system, version, processor type or Podman version stops the installation before the first change. The same is true for a disk that is too small and for a port that is not free. A message system without connection gives a warning. A database without connection gives an error. An installation of the Ansible role is not changed.
 
 ### T-285 The variables of the role
 - Class: `test_omb_install.InstallTest`.
@@ -2642,3 +2642,14 @@ The unit tests use a fake bridge host. Run them with
 
 - Result (2026-12-22): T-311 to T-314 passed with Helm 3.22 and with Helm 4.3 (kind, Kubernetes 1.36.1, CloudNativePG 1.31.0, x86_64).
 - First run of T-311: failed. The answer file gave the administrator password again, and the new hash restarted the bridge. The installer now keeps the hash of the same password. The correction is also for Linux (T-286, T-294).
+
+### T-315 A start after failed starts
+- Class: `deploy/ansible/tests/test_omb_rhel.QuadletUnitTest`, method `test_a_start_after_failed_starts_is_not_refused`.
+- Expected: the role resets the failed state of the services before it starts them.
+- First run: failed. T-295 found the problem on Rocky Linux 10. A repeated run came less than ten seconds after the failed run, and systemd refused the start.
+
+### T-316 Live check: version 10
+- Scripts: `e2e/installer-e2e.sh` with the images for Rocky Linux 10 and AlmaLinux 10, and `e2e/rhel-quadlet-e2e.sh` with Rocky Linux 10.
+- Expected: T-293 to T-297 and T-303 to T-306 pass for the installer. T-180 to T-186 and T-200 pass for the role.
+- The test machine has cgroups v1, but Podman 6 needs cgroups v2. `e2e/rhel/cgroup2-init.sh` gives the test host its own cgroups v2 tree. The tree has no controllers, thus the test host has no limit for the number of processes.
+- Result (2026-12-22): the installer tests passed on Rocky Linux 10.3 and AlmaLinux 10.3. The role tests passed on Rocky Linux 10.3. The hosts had Podman 6.1.4 and ansible-core 2.16.19 (x86_64). All these tests also passed again on Rocky Linux 9.9. RHEL 10 itself, SELinux in enforcing mode and arm64 are open.

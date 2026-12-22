@@ -11,7 +11,7 @@ Main properties:
 - Dead-letter endpoints, with resend and delete in the web UI.
 - Configuration in files (GitOps) or in the database, with versions and an editor in the web UI.
 - Login with OIDC or local users, with the roles viewer, operator and admin.
-- Installation on Kubernetes (Helm chart, Argo CD, Ansible) or on Red Hat Enterprise Linux 9
+- Installation on Kubernetes (Helm chart, Argo CD, Ansible) or on Red Hat Enterprise Linux 9 and 10
   (Podman Quadlet).
 
 ## Architecture
@@ -51,7 +51,7 @@ flowchart LR
 
 | Guide | For | Content |
 |---|---|---|
-| [Installation guide](docs/installation-guide.md) | The person who installs the bridge | Kubernetes with the installer, Helm, Argo CD or Ansible; built-in PostgreSQL; RHEL 9, Rocky Linux 9 and AlmaLinux 9 with the installer or Ansible; a local test of a released image; verification of signatures |
+| [Installation guide](docs/installation-guide.md) | The person who installs the bridge | Kubernetes with the installer, Helm, Argo CD or Ansible; built-in PostgreSQL; RHEL, Rocky Linux and AlmaLinux 9 and 10 with the installer or Ansible; a local test of a released image; verification of signatures |
 | [Administration guide](docs/administration-guide.md) | Admins and operators | Procedures: add routes and connections, TLS, passwords, users and roles, dead letters, branding, monitoring, update, backup |
 | [Configuration reference](docs/configuration-reference.md) | Admins | All configuration keys and Helm values |
 | [Development guide](docs/start-dev.md) | Developers | Local build, test and run, with test messages and troubleshooting |

@@ -18,7 +18,7 @@ and updates the bridge. For the daily tasks after the installation, refer to the
 - [Use your own image or a mirror](#use-your-own-image-or-a-mirror)
 - [Install on Kubernetes with the installer](#install-on-kubernetes-with-the-installer)
 - [Install on Linux with the installer](#install-on-linux-with-the-installer)
-- [Install on Red Hat Enterprise Linux 9 (Podman Quadlet)](#install-on-red-hat-enterprise-linux-9-podman-quadlet)
+- [Install on Red Hat Enterprise Linux (Podman Quadlet)](#install-on-red-hat-enterprise-linux-podman-quadlet)
 - [Try a released image locally](#try-a-released-image-locally)
 - [Examine the installation](#examine-the-installation)
 - [About the image](#about-the-image)
@@ -44,14 +44,14 @@ values in `deploy/helm/omb/values.yaml` and in the
 | Ansible role `tokitaari.omb.omb_kubernetes` | When deployments already run from Ansible, AWX or Ansible Automation Platform, or together with the RHEL hosts |
 | Installer `omb-install --kubernetes` | One bridge on Kubernetes without GitOps and without Ansible. It needs only `helm` and `kubectl` |
 | `helm upgrade --install` | Tests and installations for one time |
-| Installer `omb-install` | Recommended for one RHEL 9, Rocky Linux 9 or AlmaLinux 9 host without Kubernetes, also without internet access |
-| Ansible role `tokitaari.omb.omb_rhel` | Many RHEL 9 hosts, or hosts that Ansible already controls |
+| Installer `omb-install` | Recommended for one RHEL, Rocky Linux or AlmaLinux host (version 9 or 10) without Kubernetes, also without internet access |
+| Ansible role `tokitaari.omb.omb_rhel` | Many RHEL 9 or RHEL 10 hosts, or hosts that Ansible already controls |
 | `docker run` | A short local test of a released image |
 
 ```mermaid
 flowchart TD
     start(["Install the bridge"]) --> k8s{"Kubernetes<br/>or OpenShift?"}
-    k8s -- "no" --> rhel{"RHEL 9 host?"}
+    k8s -- "no" --> rhel{"RHEL 9 or 10 host?"}
     rhel -- "yes, one host" --> inst["Installer omb-install"]
     rhel -- "yes, many hosts" --> quadlet["Ansible role omb_rhel<br/>(Podman Quadlet)"]
     inst -- "runs the role" --> quadlet
@@ -402,9 +402,9 @@ skopeo copy --all docker://ghcr.io/tokitaari/omb:0.4.0 docker://registry.example
 
 ## Install on Linux with the installer
 
-The installer `omb-install` installs the bridge on one host with RHEL 9, Rocky Linux 9 or
-AlmaLinux 9 (version 9.5 or later). It asks questions, examines the host, shows the changes and
-then installs the bridge. It uses the Ansible role `omb_rhel` for the installation, but you do not
+The installer `omb-install` installs the bridge on one host with RHEL, Rocky Linux or AlmaLinux.
+The version must be 9.5 or later, or 10. The installer asks questions, examines the host, shows the
+changes and then installs the bridge. It uses the Ansible role `omb_rhel` for the installation, but you do not
 install Ansible yourself or write an inventory.
 
 Each release has these archives:
@@ -616,12 +616,12 @@ the host.
 - `update` and `uninstall` also operate over SSH with `--host`. Without a terminal, add `--yes`.
   `--delete-data` always needs a terminal.
 
-## Install on Red Hat Enterprise Linux 9 (Podman Quadlet)
+## Install on Red Hat Enterprise Linux (Podman Quadlet)
 
 For one host, use the [installer](#install-on-linux-with-the-installer). For many hosts, use the
 Ansible role directly.
 
-On RHEL 9, the bridge runs as the same image. systemd controls it through Podman Quadlet. The
+On RHEL 9 and RHEL 10, the bridge runs as the same image. systemd controls it through Podman Quadlet. The
 Ansible collection `tokitaari.omb` in [deploy/ansible](../deploy/ansible/README.md) installs it.
 The role `omb_rhel` does these steps:
 
@@ -635,7 +635,7 @@ The role `omb_rhel` does these steps:
 
 ```mermaid
 flowchart LR
-    subgraph host["RHEL 9 host"]
+    subgraph host["RHEL host"]
         net["omb-network.service<br/>Podman network omb"]
         vol["omb-postgres-volume.service<br/>Podman volume"]
         pg["omb-postgres.service<br/>(optional)"]
@@ -655,7 +655,7 @@ flowchart LR
     au -.-> omb
 ```
 
-The role needs RHEL 9.5 or later (Podman 5).
+The role needs RHEL 9.5 or later, or RHEL 10 (Podman 5 or later).
 
 1. Install the collection:
 
@@ -767,5 +767,5 @@ For the release process, refer to [releasing.md](releasing.md).
 | `python3 -m unittest discover -s deploy/ansible/tests` | The Helm values and tasks of the Ansible roles (T-192) |
 | `e2e/kind-e2e-ansible.sh` | Publishes the chart to a local OCI registry with `dev/publish-chart.sh` and runs the role `omb_kubernetes` against a kind cluster (T-193 to T-198) |
 | `python3 -m unittest discover -s deploy/installer/tests` | The installer and its archives (T-282 to T-290, T-292) |
-| `e2e/installer-e2e.sh` | The installer on new Rocky Linux 9 and AlmaLinux 9 hosts: online, offline and over SSH (T-293 to T-297) |
+| `e2e/installer-e2e.sh` | The installer on new Rocky Linux and AlmaLinux hosts, version 9 and 10: online, offline and over SSH (T-293 to T-297) |
 | `e2e/rhel-quadlet-e2e.sh` | The role `omb_rhel` (refer to [deploy/ansible/README.md](../deploy/ansible/README.md#tests) and [docs/testing/rhel-vm.md](testing/rhel-vm.md)) |

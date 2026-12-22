@@ -1,4 +1,4 @@
-"""Installer of Open Message Bridge for RHEL 9, Rocky Linux 9 and AlmaLinux 9, and for Kubernetes.
+"""Installer of Open Message Bridge for RHEL, Rocky Linux and AlmaLinux, version 9 and 10, and for Kubernetes.
 
 Run it on the bridge host with sudo, or on an admin computer with --host. Over SSH, the installer
 copies itself to the bridge host and runs there. The Ansible role omb_rhel does the installation.
@@ -713,9 +713,9 @@ class Installer:
             pass
         name = "%s %s" % (SYSTEMS.get(release.get("ID"), release.get("NAME", "unknown system")), release.get("VERSION_ID", ""))
         major, _, minor = release.get("VERSION_ID", "").partition(".")
-        if release.get("ID") not in SYSTEMS or major != "9":
-            checks.error("%s: the installer needs RHEL 9, Rocky Linux 9 or AlmaLinux 9" % name)
-        elif not minor.isdigit() or int(minor) < 5:
+        if release.get("ID") not in SYSTEMS or major not in ("9", "10"):
+            checks.error("%s: the installer needs RHEL, Rocky Linux or AlmaLinux, version 9 or 10" % name)
+        elif major == "9" and (not minor.isdigit() or int(minor) < 5):
             checks.error("%s: version 9.5 or later is necessary, because the bridge needs Podman 5" % name)
         else:
             checks.ok("%s, %s" % (name, system.machine()))

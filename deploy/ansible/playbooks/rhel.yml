@@ -1,7 +1,7 @@
 ---
 # Example: ansible-playbook -i inventory.ini deploy/ansible/playbooks/rhel.yml --ask-vault-pass
 # with host variables (or group_vars) as in deploy/ansible/README.md.
-- name: Deploy Open Message Bridge on RHEL 9
+- name: Deploy Open Message Bridge on RHEL
   hosts: omb
   become: true
   roles:
