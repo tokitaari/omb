@@ -20,6 +20,8 @@ change.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 - The installer `omb-install` installs the bridge on one RHEL 9, Rocky Linux 9 or AlmaLinux 9 host
   with one command (#82). It examines the host, asks questions or reads an answer file, shows the
@@ -59,6 +61,11 @@ change.
   systemd refused a new run for some seconds ("Start request repeated too quickly").
 - The administration guide told that each Ansible role rolls back after a failed update (#82). Only
   `omb_kubernetes` does this.
+- An SMB source now keeps the order of its files when a folder listing skips an older file (#87).
+  Before, the newer files went first when the older file waited and the next listing skipped it.
+  The bridge now asks the file server for such a file, and the newer files wait while it is there.
+- The warning about a file that appears after newer files comes only when the newer files were
+  moved (#87). Before, it also came when the newer file failed and stayed in the folder.
 
 ## [0.3.10] - 2026-12-22
 
@@ -962,7 +969,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.10...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.4.0...HEAD
+[0.4.0]: https://github.com/tokitaari/omb/compare/0.3.10...0.4.0
 [0.3.10]: https://github.com/tokitaari/omb/compare/0.3.9...0.3.10
 [0.3.9]: https://github.com/tokitaari/omb/compare/0.3.8...0.3.9
 [0.3.8]: https://github.com/tokitaari/omb/compare/0.3.7...0.3.8

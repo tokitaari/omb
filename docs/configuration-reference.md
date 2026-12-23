@@ -492,8 +492,14 @@ flowchart LR
 - An older file that waits also stops the newer files, so the order stays. For example, a file
   that changes stops all newer files until it did not change for `stable-for`. Thus a file that
   never stops changing stops the route. The log shows each file that changed while it waited.
-- A file can appear after newer files were read, for example when a writer sets an old file time.
-  The bridge then reads it after them, and the log shows a warning.
+- A folder listing is not a snapshot. When a writer adds files while the bridge lists the folder,
+  the listing can skip a file but show a newer file. When a listing skips an older file that the
+  bridge saw before and did not read, the bridge asks the file server for this file. If the file is
+  there, the newer files wait. If the file server does not answer, the newer files also wait.
+- A file can appear after newer files were read and moved. For example, a writer sets an old file
+  time, or the listings skipped the file until then. The bridge then reads it after them, and the
+  log shows a warning. A longer `stable-for` makes this less frequent: each listing during the wait
+  must skip the file.
 - The bridge compares its clock with each SMB file server every 5 minutes. The gauge
   `omb_smb_clock_offset_seconds` (label `connection`) shows the server time minus the bridge
   time. A difference of more than 60 s gives a warning in the log and in the health details of
