@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
 
 import io.github.tokitaari.omb.ui.branding.BrandingProperties.Colors;
 import io.github.tokitaari.omb.ui.branding.BrandingProperties.Environment;
@@ -20,7 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Customer branding: defaults, validation of colors, texts, links and files, the generated theme
- * style sheet and the contrast warnings. See docs/testing/test-catalog.md (T-109 to T-114, T-119 to T-121).
+ * style sheet and the contrast warnings. See docs/testing/test-catalog.md (T-109 to T-114, T-119 to T-121, T-331).
  */
 class BrandingTest {
 
@@ -376,5 +378,23 @@ class BrandingTest {
         assertThat(Contrast.ratio("#777777", "#ffffff")).isEqualTo(4.48, org.assertj.core.data.Offset.offset(0.01));
         assertThat(Contrast.readableTextOn("#1f5fbf")).isEqualTo("#ffffff");
         assertThat(Contrast.readableTextOn("#ffd200")).isEqualTo("#000000");
+    }
+
+    // T-331 The examples for the custom style sheet use only names of the original style sheet
+    @Test
+    void customCssExamplesMatchTheOriginalStyleSheet() throws IOException {
+        String original = Files.readString(Path.of("src/main/resources/static/css/omb.css"));
+        String example = Files.readString(Path.of("dev/branding-example/custom.css"));
+        // The rules without the text of the comments: each rule is on one line.
+        List<String> rules = example.lines().filter(line -> line.matches("[.:@a-z].*}")).toList();
+        assertThat(rules).hasSizeGreaterThan(7);
+        List<String> names = Pattern.compile("(?<![\\w-])(\\.[a-z][a-z-]*|--[a-z][a-z0-9-]*)|\\[data-theme=[a-z]+]")
+                .matcher(String.join("\n", rules)).results().map(MatchResult::group).distinct().toList();
+        assertThat(names).contains(".nav", ".logo", "--line", "[data-theme=dark]");
+        assertThat(names).allSatisfy(name ->
+                assertThat(Pattern.compile(Pattern.quote(name) + "(?![\\w-])").matcher(original).find()).as(name).isTrue());
+        // Each example is one comment that ends on its own line, so that a user can switch it on.
+        assertThat(example.lines().filter("*/"::equals).count())
+                .isEqualTo(example.lines().filter(line -> line.matches("/\\* [2-9]\\. .*[^/]")).count());
     }
 }

@@ -551,6 +551,8 @@ and Kubernetes.
 2. Put your files into the copy: logo, favicon, fonts or a style sheet.
 3. Change `branding.yml` in the copy. Write each setting on its own line. The
    [configuration reference](configuration-reference.md#branding-of-the-web-ui) explains all settings.
+   For more changes, use the examples in `custom.css` (refer to
+   [Custom style sheet](configuration-reference.md#custom-style-sheet)).
 4. Write the path of the folder into the answer file. A relative path starts at the answer file:
 
 ```ini

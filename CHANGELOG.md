@@ -25,6 +25,8 @@ change.
 ### Added
 - The Helm chart has the list `branding.existingConfigMaps` for branding files in more than one
   ConfigMap (#92).
+- The file `custom.css` in `branding-example` has nine examples (#92). Three of them are a wider page, a
+  larger logo and different colors. The configuration reference explains the examples and the variables.
 
 ### Changed
 - On Kubernetes, `omb-install` makes one ConfigMap for each branding file (#92). Before, all files

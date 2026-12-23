@@ -2736,3 +2736,8 @@ The unit tests use a fake bridge host. Run them with
 - Script: `e2e/installer-kubernetes-e2e.sh`.
 - Expected: the web UI gives both fonts without a change. An installation without the fonts deletes their ConfigMaps.
 - Result: passed in a kind cluster (x86_64, 2026-12-23). In the same cluster, a manual test updated the published version 0.5.0. The files moved into the new ConfigMaps. After a failed update, the one ConfigMap of 0.5.0 came back.
+
+### T-331 The examples for the custom style sheet
+- Class: `BrandingTest`, method `customCssExamplesMatchTheOriginalStyleSheet`.
+- Expected: `dev/branding-example/custom.css` uses only classes and variables of the original style sheet. Each example that is not active is one comment with its own last line.
+- Browser check: all examples together changed the login page and the overview as described, in light and dark mode (Chromium, 2026-12-23).

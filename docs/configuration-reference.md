@@ -999,10 +999,59 @@ Validation:
   the setting.
 - Colors with too little contrast for text (less than WCAG AA, 4.5:1) do not stop the start. The
   bridge writes warnings that start with `Branding:` to the log.
-- The custom style sheet can change all other parts. The theme uses CSS variables such as
-  `--primary`, `--nav-bg`, `--nav-fg`, `--bg`, `--surface` and `--font` (see
-  `src/main/resources/static/css/omb.css`). The bridge does not examine the style sheet. Thus test
-  it after each update.
+- The bridge does not examine the custom style sheet. Thus test it after each update.
+
+### Custom style sheet
+
+The bridge loads the file of `custom-css` last. Thus it can change all parts of the web UI. First use
+the settings above, because the bridge examines them and calculates text colors that are easy to read.
+
+The [original style sheet](../src/main/resources/static/css/omb.css) shows all rules and variables. On
+a bridge, it is at `/css/omb.css`. The example file
+[`custom.css`](../dev/branding-example/custom.css) has these examples. The first one is active, and
+the others are comments:
+
+| Example | Rule |
+|---|---|
+| Line below the navigation bar | `.nav { border-bottom: 3px solid var(--primary); }` |
+| Wider page | `main { max-width: 1500px; }` |
+| Larger logo in the navigation bar | `.nav .logo { height: 40px; max-width: 280px; }` |
+| Larger logo on the login page | `.login .logo { max-height: 72px; max-width: 300px; }` |
+| Square buttons and cards | `.button, .card { border-radius: 0; }` |
+| Smaller table rows | `th, td { padding: 4px 8px; }` |
+| Footer on the left side | `.footer { justify-content: flex-start; }` |
+
+These variables have no setting in `omb.branding`. Change them in the style sheet:
+
+| Variable | Use |
+|---|---|
+| `--fg`, `--muted` | Normal text and gray text |
+| `--line` | Borders |
+| `--surface`, `--surface-2` | Background of cards and tables, and of table headers |
+| `--code-bg` | Background of message contents |
+| `--ok`, `--ok-bg` | Text and background of the status "up" |
+| `--bad`, `--bad-bg` | Text and background of the status "down" and of errors |
+| `--warn-fg`, `--warn-bg` | Text and background of warnings |
+| `--secondary-bg` | Buttons that are less important |
+
+A rule for `:root` changes a variable only in light mode, because the dark mode has its own values. For
+dark mode, also write these rules:
+
+```css
+:root { --line: #b8c2d0; }
+/* mode: auto */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) { --line: #46536a; }
+}
+/* mode: dark */
+:root[data-theme=dark] { --line: #46536a; }
+```
+
+- The names of the classes and variables can change in a new version. Compare your file with the
+  original style sheet after an update.
+- The style sheet cannot load files from other sites. It can use only the files that `omb.branding`
+  names.
+- After a change to the file, run `omb-install install` again, or restart the bridge.
 
 ## Security of the web UI
 
