@@ -110,7 +110,8 @@ port_open() {
     on firewall-cmd --permanent --list-ports | grep -qw "$1/tcp"; fi
 }
 
-unpack() { docker exec -i "$HOST" tar -xzf - -C /root < "$1"; }
+# The host can be without tar, thus Docker unpacks the archive.
+unpack() { docker cp -q - "$HOST:/root" < "$1"; }
 
 # answers [<port>]: the answer file. The passwords are in files next to it.
 answers() {
@@ -310,7 +311,7 @@ data["images"]["bridge"].update(tag=version, digest=digest)
 data["images"]["postgres"].update(tag=postgres, digest=postgres_digest)
 json.dump(data, open(path, "w"))
 EOF
-  tar -cf - -C "$WORK" "omb-installer-$version" | docker exec -i "$HOST" tar -xf - -C /root
+  tar -cf - -C "$WORK" "omb-installer-$version" | docker cp -q - "$HOST:/root"
 }
 later() { local version=$1; shift; on env HTTPS_PROXY="$PROXY" NO_PROXY="$GATEWAY" "/root/omb-installer-$version/omb-install" "$@"; }
 unit_image() { on sed -n 's/^Image=//p' "/etc/containers/systemd/$1.container"; }

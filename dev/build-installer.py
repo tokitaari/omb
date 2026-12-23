@@ -26,7 +26,8 @@ SOURCE = os.path.join(REPO, "deploy", "installer")
 CHART = os.path.join(REPO, "deploy", "helm", "omb")
 BRIDGE = "ghcr.io/tokitaari/omb"
 # The collections that the role needs, from the package "ansible" on PyPI. RHEL 9 has ansible-core 2.14.
-# These are the newest versions that the package has for ansible-core 2.14. pip checks the SHA-256.
+# These are the newest versions that the package has for ansible-core 2.14. pip checks the SHA-256. The
+# build only unpacks the wheels, thus the Python version that the package needs has no effect.
 COLLECTIONS = [
     ("containers/podman", "1.16.2", "ansible==9.13.0", "b64c6e8cad0171576e0ed4b1fd48a5dc551128580dbb979d0e8b4cd85b969074"),
     ("ansible/posix", "1.5.4", "ansible==8.7.0", "fa7d3bc2dfdb0ab031df645814ff86b15cb5ec041bfbee4041f795abfa5646ca"),
@@ -55,7 +56,7 @@ def fetch_collections(target, cache):
             with open(requirements, "w") as f:
                 f.write("%s --hash=sha256:%s\n" % (package, digest))
             subprocess.run([sys.executable, "-m", "pip", "download", "-q", "--no-deps", "--only-binary=:all:",
-                            "--require-hashes", "-d", folder, "-r", requirements], check=True)
+                            "--ignore-requires-python", "--require-hashes", "-d", folder, "-r", requirements], check=True)
         wheel = next(os.path.join(folder, n) for n in os.listdir(folder) if n.endswith(".whl"))
         prefix = "ansible_collections/%s/" % path
         with zipfile.ZipFile(wheel) as z:

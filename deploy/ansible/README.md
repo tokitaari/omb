@@ -17,8 +17,8 @@ For a comparison of all installation methods, refer to the
 The two roles read the same variables (`omb_version`, `omb_config`, `omb_secrets`,
 `omb_database_*`). Thus one inventory can describe a bridge on RHEL and on Kubernetes.
 
-The version of the collection is the version of the bridge. By default, collection 0.4.0 installs
-image 0.4.0.
+The version of the collection is the version of the bridge. By default, collection 0.4.1 installs
+image 0.4.1.
 
 ## Why Podman Quadlet
 
@@ -57,7 +57,7 @@ For one host, the installer `omb-install` runs this role for you (refer to the
 [installation guide](../../docs/installation-guide.md#install-on-linux-with-the-installer)).
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.1'
 ```
 
 You can also build the collection from a clone: `ansible-galaxy collection build deploy/ansible`.
@@ -70,7 +70,7 @@ You can also build the collection from a clone: `ansible-galaxy collection build
 omb:
   hosts:
     bridge01.example.com:
-      omb_version: "0.4.0"
+      omb_version: "0.4.1"
       omb_database: container
       omb_database_password: "{{ vault_omb_db_password }}"
       omb_environment:
@@ -159,7 +159,7 @@ which also compares the role with GitOps.
 
 ```yaml
 # vars, e.g. group_vars/all.yml (passwords from Ansible Vault)
-omb_version: "0.4.0"
+omb_version: "0.4.1"
 omb_kubernetes_namespace: omb
 omb_database_url: jdbc:postgresql://postgres.example.com:5432/omb
 omb_database_password: "{{ vault_omb_db_password }}"

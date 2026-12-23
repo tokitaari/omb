@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 sys.dont_write_bytecode = True
@@ -49,6 +50,13 @@ class BuildInstallerTest(unittest.TestCase):
     def build(self, name="out"):
         return build_installer.build(os.path.join(self.folder, name), DIGEST, ["amd64", "arm64"], self.cache,
                                      "registry/omb", "mirror/postgres")
+
+    def test_the_download_works_with_python_3_9(self):
+        # The package ansible 9 needs Python 3.10 to run. The build only unpacks files from it.
+        with mock.patch.object(build_installer.subprocess, "run", side_effect=InterruptedError) as run:
+            with self.assertRaises(InterruptedError):
+                build_installer.fetch_collections(self.folder, os.path.join(self.folder, "empty-cache"))
+        self.assertIn("--ignore-requires-python", run.call_args.args[0])
 
     def test_the_archives(self):
         archives = self.build()
