@@ -66,7 +66,7 @@ spec:
               protocol: TCP
           env:
             - name: SPRING_CONFIG_ADDITIONAL_LOCATION
-              value: optional:file:/config/application.yml{{ if .Values.branding.existingConfigMap }},optional:file:/branding/branding.yml{{ end }}{{ if or .Values.branding.settings .Values.branding.existingConfigMap }},optional:file:/config/branding.yml{{ end }}{{ if .Values.ui.usersSecret }},optional:file:/config-users/users.yml{{ end }}
+              value: optional:file:/config/application.yml{{ if include "omb.brandingConfigMaps" . }},optional:file:/branding/branding.yml{{ end }}{{ if or .Values.branding.settings (include "omb.brandingConfigMaps" .) }},optional:file:/config/branding.yml{{ end }}{{ if .Values.ui.usersSecret }},optional:file:/config-users/users.yml{{ end }}
             - name: JAVA_TOOL_OPTIONS
               value: {{ .Values.javaOpts | quote }}
             - name: OMB_RABBITMQ_ENABLED
@@ -238,7 +238,7 @@ spec:
               mountPath: /config-users
               readOnly: true
             {{- end }}
-            {{- if .Values.branding.existingConfigMap }}
+            {{- if include "omb.brandingConfigMaps" . }}
             - name: branding
               mountPath: /branding
               readOnly: true
@@ -262,10 +262,19 @@ spec:
           secret:
             secretName: {{ .Values.ui.usersSecret }}
         {{- end }}
-        {{- if .Values.branding.existingConfigMap }}
+        {{- if include "omb.brandingConfigMaps" . }}
         - name: branding
+          {{- if .Values.branding.existingConfigMaps }}
+          projected:
+            sources:
+              {{- range splitList " " (include "omb.brandingConfigMaps" .) }}
+              - configMap:
+                  name: {{ . }}
+              {{- end }}
+          {{- else }}
           configMap:
             name: {{ .Values.branding.existingConfigMap }}
+          {{- end }}
         {{- end }}
         {{- range $i, $secret := .Values.tls.secrets }}
         - name: tls-{{ $i }}

@@ -230,6 +230,9 @@ branding:
   #   kubectl rollout restart deployment/<release>
   # The ConfigMap can also have a file branding.yml with omb.branding settings. The settings above have priority.
   existingConfigMap: ""
+  # More ConfigMaps with files, also mounted at /branding. Use one ConfigMap for each file when all files together
+  # have more than 1 MiB. A file name must be in only one ConfigMap.
+  existingConfigMaps: []
 
 # Bridge configuration (omb.smb, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections and
 # omb.routes), mounted as /config/application.yml.

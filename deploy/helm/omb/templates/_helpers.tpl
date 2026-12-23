@@ -72,3 +72,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- toYaml $context -}}
 {{- end -}}
+
+{{/*
+The names of the ConfigMaps with branding files, with spaces between them. Empty without branding files.
+*/}}
+{{- define "omb.brandingConfigMaps" -}}
+{{- prepend (.Values.branding.existingConfigMaps | default list) .Values.branding.existingConfigMap | compact | join " " -}}
+{{- end }}

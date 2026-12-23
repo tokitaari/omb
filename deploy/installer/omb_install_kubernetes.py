@@ -3,7 +3,8 @@
 The installer keeps these objects in the namespace of the bridge:
   Helm release <release>             the chart from the folder "chart" next to this file
   Secret <release>-credentials       the passwords, and the password hash of the administrator
-  ConfigMap <release>-branding       the branding files of the web UI, only with branding
+  ConfigMap <release>-branding       branding.yml of the web UI, only with branding
+  ConfigMap <release>-branding-...   one for each logo, font or other branding file
   ConfigMap <release>-installer      the answers and the installed version, without passwords
 Thus a different computer can do the next update.
 """
@@ -14,13 +15,15 @@ import os
 import re
 import time
 
-from omb_install import (ADMIN_HASH, REMOVED, Answers, InstallError, Installer, bridge_config, confirm_deletion,
+from omb_install import (ADMIN_HASH, BRANDING_SETTINGS, REMOVED, Answers, InstallError, Installer, bridge_config, confirm_deletion,
                          ignored_signals, important_lines)
 
 DATABASE = "OMB_DB_PASSWORD"
 # The chart reads these keys of the Secret itself. The others are more environment variables.
 CHART_KEYS = {"RABBITMQ_PASSWORD", "IBMMQ_PASSWORD", DATABASE}
 CNPG = "clusters.postgresql.cnpg.io"
+# Kubernetes permits 1 MiB of data in one ConfigMap.
+CONFIG_MAP_BYTES = 1024 * 1024
 
 
 def helm_values(answers, image, secret, data, branding=""):
@@ -46,6 +49,9 @@ def helm_values(answers, image, secret, data, branding=""):
                                channel=answers.get("ibmmq", "channel"), username=answers.get("ibmmq", "user"))
     if answers.branding:
         values["branding"] = {"existingConfigMap": branding}
+        others = [name for name in branding_maps(branding, answers.branding) if name != branding]
+        if others:
+            values["branding"]["existingConfigMaps"] = others
         # The bridge reads the files only at its start.
         values["podAnnotations"]["omb.tokitaari.io/branding-checksum"] = checksum(encoded(answers.branding))
     if answers.get("kubernetes", "image-pull-secret"):
@@ -58,6 +64,18 @@ def helm_values(answers, image, secret, data, branding=""):
                                 "storage": {"size": answers.get("kubernetes", "database-size"),
                                             "storageClass": answers.get("kubernetes", "storage-class")}}
     return values
+
+
+def file_map(branding, file):
+    """The name of the ConfigMap of a file. A file name can have characters that Kubernetes refuses in a name."""
+    if file == BRANDING_SETTINGS:
+        return branding
+    return "%s-%s" % (branding, hashlib.sha256(file.encode()).hexdigest()[:10])
+
+
+def branding_maps(branding, files):
+    """The names of the ConfigMaps with their data: one file in each, thus the limit is not for the sum."""
+    return {file_map(branding, file): encoded({file: files[file]}) for file in sorted(files)}
 
 
 def encoded(files):
@@ -116,9 +134,11 @@ class KubernetesInstaller(Installer):
                          "cannot read %s %s" % (kind, name))
         return json.loads(text) if text.strip() else None
 
-    def put(self, kind, name, content, field="data"):
+    def put(self, kind, name, content, field="data", component=None):
         """Writes a Secret or a ConfigMap. The content goes through the input, not through the command line."""
         labels = {"app.kubernetes.io/instance": self.name, "app.kubernetes.io/managed-by": "omb-install"}
+        if component:
+            labels["app.kubernetes.io/component"] = component
         item = {"apiVersion": "v1", "kind": kind, field: content,
                 "metadata": {"name": name, "namespace": self.namespace, "labels": labels}}
         # Server-side: no copy of the passwords in an annotation, and keys that are no longer used go away.
@@ -153,15 +173,27 @@ class KubernetesInstaller(Installer):
         if name == "state.json":
             self.put("ConfigMap", self.config_map, self.files)
 
-    def saved_branding(self):
-        files = (self.get("configmap", self.branding_name) or {}).get("binaryData") or {}
-        return {name: base64.b64decode(content) for name, content in files.items()}
+    def saved_branding_maps(self):
+        """The names of the ConfigMaps of the branding with their data."""
+        selector = "app.kubernetes.io/instance=%s,app.kubernetes.io/component=branding" % self.name
+        items = json.loads(self.need(self.kubectl("get", "configmap", "--selector", selector, "--output", "json"),
+                                     "cannot read the ConfigMaps of the branding"))["items"]
+        # Version 0.5.0 kept all files in one ConfigMap without the label "component".
+        first = self.get("configmap", self.branding_name)
+        return {item["metadata"]["name"]: item.get("binaryData") or {} for item in ([first] if first else []) + items}
 
-    def write_branding(self, files):
-        if files:
-            self.put("ConfigMap", self.branding_name, encoded(files), "binaryData")
-        else:
-            self.delete("configmap", self.branding_name)
+    def saved_branding(self):
+        return {file: base64.b64decode(content) for data in self.saved_branding_maps().values() for file, content in data.items()}
+
+    def write_branding_maps(self, maps):
+        for name, data in maps.items():
+            self.put("ConfigMap", name, data, "binaryData", "branding")
+
+    def keep_branding_maps(self, maps):
+        """Deletes the other ConfigMaps of the branding."""
+        for name in self.saved_branding_maps():
+            if name not in maps:
+                self.delete("configmap", name)
 
     def secret_data(self):
         """The Base64 values of the Secret."""
@@ -237,9 +269,9 @@ class KubernetesInstaller(Installer):
     def check_answers(self, checks, answers, previous=None):
         """The pod connects to the database and the message systems, not this computer. The start shows the result."""
         self.check_branding(checks, answers)
-        size = sum(len(content) for content in answers.branding.values())
-        if size > 1024 * 1024:
-            checks.error("the branding files have %d KB. A ConfigMap can have only 1024 KB. Use smaller files" % (size // 1024))
+        for file, content in answers.branding.items():
+            if len(content) > CONFIG_MAP_BYTES:
+                checks.error("the branding file %s has more than 1024 KB, the limit of a ConfigMap" % file)
         if answers.get("database", "type") == "external":
             checks.ok("the pod connects to %s. The start of the bridge shows the result" % answers.get("database", "url"))
         elif self.has_operator():
@@ -265,7 +297,7 @@ class KubernetesInstaller(Installer):
         if not self.namespace_exists():
             say("  - make the namespace %s" % self.namespace)
         say("  - store %d password(s) in the Secret %s" % (len(given), self.credentials_name) if given else "  - keep the current passwords")
-        self.show_branding_plan(answers, "the ConfigMap " + self.branding_name)
+        self.show_branding_plan(answers, "%d ConfigMap(s), one for each file" % len(answers.branding))
         say("  - install the Helm release %s with the image %s" % (self.name, self.release.references(answers)["bridge"]["reference"]))
         if answers.get("database", "type") == "cloudnativepg":
             say("  - make the database cluster %s with CloudNativePG" % self.cluster)
@@ -310,21 +342,21 @@ class KubernetesInstaller(Installer):
         say, old_files, old_state = self.terminal.say, dict(self.load()), self.state()
         if not self.namespace_exists():
             self.need(self.kubectl("create", "namespace", self.namespace), "cannot make the namespace")
-        old_data, old_branding, revision = self.secret_data(), self.saved_branding(), self.good_revision()
+        old_data, old_branding, revision = self.secret_data(), self.saved_branding_maps(), self.good_revision()
+        new_branding = branding_maps(self.branding_name, answers.branding)
         self.save(answers, status)
         try:
             say("  ...   Store the passwords")
             self.put("Secret", self.credentials_name, data)
-            if answers.branding:
+            if new_branding:
                 say("  ...   Store the branding")
-                self.write_branding(answers.branding)
+                self.write_branding_maps(new_branding)
             say("  ...   Install the Helm release and wait until the bridge is ready")
             values = helm_values(answers, self.release.references(answers)["bridge"], self.credentials_name, data, self.branding_name)
             self.need(self.helm("upgrade", self.name, os.path.join(self.release.folder, "chart"), "--install", "--wait",
                                 "--timeout", "%dm" % self.minutes, "--values", "-", input=json.dumps(values)), "helm reports")
             self.save(answers, "installed")
-            if old_branding and not answers.branding:
-                self.write_branding({})
+            self.keep_branding_maps(new_branding)
         except (InstallError, KeyboardInterrupt, OSError) as error:
             reason = "stopped" if isinstance(error, KeyboardInterrupt) else str(error)
             with ignored_signals():
@@ -351,8 +383,8 @@ class KubernetesInstaller(Installer):
         self.terminal.say("\nGo back to version %s with its settings" % version)
         try:
             self.put("Secret", self.credentials_name, data)
-            if branding or self.saved_branding():
-                self.write_branding(branding)
+            self.write_branding_maps(branding)
+            self.keep_branding_maps(branding)
             self.need(self.helm("rollback", self.name, str(revision), "--wait", "--timeout", "%dm" % self.minutes), "helm reports")
         except InstallError as error:
             raise InstallError("%s. Version %s does not start: %s. Correct the cause and run the command again" % (reason, version, error))
@@ -440,7 +472,7 @@ class KubernetesInstaller(Installer):
         if delete_data:
             if own:
                 say("  - DELETE the database cluster %s with the routes and the memory of delivered messages" % self.cluster)
-            say("  - DELETE the saved answers and the branding (ConfigMaps %s and %s)" % (self.config_map, self.branding_name))
+            say("  - DELETE the saved answers and the branding (ConfigMaps %s and %s...)" % (self.config_map, self.branding_name))
         else:
             say("Not removed: the saved answers, the branding%s." % (" and the database cluster " + self.cluster if own else ""))
         if not own:
@@ -470,7 +502,7 @@ class KubernetesInstaller(Installer):
         say("  ...   Delete the data")
         if own:
             self.delete(CNPG, self.cluster)
-        self.delete("configmap", self.branding_name)
+        self.keep_branding_maps({})
         self.delete("configmap", self.config_map)
         self.files = None
         say("  OK    the bridge and its data are removed")

@@ -1,4 +1,4 @@
-"""Unit tests of omb-install --kubernetes (T-307 to T-310 and T-324 in docs/testing/test-catalog.md).
+"""Unit tests of omb-install --kubernetes (T-307 to T-310, T-324 and T-328 in docs/testing/test-catalog.md).
 
 The tests use a fake cluster. They need Python 3.9 or later, but no helm and no kubectl.
 Run with: python3 -m unittest discover -s deploy/installer/tests
@@ -61,6 +61,11 @@ class FakeCluster:
             return Result(stdout="namespace/" + args[2] if args[2] in self.namespaces else "")
         if verb == "get" and args[1] == "pods" and "jsonpath" in args[-1]:
             return Result(stdout="omb-db-1")
+        if verb == "get" and args[2] == "--selector" and args[1] == "configmap":
+            labels = dict(part.split("=") for part in args[3].split(","))
+            found = [item for (kind, _), item in self.objects.items() if kind == "configmap"
+                     and labels.items() <= item["metadata"].get("labels", {}).items()]
+            return Result(stdout=json.dumps({"kind": "List", "items": found}))
         if verb == "get" and args[1] not in ("pods", "events"):
             found = self.objects.get((args[1], args[2]))
             return Result(stdout=json.dumps(found) if found else "")
@@ -300,7 +305,7 @@ class KubernetesFailureTest(ClusterTest):
 
 
 class KubernetesBrandingTest(ClusterTest):
-    """T-324: the branding is in a ConfigMap, and it goes back together with the Helm release."""
+    """T-324 and T-328: each branding file is in its own ConfigMap, and it goes back together with the Helm release."""
 
     FILES = {"branding.yml": b"omb:\n  branding:\n    logo: logo.png\n", "logo.png": b"\x89PNG\xff"}
 
@@ -312,16 +317,24 @@ class KubernetesBrandingTest(ClusterTest):
     def stored(self):
         return self.installer(context="prod").saved_branding()
 
+    def maps(self):
+        """The ConfigMaps of the branding with the names of their files."""
+        return {name: sorted(item["binaryData"]) for (kind, name), item in self.cluster.objects.items()
+                if kind == "configmap" and name.startswith("omb-branding")}
+
     def test_the_chart_mounts_the_files(self):
         self.branded()
         values = self.values()
-        self.assertEqual({"existingConfigMap": "omb-branding"}, values["branding"])
+        logo = k8s.file_map("omb-branding", "logo.png")
+        self.assertEqual({"existingConfigMap": "omb-branding", "existingConfigMaps": [logo]}, values["branding"])
+        self.assertEqual({"omb-branding": ["branding.yml"], logo: ["logo.png"]}, self.maps())
+        self.assertRegex(logo, "^omb-branding-[0-9a-f]{10}$")
         self.assertEqual(self.FILES, self.stored())
         self.branded(**{"logo.png": b"new"})
         self.assertNotEqual(values["podAnnotations"], self.values()["podAnnotations"])
         self.release("0.5.0")
         self.installer().update(yes=True)
-        self.assertEqual({"existingConfigMap": "omb-branding"}, self.values()["branding"])
+        self.assertEqual(values["branding"], self.values()["branding"])
 
     def test_a_failure_brings_the_old_files_back(self):
         self.branded()
@@ -342,19 +355,53 @@ class KubernetesBrandingTest(ClusterTest):
         self.branded()
         self.install()
         self.assertNotIn("branding", self.values())
-        self.assertNotIn(("configmap", "omb-branding"), self.cluster.objects)
+        self.assertEqual({}, self.maps())
 
-    def test_too_many_bytes_for_a_config_map(self):
+    def test_the_sum_of_the_files_can_be_more_than_one_config_map(self):
+        fonts = {"a.woff2": b"a" * 1024 * 1024, "b.woff2": b"b" * 1024 * 1024}
+        self.branded(**fonts)
+        self.assertEqual(dict(self.FILES, **fonts), self.stored())
+        self.assertEqual(4, len(self.maps()))
+        # A file that is no longer necessary goes away.
+        self.branded()
+        self.assertEqual(2, len(self.maps()))
+
+    def test_a_file_that_is_too_large_for_a_config_map(self):
         with self.assertRaisesRegex(InstallError, "Nothing changed"):
-            self.branded(**{"a.woff2": b"x" * 600000, "b.woff2": b"x" * 600000})
-        self.assertIn("only 1024 KB", self.terminal.output())
+            self.branded(**{"branding.yml": b"#" * (1024 * 1024 + 1)})
+        self.assertIn("branding.yml has more than 1024 KB", self.terminal.output())
+        self.assertEqual({}, self.maps())
+
+    def old_layout(self):
+        """Version 0.5.0 kept all files in one ConfigMap, without the label of the branding."""
+        self.branded()
+        for name in self.maps():
+            del self.cluster.objects[("configmap", name)]
+        self.cluster.objects[("configmap", "omb-branding")] = {
+            "metadata": {"name": "omb-branding", "labels": {"app.kubernetes.io/instance": "omb"}},
+            "binaryData": k8s.encoded(self.FILES)}
+
+    def test_an_update_from_one_config_map_with_all_files(self):
+        self.old_layout()
+        self.release("0.5.1")
+        self.installer().update(yes=True)
+        self.assertEqual({"omb-branding": ["branding.yml"], k8s.file_map("omb-branding", "logo.png"): ["logo.png"]}, self.maps())
+        self.assertEqual(self.FILES, self.stored())
+
+    def test_a_failed_update_brings_the_one_config_map_back(self):
+        self.old_layout()
+        self.release("0.5.1")
+        self.cluster.broken.add("0.5.1")
+        with self.assertRaisesRegex(InstallError, "0.4.0 runs again with its settings"):
+            self.installer().update(yes=True)
+        self.assertEqual({"omb-branding": ["branding.yml", "logo.png"]}, self.maps())
 
     def test_uninstall(self):
         self.branded()
         self.installer().uninstall(yes=True)
         self.assertEqual(self.FILES, self.stored())
         self.installer(FakeTerminal(["y", "delete"])).uninstall(delete_data=True)
-        self.assertEqual({}, self.stored())
+        self.assertEqual({}, self.maps())
 
 
 class KubernetesUpdateTest(ClusterTest):

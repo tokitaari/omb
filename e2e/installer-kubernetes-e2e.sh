@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test of omb-install --kubernetes (deploy/installer) in a local kind cluster. See
-# docs/testing/test-catalog.md (T-311 to T-314 and T-327).
+# docs/testing/test-catalog.md (T-311 to T-314, T-327 and T-330).
 #
 # A local registry has the image of this branch and two later versions of it: 99.1.0 adds a table,
 # and a migration of 99.2.0 fails. RabbitMQ and PostgreSQL run in the namespace omb-infra. The bridge
@@ -193,6 +193,23 @@ grep -q "Version $VERSION runs again with its settings" "$WORK/color.log" || fai
 branded
 sed -i 's/primary: red/primary: "#c8102e"/' "$WORK/brand/branding.yml"
 pass "T-327 title and logo from the ConfigMap, and the old branding runs again after a wrong color"
+
+step "T-330 Two fonts of 1 MiB each"
+for font in regular bold; do { printf wOF2; head -c 1048572 /dev/urandom; } > "$WORK/brand/$font.woff2"; done
+cp "$WORK/brand/branding.yml" "$WORK/branding.yml"
+printf '    font:\n      family: Large\n      regular: regular.woff2\n      bold: bold.woff2\n' >> "$WORK/brand/branding.yml"
+installer "$VERSION" omb-a install --answers "$WORK/external.ini" --yes || fail "the installation failed"
+branded
+for font in regular bold; do
+  curl -sf --noproxy '*' "$BASE/branding/assets/$font.woff2" | cmp - "$WORK/brand/$font.woff2" || fail "the font $font is different"
+done
+maps() { k -n omb-a get configmaps -l app.kubernetes.io/component=branding -o name | wc -l; }
+large=$(maps)
+cp "$WORK/branding.yml" "$WORK/brand/branding.yml"
+installer "$VERSION" omb-a install --answers "$WORK/external.ini" --yes || fail "the installation failed"
+branded
+[ "$(maps)" = $((large - 2)) ] || fail "the ConfigMaps of the fonts stay"
+pass "T-330 the web UI gives both fonts, and their ConfigMaps go away with the fonts"
 
 step "T-312 A failed update goes back, and the next update works"
 connect omb-a
