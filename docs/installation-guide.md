@@ -584,8 +584,9 @@ flowchart TD
 - While the bridge is stopped, the messages wait in the message systems.
 - If a step fails or you stop the update, the installer starts the old version again. This also
   occurs when the SSH connection ends. The exit code is then 1.
-- The dump is `/var/lib/omb/backup/before-update-<old version>-<time>.dump`. The installer does not
-  delete it. Delete it when you do not need it.
+- The dump is `/var/lib/omb/backup/before-update-from-<old version>-to-<new version>-<time>.dump`.
+  It has the data of the old version, thus restore it only together with the old version.
+- The installer does not delete the dump. Delete it when you do not need it.
 - The installer does not restore the dump. An old dump does not know the messages that the bridge
   delivered later, thus duplicates can occur.
 - After a power failure during the update, run the same command again.

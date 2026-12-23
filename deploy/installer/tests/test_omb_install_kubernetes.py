@@ -317,7 +317,7 @@ class KubernetesUpdateTest(ClusterTest):
         self.assertEqual(("0.5.0", "installed"), (self.state()["completed"], self.state()["status"]))
         self.assertEqual("0.5.0@" + DIGEST, self.values()["image"]["tag"])
         self.assertEqual(before, self.cluster.secret())
-        self.assertEqual(1, len([f for f in os.listdir(self.folder) if re.fullmatch(r"omb-before-update-0\.4\.0-.*\.dump", f)]))
+        self.assertEqual(1, len([f for f in os.listdir(self.folder) if re.fullmatch(r"omb-before-update-from-0\.4\.0-to-0\.5\.0-.*\.dump", f)]))
 
     def test_a_failure_goes_back(self):
         self.cluster.broken.add("0.5.0")

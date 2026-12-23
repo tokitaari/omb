@@ -20,6 +20,14 @@ change.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-23
+
+### Changed
+- The name of the dump before an update has the old and the new version, for example
+  `before-update-from-0.4.0-to-0.4.1-<time>.dump` (#89). Before, it had only the old version.
+- `omb-install uninstall --delete-data` shows the word that you must type in quotes, in bold and in
+  red (#89). The variable `NO_COLOR` switches the color off.
+
 ### Fixed
 - The installer also installs over SSH on a minimal RHEL system, which has no `tar` (#88). It unpacks
   its files with Python on the bridge host. If the copy fails, it leaves no folder in `/var/tmp`.
@@ -974,7 +982,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.4.0...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.4.1...HEAD
+[0.4.1]: https://github.com/tokitaari/omb/compare/0.4.0...0.4.1
 [0.4.0]: https://github.com/tokitaari/omb/compare/0.3.10...0.4.0
 [0.3.10]: https://github.com/tokitaari/omb/compare/0.3.9...0.3.10
 [0.3.9]: https://github.com/tokitaari/omb/compare/0.3.8...0.3.9
