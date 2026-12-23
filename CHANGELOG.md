@@ -20,6 +20,8 @@ change.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 - The installer `omb-install` installs the bridge on one RHEL 9, Rocky Linux 9 or AlmaLinux 9 host
   with one command (#82). It examines the host, asks questions or reads an answer file, shows the
@@ -967,7 +969,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.3.10...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.4.0...HEAD
+[0.4.0]: https://github.com/tokitaari/omb/compare/0.3.10...0.4.0
 [0.3.10]: https://github.com/tokitaari/omb/compare/0.3.9...0.3.10
 [0.3.9]: https://github.com/tokitaari/omb/compare/0.3.8...0.3.9
 [0.3.8]: https://github.com/tokitaari/omb/compare/0.3.7...0.3.8
