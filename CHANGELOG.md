@@ -20,6 +20,8 @@ change.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 - The installer `omb-install` sets up the branding of the web UI on Linux and Kubernetes (#90). The
   key `folder` in the new section `[branding]` of the answer file names a folder. It has
@@ -992,7 +994,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.4.1...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.5.0...HEAD
+[0.5.0]: https://github.com/tokitaari/omb/compare/0.4.1...0.5.0
 [0.4.1]: https://github.com/tokitaari/omb/compare/0.4.0...0.4.1
 [0.4.0]: https://github.com/tokitaari/omb/compare/0.3.10...0.4.0
 [0.3.10]: https://github.com/tokitaari/omb/compare/0.3.9...0.3.10
