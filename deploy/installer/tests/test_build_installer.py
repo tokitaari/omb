@@ -16,6 +16,9 @@ import zipfile
 
 sys.dont_write_bytecode = True
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+sys.path.insert(0, os.path.join(REPO, "deploy", "installer"))
+import omb_install  # noqa: E402
+
 spec = importlib.util.spec_from_file_location("build_installer", os.path.join(REPO, "dev", "build-installer.py"))
 build_installer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(build_installer)
@@ -72,11 +75,19 @@ class BuildInstallerTest(unittest.TestCase):
             self.assertEqual(DIGEST, release["images"]["bridge"]["digest"])
             self.assertEqual(offline is not None, "images/bridge.tar" in files)
             self.assertEqual(0o755, files["omb-install"].mode)
+            self.assertIn("branding-example/logo.svg", files)
             self.assertIn("ansible_collections/tokitaari/omb/roles/omb_rhel/tasks/main.yml", files)
             self.assertIn("ansible_collections/containers/podman/COPYING", files)
             self.assertNotIn("ansible_collections/containers/podman/tests/unit.py", files)
             self.assertFalse([f for f in files if "__pycache__" in f or "omb_kubernetes" in f])
         self.assertIn(("registry/omb", DIGEST, "arm64"), self.copied)
+
+    def test_the_branding_example_is_ready_for_the_installer(self):
+        folder = os.path.join(self.folder, "example")
+        build_installer.copy_branding_example(folder)
+        self.assertEqual(set(os.listdir(folder)), set(omb_install.read_branding(folder)))
+        with open(os.path.join(folder, "branding.yml"), encoding="utf-8") as f:
+            self.assertNotIn("assets-dir", f.read())
 
     def test_the_same_input_gives_the_same_archive(self):
         self.assertEqual([build_installer.sha256(a) for a in self.build("a")],

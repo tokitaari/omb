@@ -228,6 +228,7 @@ branding:
   #   kubectl create configmap omb-branding --from-file=logo.svg --from-file=favicon.png
   # (binary files are kept; a ConfigMap holds at most 1 MiB). After changing it, restart the pod:
   #   kubectl rollout restart deployment/<release>
+  # The ConfigMap can also have a file branding.yml with omb.branding settings. The settings above have priority.
   existingConfigMap: ""
 
 # Bridge configuration (omb.smb, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections and

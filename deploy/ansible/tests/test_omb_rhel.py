@@ -63,6 +63,14 @@ class QuadletUnitTest(unittest.TestCase):
         self.assertIn("Image=ghcr.io/tokitaari/omb:" + pom_version(), unit)
         self.assertIn("Environment=SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/config/application.yml", unit)
 
+    # T-325
+    def test_branding_files(self):
+        self.assertNotIn("branding", render("omb.container.j2"))
+        unit = lines(render("omb.container.j2", omb_branding_files=[{"src": "x", "dest": "branding.yml"}]))
+        self.assertIn("Environment=SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/config/application.yml,"
+                      "optional:file:/config/branding/branding.yml", unit)
+        self.assertIn("Environment=OMB_BRANDING_ASSETSDIR=/config/branding", unit)
+
     def test_web_port_is_published_and_management_port_only_locally(self):
         unit = lines(render("omb.container.j2"))
         self.assertIn("PublishPort=8080:8080", unit)

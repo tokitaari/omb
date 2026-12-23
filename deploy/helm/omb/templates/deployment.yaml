@@ -66,7 +66,7 @@ spec:
               protocol: TCP
           env:
             - name: SPRING_CONFIG_ADDITIONAL_LOCATION
-              value: optional:file:/config/application.yml{{ if or .Values.branding.settings .Values.branding.existingConfigMap }},optional:file:/config/branding.yml{{ end }}{{ if .Values.ui.usersSecret }},optional:file:/config-users/users.yml{{ end }}
+              value: optional:file:/config/application.yml{{ if .Values.branding.existingConfigMap }},optional:file:/branding/branding.yml{{ end }}{{ if or .Values.branding.settings .Values.branding.existingConfigMap }},optional:file:/config/branding.yml{{ end }}{{ if .Values.ui.usersSecret }},optional:file:/config-users/users.yml{{ end }}
             - name: JAVA_TOOL_OPTIONS
               value: {{ .Values.javaOpts | quote }}
             - name: OMB_RABBITMQ_ENABLED

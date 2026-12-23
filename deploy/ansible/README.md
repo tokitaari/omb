@@ -17,8 +17,8 @@ For a comparison of all installation methods, refer to the
 The two roles read the same variables (`omb_version`, `omb_config`, `omb_secrets`,
 `omb_database_*`). Thus one inventory can describe a bridge on RHEL and on Kubernetes.
 
-The version of the collection is the version of the bridge. By default, collection 0.4.1 installs
-image 0.4.1.
+The version of the collection is the version of the bridge. By default, collection 0.5.0 installs
+image 0.5.0.
 
 ## Why Podman Quadlet
 
@@ -57,7 +57,7 @@ For one host, the installer `omb-install` runs this role for you (refer to the
 [installation guide](../../docs/installation-guide.md#install-on-linux-with-the-installer)).
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.1'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.5.0'
 ```
 
 You can also build the collection from a clone: `ansible-galaxy collection build deploy/ansible`.
@@ -70,7 +70,7 @@ You can also build the collection from a clone: `ansible-galaxy collection build
 omb:
   hosts:
     bridge01.example.com:
-      omb_version: "0.4.1"
+      omb_version: "0.5.0"
       omb_database: container
       omb_database_password: "{{ vault_omb_db_password }}"
       omb_environment:
@@ -117,6 +117,7 @@ their defaults and explanations. The most important variables:
 | `omb_database` | `external` | `external` (`omb_database_url`, `omb_database_user`) or `container` |
 | `omb_database_password` | necessary | Password of the database user |
 | `omb_tls_files` | `[]` | Certificates and keys copied to `/etc/omb/tls`, visible as `/config/tls/...` |
+| `omb_branding_files` | `[]` | Branding of the web UI: `branding.yml` with the `omb.branding` settings and the files that it names, copied to `/etc/omb/branding`. The role sets `assets-dir`. An empty list removes the branding |
 | `omb_management_address` | `127.0.0.1` | Address of the management port (health, Prometheus metrics); `0.0.0.0` for a remote Prometheus |
 | `omb_auto_update` | `true` | Daily `podman auto-update` with rollback |
 | `omb_firewall` | `true` | Open the ports in firewalld or ufw, if one of them is active. With an active ufw, the role always adds the rules for DNS and for outgoing connections of the containers |
@@ -159,7 +160,7 @@ which also compares the role with GitOps.
 
 ```yaml
 # vars, e.g. group_vars/all.yml (passwords from Ansible Vault)
-omb_version: "0.4.1"
+omb_version: "0.5.0"
 omb_kubernetes_namespace: omb
 omb_database_url: jdbc:postgresql://postgres.example.com:5432/omb
 omb_database_password: "{{ vault_omb_db_password }}"

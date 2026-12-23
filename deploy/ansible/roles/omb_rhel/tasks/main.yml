@@ -88,6 +88,41 @@
     label: "{{ item.dest }}"
   notify: Restart omb
 
+- name: Create the branding directory
+  ansible.builtin.file:
+    path: "{{ omb_config_dir }}/branding"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: omb_branding_files | length > 0
+
+- name: Copy the branding files of the web UI
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ omb_config_dir }}/branding/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ omb_branding_files }}"
+  loop_control:
+    label: "{{ item.dest }}"
+  notify: Restart omb
+
+- name: Find the branding files on the host
+  ansible.builtin.find:
+    paths: "{{ omb_config_dir }}/branding"
+    hidden: true
+  register: omb_branding_found
+
+- name: Remove the branding files that are not in use
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ omb_branding_found.files | map(attribute='path')
+    | reject('in', omb_branding_files | map(attribute='dest') | map('regex_replace', '^', omb_config_dir ~ '/branding/') | list) | list }}"
+  notify: Restart omb
+
 - name: Store passwords as Podman secrets
   containers.podman.podman_secret:
     name: "omb-{{ item.key | lower | replace('_', '-') }}"

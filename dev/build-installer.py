@@ -81,6 +81,18 @@ def copy_role(target):
     shutil.copytree(os.path.join(source, "roles", "omb_rhel"), os.path.join(folder, "roles", "omb_rhel"))
 
 
+def copy_branding_example(target):
+    """The branding example of the repository as a folder for [branding] in the answer file."""
+    shutil.copytree(os.path.join(REPO, "dev", "branding-example"), target)
+    with open(os.path.join(REPO, "config", "branding-example.yml"), encoding="utf-8") as f:
+        text = f.read()
+    # The installer sets the folder of the files itself. The comments at the start are for a run in the repository.
+    text = re.sub(r"(?m)^ *assets-dir:.*\n", "", text[text.index("omb:"):])
+    with open(os.path.join(target, "branding.yml"), "w", encoding="utf-8") as f:
+        f.write("# Example branding of a company that does not exist. All settings: docs/configuration-reference.md,\n"
+                "# \"Branding of the web UI\". The files are in the same folder as this file.\n" + text)
+
+
 def sha256(path):
     digest = hashlib.sha256()
     with open(path, "rb") as f:
@@ -121,6 +133,7 @@ def build(out, digest, offline, cache, bridge_source, postgres_source, tls_verif
         for name in ("LICENSE", "NOTICE"):
             shutil.copy(os.path.join(REPO, name), folder)
         shutil.copytree(CHART, os.path.join(folder, "chart"), ignore=shutil.ignore_patterns("tests"))
+        copy_branding_example(os.path.join(folder, "branding-example"))
         copy_role(folder)
         fetch_collections(folder, cache)
         for arch in [None] + offline:

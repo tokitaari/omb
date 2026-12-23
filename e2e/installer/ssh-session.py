@@ -64,5 +64,6 @@ session(["install"] + TARGET,
         [SUDO] + [(prompt, "") for prompt in (
             r"RabbitMQ\? \[Y/n\]: $", r"Host \[.*: $", r"Port \[.*: $", r"Virtual host \[.*: $", r"User \[.*: $",
             r"IBM MQ\? \[y/N\]: $", r"Variables.*: $", r"Port \[8080\]: $", r"administrator \[ops\]: $",
+            r"Branding folder \[.*: $",
             r"RabbitMQ password \[keep.*: $", r"web UI user ops \[keep.*: $")] + [(r"Continue\? \[y/N\]: $", "y")])
 session(["status"] + TARGET, [SUDO])

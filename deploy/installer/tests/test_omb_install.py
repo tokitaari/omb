@@ -1,4 +1,4 @@
-"""Unit tests of the installer omb-install (T-282 to T-290 and T-299 to T-301 in docs/testing/test-catalog.md).
+"""Unit tests of the installer omb-install (T-282 to T-290, T-299 to T-301, T-322 and T-323 in docs/testing/test-catalog.md).
 
 The tests use a fake bridge host. They need Python 3.9 or later, but no SSH, Podman or Ansible.
 Run with: python3 -m unittest discover -s deploy/installer/tests
@@ -161,6 +161,10 @@ class FakeSystem:
         self.roles.append((cmd, env, variables, passwords))
         on_line("TASK [tokitaari.omb.omb_rhel : Start the bridge] ****")
         log.write("role output\n")
+        self.branding = {}
+        for item in variables["omb_branding_files"]:
+            with open(item["src"], "rb") as f:
+                self.branding[item["dest"]] = f.read()
         self.write_units(variables)
         if self.on_role:
             self.on_role()
@@ -182,6 +186,8 @@ class FakeSystem:
             files["etc/containers/systemd/omb-postgres.container"] = "Image=%s\n" % variables["omb_postgres_image"]
             files["etc/containers/systemd/omb-postgres.volume"] = "[Volume]\n"
             files["etc/systemd/system/omb-postgres-backup.timer"] = "[Timer]\n"
+        shutil.rmtree(os.path.join(self.folder, "etc/omb/branding"), ignore_errors=True)
+        files.update({"etc/omb/branding/" + name: content.decode() for name, content in self.branding.items()})
         for name, text in files.items():
             os.makedirs(os.path.dirname(os.path.join(self.folder, name)), exist_ok=True)
             with open(os.path.join(self.folder, name), "w") as f:
@@ -717,8 +723,8 @@ class QuestionsTest(HostTest):
 
     def test_a_first_installation(self):
         # Database, RabbitMQ yes with a wrong and a correct host, port, virtual host, user, no IBM MQ,
-        # variables, port, administrator, continue.
-        lines = ["2", "y", "a b", "rabbit", "", "", "", "n", "omb-x", "OMB_SMB_NAS_PASSWORD", "", "ops", "y"]
+        # variables, port, administrator, branding, continue.
+        lines = ["2", "y", "a b", "rabbit", "", "", "", "n", "omb-x", "OMB_SMB_NAS_PASSWORD", "", "ops", "", "y"]
         passwords = ["r", "r", "one", "two", "one", "one", "nas", "nas"]
         terminal = FakeTerminal(lines, passwords)
         self.installer(terminal).install()
@@ -732,7 +738,7 @@ class QuestionsTest(HostTest):
     def test_the_second_run_shows_the_current_answers(self):
         self.install({"database": {"type": "container"}, "rabbitmq": {"enabled": "yes", "host": "rabbit"}},
                      {"ADMIN_PASSWORD": "a", "RABBITMQ_PASSWORD": "r"})
-        terminal = FakeTerminal([""] * 9 + ["y"], ["", ""])
+        terminal = FakeTerminal([""] * 10 + ["y"], ["", ""])
         self.installer(terminal).install()
         self.assertEqual([], terminal.lines)
         self.assertIn("Host [rabbit]", terminal.output())
@@ -742,11 +748,139 @@ class QuestionsTest(HostTest):
         self.assertEqual(self.system.roles[0][2], self.system.roles[1][2])
 
     def test_no_to_the_last_question_changes_nothing(self):
-        terminal = FakeTerminal(["2", "n", "n", "", "", "", ""], ["a", "a"])
+        terminal = FakeTerminal(["2", "n", "n", "", "", "", "", ""], ["a", "a"])
         self.installer(terminal).install()
         self.assertIn("Nothing changed.", terminal.output())
         self.assertEqual([], self.system.roles)
         self.assertFalse(os.path.exists(os.path.join(self.root, "var/lib/omb-installer")))
+
+
+SETTINGS = """# comment
+omb:
+  branding:
+    title: "ACME: # Hub"
+    logo: "logo.svg"   # the logo
+    show-title-with-logo: false
+    colors: {primary: "#c8102e"}
+    font:
+      family: Inter
+      regular: inter.woff2
+    footer:
+      links:
+        - label: Support
+          url: https://support.example
+      logo-dark: 'group.svg'
+    login:
+      welcome-text: |-
+        logo: not-a-setting.svg
+        ../../x: y
+    favicon:   # not set
+"""
+
+
+def write_branding(folder, settings="omb:\n  branding:\n    logo: logo.svg\n", **files):
+    """A branding folder. files: name without the point -> content."""
+    os.makedirs(folder, exist_ok=True)
+    for name, content in dict({"branding.yml": settings, "logo.svg": "<svg/>", "notes.txt": "x"}, **files).items():
+        with open(os.path.join(folder, name), "w") as f:
+            f.write(content)
+    return folder
+
+
+class BrandingFilesTest(unittest.TestCase):
+    """T-322: the installer examines the branding folder before the first change."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+
+    def test_the_settings_that_name_a_file(self):
+        self.assertEqual({"omb.branding.logo": ("logo.svg", 512), "omb.branding.font.regular": ("inter.woff2", 1024),
+                          "omb.branding.footer.logo-dark": ("group.svg", 512)}, omb_install.branding_files(SETTINGS))
+        self.assertEqual({"omb.branding.logoDark": ("a.png", 512)}, omb_install.branding_files("omb.branding:\n  logoDark: a.png\n"))
+
+    def test_the_example_of_the_repository(self):
+        with open(os.path.join(HERE, "..", "..", "..", "config", "branding-example.yml"), encoding="utf-8") as f:
+            names = {name for name, _ in omb_install.branding_files(f.read()).values()}
+        self.assertEqual(set(os.listdir(os.path.join(HERE, "..", "..", "..", "dev", "branding-example"))), names)
+
+    def test_only_the_named_files_are_read(self):
+        write_branding(self.folder)
+        self.assertEqual({"branding.yml", "logo.svg"}, set(omb_install.read_branding(self.folder)))
+
+    def test_problems_name_the_cause(self):
+        for settings, message in (
+                ("omb:\n  branding:\n    favicon: icon.png\n", r"icon.png, the file of omb.branding.favicon \(No such file"),
+                ("omb:\n  branding:\n    logo: ../logo.svg\n", "line 3: omb.branding.logo must be the name of a file"),
+                ("omb:\n  branding:\n    logo: ${X}\n", "must be the name of a file"),
+                ("omb:\n  branding:\n    footer: {logo: logo.svg}\n", "on its own line"),
+                ("omb:\n  routes: []\n", "line 2: only settings below omb.branding are possible, not omb.routes"),
+                ("spring:\n  main: x\n", "not spring"),
+                ("omb:\n  branding:\n    custom-css: big.css\n", "big.css has more than 256 KB")):
+            with self.subTest(settings), self.assertRaisesRegex(InstallError, message):
+                omb_install.read_branding(write_branding(self.folder, settings, **{"big.css": "x" * (256 * 1024 + 1)}))
+        with self.assertRaisesRegex(InstallError, "cannot read .*branding.yml"):
+            omb_install.read_branding(os.path.join(self.folder, "missing"))
+
+    def test_the_folder_is_relative_to_the_answer_file(self):
+        write_branding(os.path.join(self.folder, "brand"))
+        path = os.path.join(self.folder, "answers.ini")
+        with open(path, "w") as f:
+            f.write("[branding]\nfolder = brand\n")
+        self.assertEqual({"branding.yml", "logo.svg"}, set(omb_install.read_answers(path).branding))
+
+
+class BrandingTest(HostTest):
+    """T-323: the branding on a Linux host."""
+
+    FILES = {"branding.yml": b"omb:\n  branding:\n    logo: logo.svg\n", "logo.svg": b"<svg/>"}
+
+    def branded(self):
+        answers = Answers(CONTAINER)
+        answers.branding = dict(self.FILES)
+        self.installer().install(answers, {"ADMIN_PASSWORD": "a"}, yes=True)
+
+    def test_the_role_gets_the_files(self):
+        self.branded()
+        self.assertEqual(self.FILES, self.system.branding)
+        self.assertIn("write the branding of the web UI to /etc/omb/branding", self.terminal.output())
+        self.assertEqual(self.FILES, self.installer().saved_branding())
+        # Version 0.4 does not know the section, and it can be the target of --allow-older.
+        self.assertNotIn("branding", self.state_file("answers.ini"))
+
+    def test_an_answer_file_without_a_folder_removes_the_branding(self):
+        self.branded()
+        self.install(given={})
+        self.assertIn("REMOVE the branding", self.terminal.output())
+        self.assertEqual({}, self.system.branding)
+
+    def test_the_questions_keep_change_and_remove_the_branding(self):
+        folder = write_branding(os.path.join(self.root, "brand"), **{"logo.svg": "<svg>new</svg>"})
+        self.branded()
+        for replies, expected in (([""], b"<svg/>"), (["/missing", folder], b"<svg>new</svg>"), (["none"], None)):
+            terminal = FakeTerminal([""] * 5 + replies + ["y"], [""])
+            self.installer(terminal).install()
+            self.assertEqual([], terminal.lines)
+            self.assertEqual(expected, self.system.branding.get("logo.svg"))
+            self.assertEqual("/missing" in replies, "cannot read /missing/branding.yml" in terminal.output())
+
+    def test_an_update_keeps_the_branding_also_after_a_failure(self):
+        self.branded()
+        self.write_release("0.5.0")
+        self.system.role_code = 2
+        self.system.on_role = lambda: self.write_root("etc/omb/branding/logo.svg", "damaged")
+        with self.assertRaisesRegex(InstallError, "0.4.0 runs again"):
+            self.installer().update(yes=True)
+        self.assertEqual(self.FILES, self.installer().saved_branding())
+        self.system.role_code, self.system.on_role = 0, None
+        self.installer().update(yes=True)
+        self.assertEqual(self.FILES, self.system.branding)
+
+    def test_uninstall_keeps_the_branding_with_the_data(self):
+        self.branded()
+        self.installer().uninstall(yes=True)
+        self.assertEqual(self.FILES, self.installer().saved_branding())
 
 
 class OfflineTest(HostTest):
@@ -1126,6 +1260,14 @@ class RemoteTest(HostTest):
         self.assertEqual({(0, "")}, {f[1:] for f in ssh.files})
         # Also after a failure, the folder goes away.
         self.assertTrue(ssh.remote("rm -rf -- /var/tmp/omb-installer.Ab12Cd34"))
+
+    def test_the_branding_goes_to_the_host(self):
+        answers = Answers(CONTAINER)
+        answers.branding = {"branding.yml": b"omb:\n", "logo.svg": b"<svg/>"}
+        ssh = FakeSsh()
+        self.assertEqual(0, self.execute(ssh, "install", answers, {}, True))
+        self.assertLess({"branding/branding.yml", "branding/logo.svg"}, {f[0] for f in ssh.files})
+        self.assertIn("[branding]\nfolder = branding\n", dict(ssh.inputs)[ssh.remote("answers.ini")[0][-1]])
 
     def copy_command(self):
         ssh = FakeSsh()

@@ -22,6 +22,7 @@ import fcntl
 import getpass
 import glob
 import hashlib
+import io
 import json
 import os
 import platform
@@ -52,6 +53,7 @@ RESERVED = {"RABBITMQ_PASSWORD", "IBMMQ_PASSWORD", "OMB_DB_PASSWORD", "DB_PASSWO
 # The files that the role writes. An update saves them first, and "uninstall" removes the units.
 UNITS = ["etc/containers/systemd/omb.*", "etc/containers/systemd/omb-postgres*", "etc/systemd/system/omb-postgres-backup.*"]
 CONFIG = "etc/omb/application.yml"
+BRANDING = "etc/omb/branding"
 BACKUP = "var/lib/omb/backup"
 # After "uninstall", the state stays because the data stays.
 REMOVED = ("uninstalling", "uninstalled")
@@ -65,6 +67,7 @@ DEFAULTS = {
               "password-file": ""},
     "web": {"port": "8080", "management-port": "8081", "management-address": "127.0.0.1",
             "open-firewall": "yes", "admin-user": "admin", "admin-password-file": ""},
+    "branding": {"folder": ""},
     "images": {"bridge": "", "postgres": ""},
     # Only with --kubernetes.
     "kubernetes": {"image-pull-secret": "", "database-instances": "1", "database-size": "5Gi", "storage-class": ""},
@@ -99,6 +102,11 @@ CHECKED = {
     ("kubernetes", "storage-class"): r"|[a-z0-9.-]+",
 }
 
+# The branding settings that name a file, without "-", with the limits of the bridge in KB.
+BRANDING_SETTINGS = "branding.yml"
+BRANDING_FILES = {"logo": 512, "logodark": 512, "favicon": 512, "customcss": 256, "font.regular": 1024,
+                  "font.bold": 1024, "footer.logo": 512, "footer.logodark": 512}
+
 
 class InstallError(Exception):
     """A wrong answer, a host that is not correct, or a step that failed."""
@@ -117,6 +125,8 @@ class Answers:
         self.variables = dict(variables or {})
         # False: nobody gave these answers, they only stand in for the check of the host.
         self.chosen = True
+        # The files of the branding: name -> content. Empty without branding.
+        self.branding = {}
 
     def get(self, section, key):
         return self.values[section][key]
@@ -153,11 +163,15 @@ class Answers:
                 answers.set(section, key, value)
         return answers
 
-    def text(self):
-        """The answer file without the names of password files."""
+    def text(self, branding_folder=""):
+        """The answer file without the names of password files. The branding files are not on their old path later."""
         lines = ["# Answers of the last omb-install run. Passwords are not in this file."]
         for section, keys in self.values.items():
             if section == "kubernetes" and keys == DEFAULTS[section]:
+                continue
+            if section == "branding":
+                # Without the section, version 0.4 can also read the answers.
+                lines += ["", "[branding]", "folder = " + branding_folder] if branding_folder else []
                 continue
             lines += ["", "[%s]" % section]
             lines += ["%s = %s" % (k, v) for k, v in keys.items() if v and not k.endswith("password-file")]
@@ -255,6 +269,64 @@ def password_hash(password, salt=None):
 def secret_name(variable):
     """The name of the Podman secret that the role omb_rhel uses for a variable."""
     return "omb-" + variable.lower().replace("_", "-")
+
+
+# The branding of the web UI ---------------------------------------------------------------------
+
+def branding_files(text):
+    """The files that branding.yml names: setting -> (file name, limit in KB).
+
+    A host has no YAML library before the installation. Thus this function reads only the keys and their
+    indentation. The bridge examines all values at its start.
+    """
+    found, parents, block = {}, [], None
+    for number, line in enumerate(text.splitlines(), 1):
+        content, indent = line.strip(), len(line) - len(line.lstrip(" "))
+        if not content or content.startswith(("#", "---")) or (block is not None and indent > block):
+            continue
+        block = None
+        match = re.match(r"([A-Za-z0-9_.-]+)\s*:(?:\s+(.*))?$", content)
+        if content.startswith("- ") or not match:
+            continue
+        parents = [p for p in parents if p[0] < indent] + [(indent, match.group(1))]
+        name, value = ".".join(p[1] for p in parents), match.group(2) or ""
+        key = re.sub("[-_]", "", name).lower()
+        if key != "omb" and not (key + ".").startswith("omb.branding."):
+            raise InstallError("%s, line %d: only settings below omb.branding are possible, not %s" % (BRANDING_SETTINGS, number, name))
+        key = key[len("omb.branding."):]
+        if value.startswith("{") and key in ("", "font", "footer"):
+            raise InstallError("%s, line %d: write each setting of %s on its own line" % (BRANDING_SETTINGS, number, name))
+        if value.startswith(("|", ">")):
+            block = indent
+        if key in BRANDING_FILES:
+            quoted = re.match(r"([\"'])(.*?)\1", value)
+            value = quoted.group(2) if quoted else re.sub(r"(^|\s+)#.*", "", value)
+            if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", value):
+                raise InstallError("%s, line %d: %s must be the name of a file in the same folder" % (BRANDING_SETTINGS, number, name))
+            if value:
+                found[name] = (value, BRANDING_FILES[key])
+    return found
+
+
+def read_branding(folder):
+    """branding.yml and the files that it names. Other files in the folder have no effect."""
+    def read(name, setting=""):
+        path = os.path.join(folder, name)
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except OSError as error:
+            raise InstallError("[branding] cannot read %s%s (%s)" % (path, setting, error.strerror))
+    files = {BRANDING_SETTINGS: read(BRANDING_SETTINGS)}
+    try:
+        named = branding_files(files[BRANDING_SETTINGS].decode("utf-8-sig"))
+    except UnicodeDecodeError:
+        raise InstallError("[branding] %s is not a UTF-8 file" % os.path.join(folder, BRANDING_SETTINGS))
+    for setting, (name, limit) in named.items():
+        files[name] = read(name, ", the file of " + setting)
+        if len(files[name]) > limit * 1024:
+            raise InstallError("[branding] %s has more than %d KB" % (os.path.join(folder, name), limit))
+    return files
 
 
 # The questions ----------------------------------------------------------------------------------
@@ -369,6 +441,20 @@ def ask_questions(terminal, answers, installed, kubernetes=False):
     if not kubernetes:
         ask(terminal, answers, "web", "port", "Port")
     ask(terminal, answers, "web", "admin-user", "First administrator")
+    ask_branding(terminal, answers)
+
+
+def ask_branding(terminal, answers):
+    """Asks for the folder with the branding. An empty line keeps the branding, and "none" removes it."""
+    terminal.say("  Your own logo, colors and texts are possible: a folder with branding.yml and its files.")
+    while True:
+        folder = terminal.line("  Branding folder [%s]: " % ('keep the current branding, "none" removes it' if answers.branding else "none"))
+        try:
+            if folder:
+                answers.branding = {} if folder == "none" else read_branding(os.path.expanduser(folder))
+            return
+        except InstallError as error:
+            terminal.say("    %s" % error)
 
 
 def ask_passwords(terminal, answers, given, has_current):
@@ -641,6 +727,14 @@ class Installer:
         except FileNotFoundError:
             return None
 
+    def saved_branding(self):
+        """The branding files of the last run."""
+        files = {}
+        for path in glob.glob(self.path(BRANDING + "/*")):
+            with open(path, "rb") as f:
+                files[os.path.basename(path)] = f.read()
+        return files
+
     def write(self, name, text):
         """Writes a file that only root can read. A crash does not leave half a file."""
         os.makedirs(self.state_dir, mode=0o700, exist_ok=True)
@@ -821,7 +915,8 @@ class Installer:
         return state in ("active", "activating", "deactivating")
 
     def check_answers(self, checks, answers, previous=None):
-        """Examines the ports and the connections of the answers."""
+        """Examines the ports, the connections and the branding of the answers."""
+        self.check_branding(checks, answers)
         used = set()
         if previous and self.bridge_runs():
             used = {previous.get("web", "port"), previous.get("web", "management-port")}
@@ -841,6 +936,11 @@ class Installer:
         if answers.yes("ibmmq", "enabled"):
             for host, port in re.findall(r"([^,(]+)\((\d+)\)", answers.get("ibmmq", "connection")):
                 self.check_connection(checks.warn, checks.ok, "IBM MQ", host, int(port))
+
+    @staticmethod
+    def check_branding(checks, answers):
+        if answers.branding:
+            checks.ok("branding: " + ", ".join(sorted(answers.branding)))
 
     def check_connection(self, bad, good, name, host, port):
         reason = self.system.reach(host, port)
@@ -902,6 +1002,7 @@ class Installer:
             if not self.terminal.interactive():
                 raise InstallError("no terminal for the questions. Use --answers <file> --yes")
             answers = self.saved_answers() or Answers()
+            answers.branding = self.saved_branding()
             ask_questions(self.terminal, answers, installed, self.kubernetes)
         answers.complete(self.databases)
         self.refuse_other_database(state, answers)
@@ -947,6 +1048,7 @@ class Installer:
             say("  - install with %s: %s" % ("apt" if self.is_ubuntu() else "dnf", ", ".join(missing)))
         say("  - %s the images" % ("load" if self.release.offline else "download"))
         say("  - write /etc/omb/application.yml")
+        self.show_branding_plan(answers, "/" + BRANDING)
         changed = len(given) + new_database
         say("  - store %d password(s) as Podman secrets" % changed if changed else "  - keep the current passwords")
         say("  - start %s" % services)
@@ -955,6 +1057,12 @@ class Installer:
             say("  - ufw: let the containers of the bridge connect to other systems")
         if answers.yes("web", "open-firewall") and (ufw or not self.is_ubuntu()):
             say("  - open port %s in %s" % (answers.get("web", "port"), "ufw" if ufw else "firewalld, if firewalld runs"))
+
+    def show_branding_plan(self, answers, place):
+        if answers.branding:
+            self.terminal.say("  - write the branding of the web UI to %s" % place)
+        elif self.saved_branding():
+            self.terminal.say("  - REMOVE the branding of the web UI, because the answers have no branding folder")
 
     def admin_hash(self, password):
         """The current hash if it is the hash of this password. A new salt changes the secret and restarts the bridge."""
@@ -990,7 +1098,7 @@ class Installer:
         passwords = self.secrets(answers, given, new_database)
         previous = self.saved_answers()
         self.save(answers, "installing")
-        self.run_role(role_variables(answers, images), passwords)
+        self.run_role(role_variables(answers, images), passwords, answers.branding)
         if previous:
             self.close_ports(self.open_ports(previous) - self.open_ports(answers))
             self.delete_ufw_rules(self.container_ports(previous) - self.container_ports(answers))
@@ -1105,9 +1213,15 @@ class Installer:
         if reference != loaded and self.system.run(["podman", "tag", loaded, reference]).returncode != 0:
             raise InstallError("podman cannot tag %s" % reference)
 
-    def run_role(self, variables, passwords, command="install"):
+    def run_role(self, variables, passwords, branding, command="install"):
         """Runs the role omb_rhel on this host. The passwords go only through the environment of the process."""
         with tempfile.TemporaryDirectory(prefix="omb-installer-") as work:
+            variables["omb_branding_files"] = []
+            for name, content in sorted(branding.items()):
+                path = os.path.join(work, "branding-" + name)
+                with open(path, "wb") as f:
+                    f.write(content)
+                variables["omb_branding_files"].append({"src": path, "dest": name})
             vars_file = os.path.join(work, "vars.json")
             with open(vars_file, "w") as f:
                 json.dump(variables, f)
@@ -1152,7 +1266,7 @@ class Installer:
 
     def current_files(self):
         """The files of the role that exist: path below the root folder."""
-        names = [CONFIG] + [os.path.relpath(p, self.root) for u in UNITS for p in glob.glob(self.path(u))]
+        names = [CONFIG] + [os.path.relpath(p, self.root) for u in UNITS + [BRANDING + "/*"] for p in glob.glob(self.path(u))]
         return sorted(n for n in names if os.path.isfile(self.path(n)))
 
     def save_files(self):
@@ -1172,6 +1286,7 @@ class Installer:
             if name not in saved:
                 os.remove(self.path(name))
         for name in saved:
+            os.makedirs(os.path.dirname(self.path(name)), exist_ok=True)
             shutil.copyfile(os.path.join(self.saved_files, name), self.path(name))
             os.chmod(self.path(name), 0o644)
 
@@ -1211,6 +1326,7 @@ class Installer:
                                "To install the older version, add --allow-older" % (old, new))
         self.refuse_other_postgres(state)
         answers.complete(self.databases)
+        answers.branding = self.saved_branding()
         if state["status"] != "installed":
             checks.warn("the last run did not end (%s)" % state["status"])
         self.check_old_images(checks, state)
@@ -1250,7 +1366,7 @@ class Installer:
             if answers.get("database", "type") == "container":
                 dump = self.dump(old)
                 say("  OK    database dump: /" + dump)
-            self.run_role(role_variables(answers, images), passwords, "update")
+            self.run_role(role_variables(answers, images), passwords, answers.branding, "update")
             self.save(answers, "installed")
         except (InstallError, KeyboardInterrupt, OSError) as error:
             reason = "stopped" if isinstance(error, KeyboardInterrupt) else str(error)
@@ -1368,7 +1484,8 @@ class Installer:
         if delete_data or not container:
             self.remove("secret", secret_name("DB_PASSWORD"))
         for name in self.current_files():
-            if name != CONFIG:
+            # The configuration and the branding are data of the user.
+            if not name.startswith("etc/omb/"):
                 os.remove(self.path(name))
         self.command(["systemctl", "daemon-reload"], "systemd cannot read the units")
         for service in services:
@@ -1454,7 +1571,7 @@ class Remote:
         shared = ["-o", "ControlMaster=auto", "-o", "ControlPersist=60", "-o", "ControlPath=" + self.socket]
         return ["ssh"] + shared + port + list(options) + [self.target]
 
-    def archive(self, target, images):
+    def archive(self, target, images, branding=None):
         """Writes the files of the installer as tar stream. The host gets no owner names of this computer."""
         def clean(info):
             name = os.path.basename(info.name)
@@ -1467,26 +1584,30 @@ class Remote:
             for name in sorted(os.listdir(self.release.folder)):
                 if images or name != "images":
                     tar.add(os.path.join(self.release.folder, name), arcname=name, filter=clean)
+            for name, content in sorted((branding or {}).items()):
+                info = tarfile.TarInfo("branding/" + name)
+                info.size, info.mode = len(content), 0o600
+                tar.addfile(info, io.BytesIO(content))
 
     def execute(self, command, answers=None, passwords=None, yes=False, options=()):
         """Gives the exit code of the installer on the host."""
         with tempfile.TemporaryDirectory(prefix="omb-", dir="/tmp") as local:
             self.socket = os.path.join(local, "s")
             self.terminal.say("Copy the installer to %s" % self.target)
-            folder = self.copy(images=command in ("install", "update"))
+            folder = self.copy(command in ("install", "update"), answers.branding if answers else None)
             try:
                 return self.start(folder, " ".join([command] + list(options)), answers, passwords, yes)
             finally:
                 self.run(self.ssh("-o", "LogLevel=ERROR") + ["rm -rf -- " + folder])
                 self.run(self.ssh("-O", "exit"), stderr=subprocess.DEVNULL)
 
-    def copy(self, images):
+    def copy(self, images, branding=None):
         # A minimal RHEL system has no tar, but always Python. Without "-W ignore", Python 3.12 shows a warning about filters.
         unpack = "import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall(sys.argv[1])"
         remote = ("umask 077 && d=$(mktemp -d /var/tmp/omb-installer.XXXXXXXX) && "
                   "if python3 -W ignore -c \"%s\" $d; then echo $d; else rm -rf -- $d; exit 1; fi" % unpack)
         with tempfile.TemporaryFile() as stream:
-            self.archive(stream, images)
+            self.archive(stream, images, branding)
             stream.seek(0)
             result = self.run(self.ssh() + [remote], stdin=stream, stdout=subprocess.PIPE)
         folder = (result.stdout or b"").decode().strip()
@@ -1498,7 +1619,7 @@ class Remote:
         # /var/tmp can have the mount option noexec, thus python3 starts the installer.
         program = "python3 %s/omb-install %s" % (folder, command)
         if answers is not None:
-            text = answers.text().encode()
+            text = answers.text("branding" if answers.branding else "").encode()
             result = self.run(self.ssh() + ["umask 077 && cat > %s/answers.ini" % folder], input=text)
             if result.returncode != 0:
                 raise InstallError("cannot copy the answers to %s" % self.target)
@@ -1597,9 +1718,13 @@ def arguments(argv):
 def read_answers(path):
     try:
         with open(path) as f:
-            return Answers.parse(f.read(), path)
+            answers = Answers.parse(f.read(), path)
     except (OSError, UnicodeDecodeError) as error:
         raise InstallError("cannot read the answer file: %s" % error)
+    folder = answers.get("branding", "folder")
+    if folder:
+        answers.branding = read_branding(os.path.join(os.path.dirname(os.path.abspath(path)), os.path.expanduser(folder)))
+    return answers
 
 
 def run(installer, args, answers, given):

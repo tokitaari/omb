@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test of the installer omb-install (deploy/installer). See docs/testing/test-catalog.md
-# (T-293 to T-297 and T-303 to T-306).
+# (T-293 to T-297, T-303 to T-306 and T-326).
 #
 # The script starts new servers as systemd containers (e2e/installer/Dockerfile) and installs the
 # bridge from the archives in ARCHIVES. A RabbitMQ container is the message system.
@@ -9,6 +9,7 @@
 #   MODE=ssh       T-297 install from this computer over SSH, with and without a sudo password
 #                  T-306 remove the bridge and its data over SSH
 #   MODE=update    T-303 failed update, T-304 interrupted and correct update, T-305 uninstall and install again
+#   MODE=branding  T-326 branding of the web UI: install, repeat, wrong setting, remove
 #   MODE=all       all of them (default)
 # Prerequisites: docker, python3, curl, ssh; the host image; the archives of dev/build-installer.py with
 # an image in the registry REGISTRY; and the image rabbitmq:4.4.1-management (RABBIT_IMAGE).
@@ -130,6 +131,20 @@ admin-user = ops
 admin-password-file = admin
 $2
 EOF
+}
+# branding: the section for the example in the archive. The files are next to the answer file.
+branding() {
+  tar -xzf "$ARCHIVES/omb-installer-$VERSION.tar.gz" -C "$WORK" --strip-components=1 "omb-installer-$VERSION/branding-example"
+  printf '[branding]\nfolder = branding-example\n'
+}
+# check_branding: the login page has the title and the logo of the example.
+check_branding() {
+  local base page logo
+  base=http://$(address "$HOST"):8080
+  page=$(curl -sf --noproxy '*' "$base/login") || fail "no login page"
+  grep -q "ACME Message Hub" <<<"$page" || fail "the login page does not have the title of the branding"
+  logo=$(grep -o '/branding/assets/logo\.svg[^"]*' <<<"$page" | head -1)
+  curl -sf --noproxy '*' "$base$logo" | cmp - dev/branding-example/logo.svg || fail "the logo is different"
 }
 images() { printf '[images]\nbridge = %s/omb\npostgres = %s\n' "$REGISTRY" "$POSTGRES_NAME"; }
 installer() { on env HTTPS_PROXY="$PROXY" NO_PROXY="$GATEWAY" "$FOLDER/omb-install" "$@"; }
@@ -266,10 +281,12 @@ over_ssh() {
   # As on a hardened host: sudo needs a password and makes its own terminal.
   on sh -c 'echo "admin:sudo-e2e" | chpasswd && echo "Defaults use_pty" > /etc/sudoers.d/e2e'
   eventually 30 on sh -c 'systemctl is-active sshd || systemctl is-active ssh'
-  answers 8080 "$(images)"
+  answers 8080 "$(images; branding)"
+  # The last run of this session has questions, and an empty answer keeps the branding.
   PATH="$WORK/bin:$PATH" python3 e2e/installer/ssh-session.py "$WORK/omb-installer-$VERSION/omb-install" \
     "$(address "$HOST")" "$WORK/answers.ini" sudo-e2e || fail "the installation over SSH failed"
   check_bridge 8080
+  check_branding
   no_passwords_on_the_host
   if on sh -c 'ls -d /var/tmp/omb-installer.*' 2>/dev/null; then fail "the copy of the installer is still on the host"; fi
   # Without a sudo password, no terminal is necessary.
@@ -324,7 +341,7 @@ update() {
   step "T-303 A failed update goes back to the old version"
   new_host "$NAME-update"
   unpack "$ARCHIVES/omb-installer-$VERSION.tar.gz"
-  answers 8080 "$(images)"
+  answers 8080 "$(images; branding)"
   echo 'CREATE TABLE E2E_NEW (ID INT);' > "$WORK/V9001__e2e.sql"
   echo 'THIS IS NOT SQL;' > "$WORK/V9002__e2e.sql"
   later_version 99.1.0 "$WORK/V9001__e2e.sql"
@@ -346,6 +363,7 @@ update() {
   runs_image omb "$old" || fail "the old version does not run"
   [ "$(dumps)" = 1 ] || fail "there is no dump"
   on "$FOLDER/omb-install" status || fail "the status is not good"
+  check_branding
   message 2
   pass "T-303 a migration fails, version $VERSION runs again with the changed database, and a message goes through"
 
@@ -364,6 +382,7 @@ update() {
   [ "$(unit_image omb-postgres)" != "$old_postgres" ] || fail "the database image did not change"
   [ "$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-db-password)" = "$password" ] || fail "the database password changed"
   message 4
+  check_branding
   no_passwords_on_the_host
   later 99.1.0 update --yes | grep -q "already installed" || fail "a second update is not a no-op"
   if installer update --yes; then fail "an older version was installed without --allow-older"; fi
@@ -387,13 +406,46 @@ update() {
   pass "T-305 only the data stays, and the route works again after the new installation"
 }
 
+brand() {
+  step "T-326 The branding of the web UI"
+  new_host "$NAME-branding"
+  unpack "$ARCHIVES/omb-installer-$VERSION.tar.gz"
+  answers 8080 "$(images; branding)"
+  docker cp -q "$WORK" "$HOST:/root/answers"
+  installer install --answers /root/answers/answers.ini --yes | tee "$WORK/install.log" || fail "the installation failed"
+  check_branding
+  local id; id=$(on podman inspect --format '{{.Id}}' omb)
+  installer install --answers /root/answers/answers.ini --yes > "$WORK/same.log" || fail "the second run failed"
+  [ "$(on podman inspect --format '{{.Id}}' omb)" = "$id" ] || fail "a run without a change restarted the bridge"
+  # A missing file stops before the first change.
+  on mv /root/answers/branding-example/logo.svg /root/answers/logo.svg
+  if installer install --answers /root/answers/answers.ini --yes > "$WORK/missing.log" 2>&1; then fail "a missing logo is accepted"; fi
+  grep "ERROR: .*branding-example/logo.svg" "$WORK/missing.log" || fail "no clear error for a missing logo"
+  check_branding
+  on mv /root/answers/logo.svg /root/answers/branding-example/logo.svg
+  # Only the bridge examines the colors.
+  on sed -i 's/primary: "#c8102e"/primary: red/' /root/answers/branding-example/branding.yml
+  if installer install --answers /root/answers/answers.ini --yes > "$WORK/color.log" 2>&1; then fail "a wrong color is accepted"; fi
+  tail -30 "$WORK/color.log"
+  grep -q "omb.branding.colors.primary" "$WORK/color.log" || fail "the output does not name the wrong setting"
+  on sed -i 's/primary: red/primary: "#c8102e"/' /root/answers/branding-example/branding.yml
+  installer install --answers /root/answers/answers.ini --yes > "$WORK/again.log" || fail "the corrected run failed"
+  check_branding
+  on sed -i '/^folder = /d' /root/answers/answers.ini
+  installer install --answers /root/answers/answers.ini --yes | grep "REMOVE the branding" || fail "the plan does not show the removal"
+  curl -sf --noproxy '*' "http://$(address "$HOST"):8080/login" | grep -q "Open Message Bridge" || fail "the default title is not back"
+  [ -z "$(on sh -c 'ls -A /etc/omb/branding')" ] || fail "a branding file stays"
+  pass "T-326 title and logo, no restart without a change, clear errors, and the removal"
+}
+
 case $MODE in
+  branding) brand ;;
   update) update ;;
   online) online ;;
   offline) offline ;;
   ssh) over_ssh ;;
-  all) online; offline; over_ssh; update ;;
-  *) fail "MODE is online, offline, ssh, update or all" ;;
+  all) online; offline; over_ssh; update; brand ;;
+  *) fail "MODE is online, offline, ssh, update, branding or all" ;;
 esac
 echo
 echo "All $PASSED end-to-end checks of the installer passed."
