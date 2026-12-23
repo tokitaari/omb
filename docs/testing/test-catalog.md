@@ -2679,3 +2679,14 @@ The unit tests use a fake bridge host. Run them with
 - Expected: T-293 to T-297 and T-303 to T-306 pass for the installer. T-180 to T-186 pass for the role. Other computers can connect to the web UI through `ufw`. After the removal, `ufw` has no rule of the bridge.
 - Result (2026-12-22): all these tests passed on Ubuntu 26.04.1 with Podman 5.7.0 and ansible-core 2.20.1 (x86_64). On Rocky Linux 9.9, T-293 to T-295, T-297 and T-306 passed again. On Rocky Linux 10.3, T-293 to T-295, T-303 to T-305 and the role tests passed again.
 - The test host is a container, thus AppArmor was off. A VM with AppArmor and arm64 are open.
+
+### T-319 A bridge host without tar
+- Classes: `deploy/installer/tests/test_omb_install.RemoteTest`, methods `test_the_host_needs_no_tar` and `test_a_copy_that_fails_leaves_no_folder`, and `deploy/installer/tests/test_build_installer.BuildInstallerTest`, method `test_the_download_works_with_python_3_9`.
+- Expected: the copy over SSH needs only `python3`, `mktemp` and `rm` on the host. A copy that fails leaves no folder in `/var/tmp`. The build of the archives accepts Python 3.9.
+- First run: failed. The first test in a VM found both problems. A minimal installation of Rocky Linux 9 has no `tar`, and the Python of macOS is 3.9.
+- Live check: the image of `e2e/installer/Dockerfile` has no `tar` now. T-296, T-297 and T-306 passed on Rocky Linux 9.9. T-297 and T-303 to T-306 passed on Rocky Linux 10.3 (2026-12-23).
+
+### T-320 Live check: the installer in a VM with SELinux
+- Procedure: a manual test in a UTM VM on a Mac with Apple silicon. The VM has Rocky Linux 9.9 (aarch64), the CIS Level 2 profile and SELinux in enforcing mode. The installer ran on the Mac with `--host` and the offline archive for arm64.
+- Expected: the installation is successful. The two containers run as `container_t`. The database volume and `/etc/omb` have the label `container_file_t`. SELinux denies nothing. All this is also true after a restart of the VM.
+- Result (2026-12-23, version 0.4.0): passed, after the installation of `tar` by hand (refer to T-319). The login to the web UI was successful. The update and the removal in this VM are open.

@@ -1468,7 +1468,10 @@ class Remote:
                 self.run(self.ssh("-O", "exit"), stderr=subprocess.DEVNULL)
 
     def copy(self, images):
-        remote = "umask 077 && d=$(mktemp -d /var/tmp/omb-installer.XXXXXXXX) && tar -xf - -C $d && echo $d"
+        # A minimal RHEL system has no tar, but always Python. Without "-W ignore", Python 3.12 shows a warning about filters.
+        unpack = "import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall(sys.argv[1])"
+        remote = ("umask 077 && d=$(mktemp -d /var/tmp/omb-installer.XXXXXXXX) && "
+                  "if python3 -W ignore -c \"%s\" $d; then echo $d; else rm -rf -- $d; exit 1; fi" % unpack)
         with tempfile.TemporaryFile() as stream:
             self.archive(stream, images)
             stream.seek(0)

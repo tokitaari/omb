@@ -120,12 +120,12 @@ without a key. The identity is the release workflow. Before you use a version, v
 signature of the chart:
 
 ```sh
-cosign verify ghcr.io/tokitaari/charts/omb:0.4.0 \
+cosign verify ghcr.io/tokitaari/charts/omb:0.4.1 \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.4.0`, or in general:
+To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.4.1`, or in general:
 
 ```sh
 cosign verify ghcr.io/tokitaari/omb:<version> \
@@ -180,7 +180,7 @@ kubectl -n omb create secret generic omb-credentials \
 3. Install the chart:
 
 ```sh
-helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.4.0 -n omb \
+helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.4.1 -n omb \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml --wait
 ```
 
@@ -248,7 +248,7 @@ The role uses the same variable names as the RHEL role (`omb_version`, `omb_conf
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.1'
 ```
 
 2. Write the variables into your inventory (example in
@@ -339,7 +339,7 @@ You need these items:
 - An existing PostgreSQL, or the [CloudNativePG operator](#built-in-postgresql-cloudnativepg) in the
   cluster.
 
-1. Unpack `omb-installer-0.4.0.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
+1. Unpack `omb-installer-0.4.1.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
 2. Examine the cluster. This command changes nothing:
 
 ```sh
@@ -378,7 +378,7 @@ For a cluster without internet access, copy the image to your registry with its 
 `[images] bridge` in the answer file:
 
 ```sh
-skopeo copy --all docker://ghcr.io/tokitaari/omb:0.4.0 docker://registry.example.com/omb:0.4.0
+skopeo copy --all docker://ghcr.io/tokitaari/omb:0.4.1 docker://registry.example.com/omb:0.4.1
 ```
 
 ### Update and remove the bridge on Kubernetes
@@ -461,7 +461,7 @@ Do this on a computer with internet access:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-cosign verify-blob omb-installer-0.4.0.tar.gz --bundle omb-installer-0.4.0.tar.gz.sigstore.json \
+cosign verify-blob omb-installer-0.4.1.tar.gz --bundle omb-installer-0.4.1.tar.gz.sigstore.json \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -471,11 +471,12 @@ release, also from a mirror.
 
 ### Install on the bridge host
 
-1. Copy the archive to the host and unpack it:
+1. Copy the archive to the host and unpack it. A minimal RHEL system has no `tar`. Install it first
+   with `sudo dnf install tar`, or [install over SSH](#install-from-an-admin-computer-over-ssh):
 
 ```sh
-tar -xzf omb-installer-0.4.0.tar.gz
-cd omb-installer-0.4.0
+tar -xzf omb-installer-0.4.1.tar.gz
+cd omb-installer-0.4.1
 ```
 
 2. Examine the host. This command changes nothing:
@@ -679,7 +680,7 @@ The role needs RHEL 9.5 or later, or RHEL 10 (Podman 5 or later).
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.1'
 ```
 
 2. Write your inventory (example in [deploy/ansible/README.md](../deploy/ansible/README.md#example)).
@@ -701,7 +702,7 @@ When RabbitMQ and IBM MQ are off, the image needs only PostgreSQL.
 2. Set `OMB_VERSION` to a released version and start the containers:
 
 ```sh
-OMB_VERSION=0.4.0
+OMB_VERSION=0.4.1
 docker network create omb-test
 docker run -d --name omb-db --network omb-test -e POSTGRES_DB=omb -e POSTGRES_USER=omb -e POSTGRES_PASSWORD=omb-secret postgres:18.7
 docker run -d --name omb --network omb-test -p 8080:8080 -p 8081:8081 \

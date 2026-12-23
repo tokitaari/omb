@@ -1,5 +1,6 @@
 # Test host for e2e/installer-e2e.sh: a new Rocky Linux or AlmaLinux server with systemd,
 # firewalld, sudo and an SSH server. Podman and Ansible are missing, because the installer installs them.
+# tar is missing too, as on a minimal installation.
 #   docker build -t omb-e2e/installer-rocky9 e2e/installer
 #   docker build -t omb-e2e/installer-alma9 --build-arg BASE=almalinux:9 e2e/installer
 # For version 10, use BASE=rockylinux/rockylinux:10 or BASE=almalinux:10.
@@ -16,6 +17,7 @@ RUN update-ca-trust \
  && if [ -n "$PROXY" ]; then echo "proxy=$PROXY" >> /etc/dnf/dnf.conf; fi \
  && dnf -y install systemd firewalld nftables sudo procps-ng openssh-server \
  && sed -i '/^proxy=/d' /etc/dnf/dnf.conf \
+ && { ! rpm -q tar || rpm -e --nodeps tar; } \
  && systemctl enable firewalld sshd \
  && useradd -m -G wheel admin
 STOPSIGNAL SIGRTMIN+3

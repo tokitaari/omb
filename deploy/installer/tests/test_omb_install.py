@@ -4,13 +4,16 @@ The tests use a fake bridge host. They need Python 3.9 or later, but no SSH, Pod
 Run with: python3 -m unittest discover -s deploy/installer/tests
 """
 import contextlib
+import glob
 import hashlib
 import io
 import json
 import os
 import re
+import shutil
 import socket
 import stat
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -1105,6 +1108,42 @@ class RemoteTest(HostTest):
         self.assertEqual({(0, "")}, {f[1:] for f in ssh.files})
         # Also after a failure, the folder goes away.
         self.assertTrue(ssh.remote("rm -rf -- /var/tmp/omb-installer.Ab12Cd34"))
+
+    def copy_command(self):
+        ssh = FakeSsh()
+        self.execute(ssh, "check")
+        return ssh.remote("mktemp")[0][-1]
+
+    def run_on_minimal_host(self, stream):
+        """Runs the copy command with only the programs of a minimal RHEL system, thus without tar."""
+        with tempfile.TemporaryDirectory() as programs:
+            os.symlink(sys.executable, os.path.join(programs, "python3"))
+            for name in ("mktemp", "rm"):
+                os.symlink(shutil.which(name, path=os.defpath), os.path.join(programs, name))
+            before = set(glob.glob("/var/tmp/omb-installer.*"))
+            result = subprocess.run([shutil.which("sh"), "-c", self.copy_command()], input=stream,
+                                    env={"PATH": programs}, capture_output=True)
+            created = set(glob.glob("/var/tmp/omb-installer.*")) - before
+        for folder in created:
+            self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        return result, created
+
+    def test_the_host_needs_no_tar(self):
+        stream = io.BytesIO()
+        omb_install.Remote(omb_install.Release(self.release_folder), "bridge01", "admin", 22, FakeTerminal(),
+                           FakeSsh()).archive(stream, images=True)
+        result, created = self.run_on_minimal_host(stream.getvalue())
+        self.assertEqual((0, b""), (result.returncode, result.stderr))
+        folder = result.stdout.decode().strip()
+        self.assertEqual({folder}, created)
+        self.assertEqual(0o700, os.stat(folder).st_mode & 0o777)
+        self.assertEqual({"omb-install", "release.json", "images"}, set(os.listdir(folder)))
+        self.assertTrue(os.path.exists(os.path.join(folder, "images", "bridge.tar")))
+
+    def test_a_copy_that_fails_leaves_no_folder(self):
+        result, created = self.run_on_minimal_host(b"no archive")
+        self.assertNotEqual(0, result.returncode)
+        self.assertEqual((b"", set()), (result.stdout, created))
 
     def test_check_and_status_do_not_copy_the_images(self):
         for command in ("check", "status"):

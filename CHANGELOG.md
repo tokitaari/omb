@@ -20,6 +20,11 @@ change.
 
 ## [Unreleased]
 
+### Fixed
+- The installer also installs over SSH on a minimal RHEL system, which has no `tar` (#88). It unpacks
+  its files with Python on the bridge host. If the copy fails, it leaves no folder in `/var/tmp`.
+- `dev/build-installer.py` also operates with Python 3.9, the version of macOS (#88).
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
