@@ -2,7 +2,9 @@ package io.github.tokitaari.omb.bridge;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
@@ -37,6 +39,13 @@ import org.apache.camel.component.file.GenericFileOperations;
  * skips the newer files of the same poll, so the order stays. In the 12-hour test, single files of
  * a burst arrived after newer files, because they waited and the newer files did not. A file that
  * changed while it waited is logged, and also a file that appears after newer files were read.
+ * <p>
+ * A folder listing is not a snapshot. When a producer adds files while the source lists the
+ * folder, the listing can skip a file but show a newer file. In the 12-hour test, a burst file
+ * waited, the next listing skipped it, and the newer files went first. So when a listing skips an
+ * older file that the read lock knows, the read lock asks the share for the file. If the file is
+ * there, the newer files wait. A file that no listing showed before the newer files were read
+ * cannot be found this way. The warning shows it.
  */
 public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<FileIdBothDirectoryInformation> {
 
@@ -48,15 +57,26 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
     private final long stableForNanos;
     private final LongSupplier nanoTime;
     private final Map<String, Seen> files = new ConcurrentHashMap<>();
+    /** The files that the read lock knows, in the sort order of the source. */
+    private final NavigableMap<Order, String> known = new ConcurrentSkipListMap<>();
     private final PollingConsumerPollStrategy pollStrategy = new PollStart();
 
     /** The first file of the current poll that waits. Newer files of the poll wait too. */
     private volatile Order waiting;
-    /** The last file that the read lock gave free. */
+    /** The newest file that the bridge read and moved. */
     private volatile Order lastRead;
+    /** The number of the current poll. */
+    private volatile long poll;
 
-    /** The size and time of a file when the source first saw them, and when it last saw the file. */
-    private record Seen(long length, long lastModified, long since, long lastSeen, boolean changeLogged) {
+    /**
+     * The size and time of a file when the source first saw them, when it last saw the file, and
+     * in which poll.
+     */
+    private record Seen(Order order, long length, long since, long lastSeen, long poll, boolean changeLogged) {
+
+        long lastModified() {
+            return order.lastModified();
+        }
     }
 
     /** The position of a file in the sort order of the source: time, then name. */
@@ -101,6 +121,7 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
     /** Starts a new poll: a file that waited in the last poll no longer stops other files. */
     void startPoll() {
         waiting = null;
+        poll++;
     }
 
     @Override
@@ -126,7 +147,7 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
                 LOG.warn("SMB file {} appeared after the newer file {} was read. The order of these files is"
                         + " not kept", key, read.path());
             }
-            files.put(key, new Seen(file.getFileLength(), file.getLastModified(), now, now, false));
+            remember(key, new Seen(order, file.getFileLength(), now, now, poll, false));
             return wait(order, stop);
         }
         if (seen.length() != file.getFileLength() || seen.lastModified() != file.getLastModified()) {
@@ -135,10 +156,10 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
                         + " wait again", key, seen.length(), file.getFileLength(), seen.lastModified(),
                         file.getLastModified());
             }
-            files.put(key, new Seen(file.getFileLength(), file.getLastModified(), now, now, true));
+            remember(key, new Seen(order, file.getFileLength(), now, now, poll, true));
             return wait(order, stop);
         }
-        files.put(key, new Seen(seen.length(), seen.lastModified(), seen.since(), now, seen.changeLogged()));
+        remember(key, new Seen(seen.order(), seen.length(), seen.since(), now, poll, seen.changeLogged()));
         if (now - seen.since() < stableForNanos) {
             return wait(order, stop);
         }
@@ -146,8 +167,45 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
             // An older file of this poll waits. Read this file after it.
             return false;
         }
-        lastRead = order;
+        Order skipped = skippedOlderFile(operations, order);
+        if (skipped != null) {
+            waiting = skipped;
+            return false;
+        }
         return true;
+    }
+
+    /**
+     * Finds an older file that the read lock knows, that this poll did not show, and that is still
+     * on the share. The read lock forgets such a file when the share does not have it.
+     */
+    private Order skippedOlderFile(GenericFileOperations<FileIdBothDirectoryInformation> operations, Order order) {
+        for (Map.Entry<Order, String> entry : known.headMap(order, false).entrySet()) {
+            Seen seen = files.get(entry.getValue());
+            if (seen == null || seen.poll() == poll) {
+                continue;
+            }
+            boolean there;
+            try {
+                there = operations == null || operations.existsFile(entry.getValue());
+            } catch (RuntimeException e) {
+                // The share does not answer. Keep the order: the newer files wait for the next poll.
+                there = true;
+            }
+            if (there) {
+                return entry.getKey();
+            }
+            forget(entry.getValue());
+        }
+        return null;
+    }
+
+    private void remember(String key, Seen seen) {
+        Seen before = files.put(key, seen);
+        if (before != null && !before.order().equals(seen.order())) {
+            known.remove(before.order(), key);
+        }
+        known.put(seen.order(), key);
     }
 
     /** Skips a file. If it is the first file of the poll that waits, the newer files wait too. */
@@ -159,11 +217,25 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
     }
 
     private void forgetOldFiles(long now) {
-        files.values().removeIf(seen -> now - seen.lastSeen() > FORGET_AFTER_NANOS);
+        files.entrySet().removeIf(entry -> {
+            boolean old = now - entry.getValue().lastSeen() > FORGET_AFTER_NANOS;
+            if (old) {
+                known.remove(entry.getValue().order(), entry.getKey());
+            }
+            return old;
+        });
     }
 
-    private void forget(GenericFile<FileIdBothDirectoryInformation> file) {
-        files.remove(file.getAbsoluteFilePath());
+    private void forget(String key) {
+        Seen seen = files.remove(key);
+        if (seen != null) {
+            known.remove(seen.order(), key);
+        }
+    }
+
+    /** The paths of the files that the read lock remembers. */
+    java.util.Set<String> watchedPaths() {
+        return java.util.Set.copyOf(files.keySet());
     }
 
     /** The number of files that the read lock remembers. */
@@ -181,13 +253,19 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
     @Override
     public void releaseExclusiveReadLockOnRollback(GenericFileOperations<FileIdBothDirectoryInformation> operations,
             GenericFile<FileIdBothDirectoryInformation> file, Exchange exchange) {
-        forget(file);
+        // The bridge puts the file back, so it was not read. It gives no warning for older files.
+        forget(file.getAbsoluteFilePath());
     }
 
     @Override
     public void releaseExclusiveReadLockOnCommit(GenericFileOperations<FileIdBothDirectoryInformation> operations,
             GenericFile<FileIdBothDirectoryInformation> file, Exchange exchange) {
-        forget(file);
+        forget(file.getAbsoluteFilePath());
+        Order order = Order.of(file);
+        Order read = lastRead;
+        if (read == null || order.compareTo(read) > 0) {
+            lastRead = order;
+        }
     }
 
     /** Tells the read lock that a poll starts, and otherwise acts as the default poll strategy of Camel. */

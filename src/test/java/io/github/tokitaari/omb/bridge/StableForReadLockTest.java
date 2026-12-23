@@ -8,13 +8,16 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation;
 import org.apache.camel.component.file.GenericFile;
+import org.apache.camel.component.file.GenericFileOperations;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
 /**
  * An SMB source reads a file only when its size and time stayed the same for {@code stable-for},
  * measured with the timer of the bridge. The clock of the file server has no effect. An older file
  * that waits stops the newer files of the same poll, so the order stays.
- * See docs/testing/test-catalog.md (T-250, T-278, T-279).
+ * A known older file that one listing skips still stops the newer files (T-319).
+ * See docs/testing/test-catalog.md (T-250, T-278, T-279, T-319, T-320).
  */
 class StableForReadLockTest {
 
@@ -35,8 +38,11 @@ class StableForReadLockTest {
         nanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(millis));
     }
 
+    @SuppressWarnings("unchecked")
+    private final GenericFileOperations<FileIdBothDirectoryInformation> share = Mockito.mock(GenericFileOperations.class);
+
     private boolean acquire(GenericFile<FileIdBothDirectoryInformation> file) throws Exception {
-        return lock.acquireExclusiveReadLock(null, file, null);
+        return lock.acquireExclusiveReadLock(share, file, null);
     }
 
     @Test
@@ -188,6 +194,74 @@ class StableForReadLockTest {
         // A user deleted a.txt before the next poll.
         lock.startPoll();
         assertThat(acquire(file("b.txt", 10, now + 1))).isTrue();
+        Mockito.verify(share).existsFile("in/a.txt");
+    }
+
+    /** T-319 */
+    @Test
+    void aKnownOlderFileThatOneListingSkipsStillStopsTheNewerFiles() throws Exception {
+        long now = System.currentTimeMillis();
+        lock.startPoll();
+        assertThat(acquire(file("a.txt", 10, now))).isFalse();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isFalse();
+        pass(1_000);
+
+        // The listing skips a.txt, but the file is still on the share. b.txt must wait for it.
+        Mockito.when(share.existsFile("in/a.txt")).thenReturn(true);
+        lock.startPoll();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isFalse();
+        pass(1_000);
+
+        lock.startPoll();
+        assertThat(acquire(file("a.txt", 10, now))).isTrue();
+        lock.releaseExclusiveReadLockOnCommit(share, file("a.txt", 10, now), null);
+        assertThat(acquire(file("b.txt", 10, now + 1))).isTrue();
+    }
+
+    /** T-319 */
+    @Test
+    void theShareIsAskedOnlyForAKnownOlderFileThatTheListingSkips() throws Exception {
+        long now = System.currentTimeMillis();
+        lock.startPoll();
+        assertThat(acquire(file("a.txt", 10, now))).isFalse();
+        assertThat(acquire(file("b.txt", 10, now + 1))).isFalse();
+        assertThat(acquire(file("c.txt", 10, now + 2))).isFalse();
+        pass(1_000);
+
+        lock.startPoll();
+        assertThat(acquire(file("a.txt", 10, now))).isTrue();
+        lock.releaseExclusiveReadLockOnCommit(share, file("a.txt", 10, now), null);
+        assertThat(acquire(file("b.txt", 10, now + 1))).isTrue();
+        lock.releaseExclusiveReadLockOnCommit(share, file("b.txt", 10, now + 1), null);
+        assertThat(acquire(file("c.txt", 10, now + 2))).isTrue();
+        Mockito.verifyNoInteractions(share);
+    }
+
+    /** T-320 */
+    @Test
+    void aNewerFileThatFailedGivesNoWarningForAnOlderFile() throws Exception {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(StableForReadLock.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> lines =
+                new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            long now = System.currentTimeMillis();
+            lock.startPoll();
+            assertThat(acquire(file("b.txt", 10, now + 1))).isFalse();
+            pass(1_000);
+            lock.startPoll();
+            assertThat(acquire(file("b.txt", 10, now + 1))).isTrue();
+            // The link is down: the bridge puts b.txt back.
+            lock.releaseExclusiveReadLockOnRollback(share, file("b.txt", 10, now + 1), null);
+
+            lock.startPoll();
+            assertThat(acquire(file("a.txt", 10, now))).isFalse();
+            assertThat(lines.list).noneSatisfy(e -> assertThat(e.getLevel().toString()).isEqualTo("WARN"));
+        } finally {
+            logger.detachAppender(lines);
+        }
     }
 
     /** T-279 */

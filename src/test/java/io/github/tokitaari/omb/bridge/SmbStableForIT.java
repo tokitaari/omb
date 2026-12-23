@@ -19,6 +19,8 @@ import org.springframework.test.context.DynamicPropertySource;
  * The clock check of the bridge reads the time of the real Samba server (T-252).
  * <p>
  * An older file that changes while it waits stops the newer files, so the order stays (T-278).
+ * <p>
+ * The read lock finds a file that it knows on the share by the path of the listing (T-319).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=slow-files",
@@ -42,6 +44,9 @@ class SmbStableForIT {
 
     @org.springframework.beans.factory.annotation.Autowired
     private SmbClockCheck clockCheck;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.apache.camel.CamelContext camel;
 
     @org.springframework.beans.factory.annotation.Autowired
     private io.micrometer.core.instrument.MeterRegistry meters;
@@ -102,5 +107,30 @@ class SmbStableForIT {
         }
 
         assertThat(brokers.receiveFromRabbit("omb.ordered.files", 3, 15_000)).containsExactly(content, "b", "c");
+    }
+
+    /** T-319 */
+    @Test
+    @SuppressWarnings("unchecked")
+    void theReadLockFindsAKnownFileOnTheShareByThePathOfTheListing() throws Exception {
+        StableForReadLock lock = camel.getRegistry().lookupByNameAndType(
+                StableForReadLock.beanName("slow-files"), StableForReadLock.class);
+        brokers.writeSmbFile("slow", "known.txt", "k");
+        String path = null;
+        long until = System.currentTimeMillis() + 4_000;
+        while (path == null && System.currentTimeMillis() < until) {
+            path = lock.watchedPaths().stream().filter(p -> p.endsWith("known.txt")).findFirst().orElse(null);
+            Thread.sleep(100);
+        }
+        assertThat(path).as("the source lists known.txt and waits 5 s").isNotNull();
+
+        java.lang.reflect.Field field =
+                org.apache.camel.component.file.GenericFileConsumer.class.getDeclaredField("operations");
+        field.setAccessible(true);
+        org.apache.camel.component.file.GenericFileOperations<?> share =
+                (org.apache.camel.component.file.GenericFileOperations<?>) field.get(
+                        camel.getRoute("slow-files").getConsumer());
+        assertThat(share.existsFile(path)).isTrue();
+        assertThat(share.existsFile(path + ".gone")).isFalse();
     }
 }

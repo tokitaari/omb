@@ -59,6 +59,11 @@ change.
   systemd refused a new run for some seconds ("Start request repeated too quickly").
 - The administration guide told that each Ansible role rolls back after a failed update (#82). Only
   `omb_kubernetes` does this.
+- An SMB source now keeps the order of its files when a folder listing skips an older file (#87).
+  Before, the newer files went first when the older file waited and the next listing skipped it.
+  The bridge now asks the file server for such a file, and the newer files wait while it is there.
+- The warning about a file that appears after newer files comes only when the newer files were
+  moved (#87). Before, it also came when the newer file failed and stayed in the folder.
 
 ## [0.3.10] - 2026-12-22
 

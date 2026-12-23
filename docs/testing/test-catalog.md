@@ -2496,7 +2496,7 @@ The tests of the installer use a fake command runner. They need no SSH, Docker o
 
 ### T-279 The read lock logs a changed file and a file that appears late
 - Class: `bridge.StableForReadLockTest` (test `aFileThatAppearsAfterNewerFilesWereReadGivesAWarning`).
-- Expected: a file that changes while it waits gives one `INFO` line with the old and new size and time. A file that appears after a newer file was read gives a `WARN` line with both names.
+- Expected: a file that changes while it waits gives one `INFO` line with the old and new size and time. A file that appears after a newer file was read and moved gives a `WARN` line with both names.
 - First run: failed before the correction.
 
 ### T-280 The Service Bus pair of the loopback uses sessions
@@ -2508,6 +2508,21 @@ The tests of the installer use a fake command runner. They need no SSH, Docker o
 - Manual: a 14-minute load test with the bridge in the Rocky 9 container `omb-vm`, with DPCU3 on sessions. It had 4 bursts of 300 messages for each pair and 3 restarts of the bridge.
 - Expected: no lost, duplicate or out-of-order messages.
 - Result (2026-12-22): passed. 5,320 messages, 0 lost, 0 duplicates, 0 out of order. After a restart, the bridge gave back one DPCU3 message that arrived during the stop.
+
+### T-319 A known older file that a listing skips stops the newer files
+- Classes: `bridge.StableForReadLockTest` (tests `aKnownOlderFileThatOneListingSkipsStillStopsTheNewerFiles`, `theShareIsAskedOnlyForAKnownOlderFileThatTheListingSkips`, `theStopEndsWithThePollEvenWhenTheWaitingFileIsGone`), `bridge.SmbStableForIT` (test `theReadLockFindsAKnownFileOnTheShareByThePathOfTheListing`).
+- Expected: a listing skips an older file that the read lock knows and did not read. Then the read lock asks the share for the file. If the file is there, the newer files wait. If it is not there, the read lock forgets it and the newer files go. The read lock does not ask the share when no listing skips a file. With real Samba, the path of the listing finds the file on the share.
+- First run: failed before the correction. In the fourth 12-hour network fault test, DPCU1 seq 3751 arrived after seq 3761. It waited in one poll, and the next listing skipped it. The file times on the share were in the correct order.
+
+### T-320 A newer file that failed gives no warning
+- Class: `bridge.StableForReadLockTest` (test `aNewerFileThatFailedGivesNoWarningForAnOlderFile`).
+- Expected: when the bridge puts a newer file back after an error, an older file that appears later gives no `WARN` line.
+- First run: failed before the correction. In the fourth 12-hour network fault test, DPCU2 seq 1681 gave the warning, but it arrived before seq 1682. Seq 1682 failed during a link flap.
+
+### T-321 Live check: order with bursts and restarts after the listing correction
+- Manual: a 12-minute load test with the bridge in the Rocky 9 container `omb-vm`. It had 4 bursts of 300 messages for each pair and 3 restarts of the bridge.
+- Expected: no lost, duplicate or out-of-order messages, and no dead letters.
+- Result (2026-12-23): passed. 4,429 messages, 0 lost, 0 duplicates, 0 out of order, 0 dead letters.
 
 ## Installer omb-install
 
