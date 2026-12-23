@@ -2689,4 +2689,10 @@ The unit tests use a fake bridge host. Run them with
 ### T-320 Live check: the installer in a VM with SELinux
 - Procedure: a manual test in a UTM VM on a Mac with Apple silicon. The VM has Rocky Linux 9.9 (aarch64), the CIS Level 2 profile and SELinux in enforcing mode. The installer ran on the Mac with `--host` and the offline archive for arm64.
 - Expected: the installation is successful. The two containers run as `container_t`. The database volume and `/etc/omb` have the label `container_file_t`. SELinux denies nothing. All this is also true after a restart of the VM.
-- Result (2026-12-23, version 0.4.0): passed, after the installation of `tar` by hand (refer to T-319). The login to the web UI was successful. The update and the removal in this VM are open.
+- Result (2026-12-23, version 0.4.0): passed, after the installation of `tar` by hand (refer to T-319). The login to the web UI was successful.
+- Result (2026-12-23, version 0.4.1): the update from 0.4.0 to 0.4.1 and the removal with `--delete-data` passed on the same VM without `tar`. SELinux denied nothing.
+
+### T-321 Clear names and questions
+- Classes: `deploy/installer/tests/test_omb_install.UpdateTest`, method `test_the_download_comes_before_the_stop_and_the_dump_after_it`, `test_omb_install.UninstallTest`, methods `test_the_word_to_type_is_clear` and `test_the_word_to_type_is_bold_and_red_only_in_a_terminal`, and `test_omb_install_kubernetes.KubernetesUpdateTest`, method `test_a_dump_and_the_new_version`.
+- Expected: the name of the dump has the old and the new version. It starts with `before-update-`, because the daily cleanup deletes files with the name `omb-*.dump`. The word to type is in quotes, and in a terminal it is bold and red.
+- First run: failed. The dump had only the old version in its name, and the word was part of the sentence.

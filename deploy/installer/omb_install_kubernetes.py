@@ -13,8 +13,8 @@ import os
 import re
 import time
 
-from omb_install import (ADMIN_HASH, REMOVED, Answers, InstallError, Installer, bridge_config, ignored_signals,
-                         important_lines)
+from omb_install import (ADMIN_HASH, REMOVED, Answers, InstallError, Installer, bridge_config, confirm_deletion,
+                         ignored_signals, important_lines)
 
 DATABASE = "OMB_DB_PASSWORD"
 # The chart reads these keys of the Secret itself. The others are more environment variables.
@@ -349,7 +349,7 @@ class KubernetesInstaller(Installer):
                                      "--output", "jsonpath={.items[*].metadata.name}"), "cannot find the database").split()
         if not pod:
             raise InstallError("the database cluster %s has no primary. Nothing changed" % self.cluster)
-        path = os.path.abspath("omb-before-update-%s-%s.dump" % (old, time.strftime("%Y%m%d-%H%M%S")))
+        path = os.path.abspath("omb-before-update-from-%s-to-%s-%s.dump" % (old, self.release.version, time.strftime("%Y%m%d-%H%M%S")))
         start = ["kubectl", "--context", self.context, "--namespace", self.namespace, "exec"]
         end = [pod[0], "--container", "postgres", "--"]
         for cmd, files in ((start + end + ["pg_dump", "--username", "postgres", "--dbname", "omb", "--format", "custom"], {"target": path}),
@@ -416,7 +416,7 @@ class KubernetesInstaller(Installer):
         say("The namespace stays.")
         if not self.confirmed(yes, "uninstall"):
             return
-        if delete_data and self.terminal.line("  You cannot undo this. Type delete to delete the data: ") != "delete":
+        if delete_data and not confirm_deletion(self.terminal):
             say("Nothing changed.")
             return
         try:

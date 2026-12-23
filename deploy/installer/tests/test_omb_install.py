@@ -18,6 +18,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -845,7 +846,7 @@ class UpdateTest(HostTest):
                  next(i for i, c in enumerate(commands) if "pg_dump" in c)]
         self.assertEqual(sorted(order), order)
         name, = self.dumps()
-        self.assertRegex(name, r"^before-update-0\.4\.0-\d{8}-\d{6}\.dump$")
+        self.assertRegex(name, r"^before-update-from-0\.4\.0-to-0\.5\.0-\d{8}-\d{6}\.dump$")
         self.assertIn(name, self.terminal.output())
 
     def test_a_failed_update_goes_back(self):
@@ -1015,6 +1016,23 @@ class UninstallTest(HostTest):
         with self.assertRaisesRegex(InstallError, "needs a terminal"):
             self.installer().uninstall(yes=True, delete_data=True)
         self.assertTrue(self.system.active)
+
+    def test_the_word_to_type_is_clear(self):
+        terminal = FakeTerminal(["y", "no"])
+        self.installer(terminal).uninstall(delete_data=True)
+        self.assertIn("\n  You cannot undo this.", terminal.text)
+        self.assertIn('  To delete the data, type "delete" and push Enter: ', terminal.text)
+        self.assertEqual("Nothing changed.", terminal.text[-1])
+
+    def test_the_word_to_type_is_bold_and_red_only_in_a_terminal(self):
+        with mock.patch.object(omb_install.sys, "stdout", mock.Mock(isatty=lambda: True)):
+            with mock.patch.dict(os.environ, {"TERM": "xterm"}, clear=True):
+                self.assertEqual("\033[1;31mdelete\033[0m", omb_install.highlight("delete"))
+            for environ in ({"TERM": "dumb"}, {"TERM": "xterm", "NO_COLOR": "1"}, {}):
+                with mock.patch.dict(os.environ, environ, clear=True):
+                    self.assertEqual("delete", omb_install.highlight("delete"))
+        with mock.patch.object(omb_install.sys, "stdout", io.StringIO()):
+            self.assertEqual("delete", omb_install.highlight("delete"))
 
     def test_delete_data_removes_everything(self):
         terminal = FakeTerminal(["y", "delete"])

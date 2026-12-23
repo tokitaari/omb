@@ -55,7 +55,7 @@ def session(args, replies, timeout=600):
 SUDO = (r"(\[sudo\] password for admin|Password of sudo on admin@\S+): ?$", sudo_password)
 if answers == "delete-data":
     session(["uninstall", "--delete-data"] + TARGET,
-            [SUDO, (r"Continue\? \[y/N\]: $", "y"), (r"Type delete to delete the data: $", "delete")])
+            [SUDO, (r"Continue\? \[y/N\]: $", "y"), (r"type \"\S*delete\S*\" and push Enter: $", "delete")])
     sys.exit()
 session(["check"] + TARGET, [SUDO])
 session(["install"] + TARGET + ["--answers", answers, "--yes"], [SUDO])

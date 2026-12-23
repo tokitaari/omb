@@ -280,6 +280,19 @@ class Terminal:
         return getpass.getpass(prompt)
 
 
+def highlight(text):
+    """Bold red text in a terminal. NO_COLOR switches it off."""
+    if sys.stdout.isatty() and os.environ.get("TERM", "dumb") != "dumb" and not os.environ.get("NO_COLOR"):
+        return "\033[1;31m%s\033[0m" % text
+    return text
+
+
+def confirm_deletion(terminal):
+    """The person must type the word. A single key is too easy for a step that nobody can undo."""
+    terminal.say("\n  You cannot undo this.")
+    return terminal.line('  To delete the data, type "%s" and push Enter: ' % highlight("delete")) == "delete"
+
+
 def ask(terminal, answers, section, key, label):
     """Asks for one answer. An empty line keeps the value in brackets."""
     while True:
@@ -1256,7 +1269,7 @@ class Installer:
         self.command(["systemctl", "start", "omb-postgres.service"], "the database does not start")
         os.makedirs(self.path(BACKUP), mode=0o700, exist_ok=True)
         # The daily dump deletes only old files with the name omb-*.dump.
-        name = "%s/before-update-%s-%s.dump" % (BACKUP, old, time.strftime("%Y%m%d-%H%M%S"))
+        name = "%s/before-update-from-%s-to-%s-%s.dump" % (BACKUP, old, self.release.version, time.strftime("%Y%m%d-%H%M%S"))
         path = self.path(name)
         for cmd, files in ((["podman", "exec", "omb-postgres", "pg_dump", "-U", "omb", "-d", "omb", "--format=custom"],
                             {"target": path}),
@@ -1325,7 +1338,7 @@ class Installer:
         say("Podman and the other packages stay.")
         if not self.confirmed(yes, "uninstall"):
             return
-        if delete_data and self.terminal.line("  You cannot undo this. Type delete to delete the data: ") != "delete":
+        if delete_data and not confirm_deletion(self.terminal):
             say("Nothing changed.")
             return
         try:
