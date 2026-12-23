@@ -1,7 +1,7 @@
 ---
 # Image and version of the bridge. The version follows the collection's version.
 omb_image: ghcr.io/tokitaari/omb
-omb_version: "0.4.1"
+omb_version: "0.5.0"
 
 # Install podman and container-selinux with dnf. Set it to false on a host without package source where
 # the packages are installed.
@@ -36,6 +36,13 @@ omb_postgres_backup_days: 7
 #   - {src: files/ca.crt, dest: ca.crt}
 # Refer to them as /config/tls/<dest> in omb_config or omb_environment.
 omb_tls_files: []
+
+# Files that the role copies to /etc/omb/branding: branding.yml with the omb.branding settings, and the
+# files that it names (logo, favicon, fonts, custom CSS). The role sets omb.branding.assets-dir. Example:
+#   - {src: files/branding.yml, dest: branding.yml}
+#   - {src: files/logo.svg, dest: logo.svg}
+# The role removes other files from /etc/omb/branding. An empty list removes the branding.
+omb_branding_files: []
 
 # Ports: the web UI and API are published on all addresses, the management port (health, metrics)
 # only on omb_management_address. Set it to 0.0.0.0 for a Prometheus on another host.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test of omb-install --kubernetes (deploy/installer) in a local kind cluster. See
-# docs/testing/test-catalog.md (T-311 to T-314).
+# docs/testing/test-catalog.md (T-311 to T-314 and T-327).
 #
 # A local registry has the image of this branch and two later versions of it: 99.1.0 adds a table,
 # and a migration of 99.2.0 fails. RabbitMQ and PostgreSQL run in the namespace omb-infra. The bridge
@@ -175,6 +175,25 @@ installer "$VERSION" omb-a install --answers "$WORK/external.ini" --yes >/dev/nu
 installer "$VERSION" omb-a status || fail "the status is not good"
 pass "T-311 administrator, route and status, and no password outside the Secret; a second run does not restart the bridge"
 
+step "T-327 The branding of the web UI, and the way back after a wrong setting"
+cp -r "$WORK/omb-installer-$VERSION/branding-example" "$WORK/brand"
+printf '[branding]\nfolder = brand\n' >> "$WORK/external.ini"
+branded() {
+  connect omb-a
+  curl -sf --noproxy '*' "$BASE/login" | grep -q "ACME Message Hub" || fail "the login page does not have the title of the branding"
+  curl -sf --noproxy '*' "$BASE/branding/assets/logo.svg" | cmp - dev/branding-example/logo.svg || fail "the logo is different"
+}
+installer "$VERSION" omb-a install --answers "$WORK/external.ini" --yes || fail "the installation failed"
+branded
+sed -i 's/primary: "#c8102e"/primary: red/' "$WORK/brand/branding.yml"
+if installer "$VERSION" omb-a install --answers "$WORK/external.ini" --yes --wait-minutes 1 > "$WORK/color.log" 2>&1; then fail "a wrong color is accepted"; fi
+tail -30 "$WORK/color.log"
+grep -q "omb.branding.colors.primary" "$WORK/color.log" || fail "the output does not name the wrong setting"
+grep -q "Version $VERSION runs again with its settings" "$WORK/color.log" || fail "the old settings are not back"
+branded
+sed -i 's/primary: red/primary: "#c8102e"/' "$WORK/brand/branding.yml"
+pass "T-327 title and logo from the ConfigMap, and the old branding runs again after a wrong color"
+
 step "T-312 A failed update goes back, and the next update works"
 connect omb-a
 old=$(bridge_image omb-a)
@@ -188,6 +207,7 @@ message omb-a 2
 installer 99.1.0 omb-a update --yes || fail "the update failed"
 [[ "$(bridge_image omb-a)" == *:99.1.0@sha256:* ]] || fail "the new version does not run"
 message omb-a 3
+branded
 if installer 99.1.0 omb-a install --answers "$WORK/external.ini" --yes --wait-minutes 1 >/dev/null; then :; else fail "a run after the update failed"; fi
 pass "T-312 a migration fails and version $VERSION runs again; then 99.1.0 runs with the same route"
 

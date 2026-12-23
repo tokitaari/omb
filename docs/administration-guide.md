@@ -419,6 +419,12 @@ refer to the [configuration reference](configuration-reference.md#dead-letters).
 
 ## Brand the web UI
 
+- With the installer `omb-install`, use a folder with your files (refer to the
+  [installation guide](installation-guide.md#use-your-own-branding)).
+- With the Ansible role `omb_rhel`, set `omb_branding_files` (refer to
+  [its README](../deploy/ansible/README.md#variables)).
+- With the Helm chart, do these steps:
+
 1. Make a ConfigMap with the files (logo, favicon, fonts, custom CSS), for example
    `kubectl create configmap omb-branding --from-file=logo.svg --from-file=favicon.svg`. All
    files together must be 1 MiB or less.

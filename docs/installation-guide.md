@@ -120,12 +120,12 @@ without a key. The identity is the release workflow. Before you use a version, v
 signature of the chart:
 
 ```sh
-cosign verify ghcr.io/tokitaari/charts/omb:0.4.1 \
+cosign verify ghcr.io/tokitaari/charts/omb:0.5.0 \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.4.1`, or in general:
+To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.5.0`, or in general:
 
 ```sh
 cosign verify ghcr.io/tokitaari/omb:<version> \
@@ -180,7 +180,7 @@ kubectl -n omb create secret generic omb-credentials \
 3. Install the chart:
 
 ```sh
-helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.4.1 -n omb \
+helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.5.0 -n omb \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml --wait
 ```
 
@@ -248,7 +248,7 @@ The role uses the same variable names as the RHEL role (`omb_version`, `omb_conf
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.1'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.5.0'
 ```
 
 2. Write the variables into your inventory (example in
@@ -339,7 +339,7 @@ You need these items:
 - An existing PostgreSQL, or the [CloudNativePG operator](#built-in-postgresql-cloudnativepg) in the
   cluster.
 
-1. Unpack `omb-installer-0.4.1.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
+1. Unpack `omb-installer-0.5.0.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
 2. Examine the cluster. This command changes nothing:
 
 ```sh
@@ -374,11 +374,14 @@ The answer file is the same as for [Linux](#install-without-questions). Use the 
 | `database-size` | Size of each database volume, for example `5Gi` |
 | `storage-class` | Storage class of the volumes. Without it, the cluster selects the class |
 
+For your own logo and colors, refer to [Use your own branding](#use-your-own-branding). The installer
+keeps the files in the ConfigMap `omb-branding`.
+
 For a cluster without internet access, copy the image to your registry with its digest. Then set
 `[images] bridge` in the answer file:
 
 ```sh
-skopeo copy --all docker://ghcr.io/tokitaari/omb:0.4.1 docker://registry.example.com/omb:0.4.1
+skopeo copy --all docker://ghcr.io/tokitaari/omb:0.5.0 docker://registry.example.com/omb:0.5.0
 ```
 
 ### Update and remove the bridge on Kubernetes
@@ -387,8 +390,8 @@ skopeo copy --all docker://ghcr.io/tokitaari/omb:0.4.1 docker://registry.example
 |---|---|
 | `./omb-install status --kubernetes` | Shows the version, the Helm release, and if the bridge and the database are ready |
 | `./omb-install update --kubernetes` | Installs the version of the archive with the current settings and passwords |
-| `./omb-install uninstall --kubernetes` | Removes the release and the passwords. The database cluster and the answers stay |
-| `./omb-install uninstall --kubernetes --delete-data` | Also deletes the database cluster and the answers. You must type the word `delete` |
+| `./omb-install uninstall --kubernetes` | Removes the release and the passwords. The database cluster, the answers and the branding stay |
+| `./omb-install uninstall --kubernetes --delete-data` | Also deletes the database cluster, the answers and the branding. You must type the word `delete` |
 
 - With CloudNativePG, `update` first writes a dump to the current folder of your computer. The
   dump contains the routes, the audit log and the IDs of delivered messages. Keep it in a safe
@@ -461,7 +464,7 @@ Do this on a computer with internet access:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-cosign verify-blob omb-installer-0.4.1.tar.gz --bundle omb-installer-0.4.1.tar.gz.sigstore.json \
+cosign verify-blob omb-installer-0.5.0.tar.gz --bundle omb-installer-0.5.0.tar.gz.sigstore.json \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -475,8 +478,8 @@ release, also from a mirror.
    with `sudo dnf install tar`, or [install over SSH](#install-from-an-admin-computer-over-ssh):
 
 ```sh
-tar -xzf omb-installer-0.4.1.tar.gz
-cd omb-installer-0.4.1
+tar -xzf omb-installer-0.5.0.tar.gz
+cd omb-installer-0.5.0
 ```
 
 2. Examine the host. This command changes nothing:
@@ -533,10 +536,43 @@ write them to a file on the host.
 | `[rabbitmq]` | `enabled`, `host`, `port`, `virtual-host`, `user`, `password-file` |
 | `[ibmmq]` | `enabled`, `connection`, `queue-manager`, `channel`, `user`, `password-file` |
 | `[web]` | `port`, `management-port`, `management-address`, `open-firewall`, `admin-user`, `admin-password-file` |
+| `[branding]` | `folder`: the folder with [your own branding](#use-your-own-branding) of the web UI |
 | `[images]` | `bridge`, `postgres`: image names in a registry mirror, without a tag |
 | `[secrets]` | One variable for each password of a named connection, for example `OMB_SMB_NAS_PASSWORD = passwords/nas` |
 
 A password cannot contain `${` or a line break.
+
+### Use your own branding
+
+The installer can set up your logo, colors and texts for the web UI. The steps are the same for Linux
+and Kubernetes.
+
+1. Copy the folder `branding-example` from the archive.
+2. Put your files into the copy: logo, favicon, fonts or a style sheet.
+3. Change `branding.yml` in the copy. Write each setting on its own line. The
+   [configuration reference](configuration-reference.md#branding-of-the-web-ui) explains all settings.
+4. Write the path of the folder into the answer file. A relative path starts at the answer file:
+
+```ini
+[branding]
+folder = my-branding
+```
+
+5. Run `omb-install install`. Without an answer file, the installer asks for the folder.
+
+- The installer does not use `assets-dir`, because it sets the location of the files itself.
+- The installer copies only `branding.yml` and the files that it names.
+- The installer stops before the first change when a file is missing or too large. The bridge
+  examines the colors and texts at its start. If one of them is not correct, the output shows the
+  setting.
+- On Linux, correct the setting and run the same command again. On Kubernetes, the old branding also
+  comes back automatically.
+- `update` keeps the branding. To change it, change the folder and run `install` again.
+- An answer file without a folder removes the branding. In the questions, an empty answer keeps the
+  branding, and `none` removes it.
+- With `--host` and an answer file, the folder is on the admin computer. With `--host` and questions,
+  the folder must be on the bridge host.
+- On Kubernetes, all files together must be 1 MiB or less.
 
 ### Change the settings
 
@@ -604,7 +640,7 @@ sudo ./omb-install uninstall
 ```
 
 The command removes the services, the containers, the images and the passwords, and closes the
-ports. The data stays: the database, `/etc/omb` and the dumps. A later `omb-install install` uses
+ports. The data stays: the database, `/etc/omb` with the branding, and the dumps. A later `omb-install install` uses
 this data again and asks for the passwords.
 
 To delete the data also, use this command:
@@ -622,6 +658,7 @@ the host.
 | Path | Content |
 |---|---|
 | `/etc/omb/application.yml` | Settings of the bridge. The installer writes this file again in each run |
+| `/etc/omb/branding/` | The files of your own branding |
 | `/var/lib/omb-installer/` | The answers, the installed version and the files of the version before, only for `root`. No passwords |
 | `/var/lib/omb/backup/` | The daily dumps of the database container, and one dump before each update |
 | `/var/log/omb-installer.log` | Output of the Ansible role, only for `root`. No passwords |
@@ -681,7 +718,7 @@ The role needs RHEL 9.5 or later, or RHEL 10 (Podman 5 or later).
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.4.1'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.5.0'
 ```
 
 2. Write your inventory (example in [deploy/ansible/README.md](../deploy/ansible/README.md#example)).
@@ -703,7 +740,7 @@ When RabbitMQ and IBM MQ are off, the image needs only PostgreSQL.
 2. Set `OMB_VERSION` to a released version and start the containers:
 
 ```sh
-OMB_VERSION=0.4.1
+OMB_VERSION=0.5.0
 docker network create omb-test
 docker run -d --name omb-db --network omb-test -e POSTGRES_DB=omb -e POSTGRES_USER=omb -e POSTGRES_PASSWORD=omb-secret postgres:18.7
 docker run -d --name omb --network omb-test -p 8080:8080 -p 8081:8081 \

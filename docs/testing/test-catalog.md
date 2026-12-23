@@ -2696,3 +2696,30 @@ The unit tests use a fake bridge host. Run them with
 - Classes: `deploy/installer/tests/test_omb_install.UpdateTest`, method `test_the_download_comes_before_the_stop_and_the_dump_after_it`, `test_omb_install.UninstallTest`, methods `test_the_word_to_type_is_clear` and `test_the_word_to_type_is_bold_and_red_only_in_a_terminal`, and `test_omb_install_kubernetes.KubernetesUpdateTest`, method `test_a_dump_and_the_new_version`.
 - Expected: the name of the dump has the old and the new version. It starts with `before-update-`, because the daily cleanup deletes files with the name `omb-*.dump`. The word to type is in quotes, and in a terminal it is bold and red.
 - First run: failed. The dump had only the old version in its name, and the word was part of the sentence.
+
+### T-322 The branding folder
+- Classes: `deploy/installer/tests/test_omb_install.BrandingFilesTest`, and `test_build_installer.BuildInstallerTest`, method `test_the_branding_example_is_ready_for_the_installer`.
+- Expected: the installer finds the files that `branding.yml` names, and reads only these files. It refuses a missing file, a path to a different folder, a file above the limit of the bridge, and settings outside `omb.branding`. The error shows the line or the file. The example in the archive is correct.
+- First run: failed. The installer did not know the section `[branding]`.
+
+### T-323 The branding on Linux
+- Classes: `deploy/installer/tests/test_omb_install.BrandingTest`, and `RemoteTest`, method `test_the_branding_goes_to_the_host`.
+- Expected: the role gets the files. The questions keep, change or remove the branding. An answer file without a folder removes it, and the plan shows this. An update keeps the branding, also after a failure. Over SSH, the files go to the host together with the installer. The saved answers do not have the new section, thus version 0.4 can read them.
+
+### T-324 The branding on Kubernetes
+- Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesBrandingTest`.
+- Expected: the files are in the ConfigMap `<release>-branding`, also binary files. A changed file starts a new pod. After a failure, the old files come back. More than 1 MiB is refused before the first change. `uninstall` keeps the files, and `--delete-data` deletes them.
+
+### T-325 The branding in the role and the chart
+- Classes: `deploy/ansible/tests/test_omb_rhel.QuadletUnitTest`, method `test_branding_files`, and `deploy/helm/omb/tests/test_chart.py`, method `test_branding_settings_become_omb_branding_and_files_come_from_a_configmap`.
+- Expected: the bridge reads `branding.yml` from the folder with the files. Without branding, the unit does not change. In the chart, `branding.settings` has priority.
+
+### T-326 Live check: the branding on a new server
+- Script: `MODE=branding e2e/installer-e2e.sh`. T-297, T-303 and T-304 also use the branding now.
+- Expected: the login page has the title and the logo of the example. A run without a change does not restart the bridge. A missing logo stops the run before the first change. A wrong color gives an error with the name of the setting. A run without the folder brings the default look back.
+- Result: passed on Rocky Linux 9.9 (x86_64, 2026-12-23). The test host is a container without SELinux.
+
+### T-327 Live check: the branding on Kubernetes
+- Script: `e2e/installer-kubernetes-e2e.sh`.
+- Expected: the login page has the title and the logo of the example. After a wrong color, the old branding runs again. An update keeps the branding.
+- Result: passed in a kind cluster (x86_64, 2026-12-23).

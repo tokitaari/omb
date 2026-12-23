@@ -340,7 +340,10 @@ class ChartTest(unittest.TestCase):
         self.assertEqual({"title": "ACME Message Hub", "colors": {"primary": "#c8102e"},
                           "environment": {"label": "PROD"}, "assets-dir": "/branding"}, config["omb"]["branding"])
         env = {e["name"]: e.get("value") for e in container(docs)["env"]}
-        self.assertIn("optional:file:/config/branding.yml", env["SPRING_CONFIG_ADDITIONAL_LOCATION"].split(","))
+        # T-325 The ConfigMap can have a file branding.yml. The settings of the chart come later, thus they have priority.
+        self.assertEqual(["application.yml", "/branding/branding.yml", "/config/branding.yml"],
+                         [p.replace("optional:file:", "").replace("/config/app", "app")
+                          for p in env["SPRING_CONFIG_ADDITIONAL_LOCATION"].split(",")])
         volumes = {v["name"]: v for v in deployment(docs)["spec"]["template"]["spec"]["volumes"]}
         self.assertEqual("omb-branding", volumes["branding"]["configMap"]["name"])
         mounts = {m["name"]: m for m in container(docs)["volumeMounts"]}

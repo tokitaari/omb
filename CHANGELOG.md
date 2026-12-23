@@ -20,6 +20,16 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The installer `omb-install` sets up the branding of the web UI on Linux and Kubernetes (#90). The
+  key `folder` in the new section `[branding]` of the answer file names a folder. It has
+  `branding.yml`, the logo and the other files. The installer also asks for it. The archive has an
+  example in `branding-example`.
+- The Ansible role `omb_rhel` has the variable `omb_branding_files` (#90). It copies `branding.yml` and
+  its files to the host.
+- The ConfigMap in `branding.existingConfigMap` of the Helm chart can have a file `branding.yml` with
+  the settings (#90).
+
 ## [0.4.1] - 2026-12-23
 
 ### Changed

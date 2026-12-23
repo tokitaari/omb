@@ -16,7 +16,10 @@ Network=omb.network
 PublishPort={{ omb_http_port }}:8080
 PublishPort={{ omb_management_address }}:{{ omb_management_port }}:8081
 Volume={{ omb_config_dir }}:/config:ro,Z
-Environment=SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/config/application.yml
+Environment=SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/config/application.yml{{ ',optional:file:/config/branding/branding.yml' if omb_branding_files else '' }}
+{% if omb_branding_files %}
+Environment=OMB_BRANDING_ASSETSDIR=/config/branding
+{% endif %}
 {% if omb_database == 'container' %}
 Environment=OMB_DB_URL=jdbc:postgresql://omb-postgres:5432/omb
 Environment=OMB_DB_USER=omb
