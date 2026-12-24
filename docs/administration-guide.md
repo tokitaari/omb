@@ -426,10 +426,11 @@ refer to the [configuration reference](configuration-reference.md#dead-letters).
 - With the Helm chart, do these steps:
 
 1. Make a ConfigMap with the files (logo, favicon, fonts, custom CSS), for example
-   `kubectl create configmap omb-branding --from-file=logo.svg --from-file=favicon.svg`. All
-   files together must be 1 MiB or less.
+   `kubectl create configmap omb-branding --from-file=logo.svg --from-file=favicon.svg`. Kubernetes
+   permits a maximum of 1 MiB of data in one ConfigMap.
 2. Set `branding.existingConfigMap` to the name of the ConfigMap. The chart mounts it read-only at
-   `/branding`.
+   `/branding`. If all files together have more than 1 MiB, make one ConfigMap for each file. Then set
+   the list `branding.existingConfigMaps`, for example `[omb-logo, omb-font]`.
 3. Write the `omb.branding` settings into `branding.settings` (refer to the
    [configuration reference](configuration-reference.md#branding-of-the-web-ui)).
 4. Deploy the change. A change to the settings restarts the pod.

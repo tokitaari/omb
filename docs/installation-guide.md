@@ -120,12 +120,12 @@ without a key. The identity is the release workflow. Before you use a version, v
 signature of the chart:
 
 ```sh
-cosign verify ghcr.io/tokitaari/charts/omb:0.5.0 \
+cosign verify ghcr.io/tokitaari/charts/omb:0.5.1 \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.5.0`, or in general:
+To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.5.1`, or in general:
 
 ```sh
 cosign verify ghcr.io/tokitaari/omb:<version> \
@@ -180,7 +180,7 @@ kubectl -n omb create secret generic omb-credentials \
 3. Install the chart:
 
 ```sh
-helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.5.0 -n omb \
+helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.5.1 -n omb \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml --wait
 ```
 
@@ -248,7 +248,7 @@ The role uses the same variable names as the RHEL role (`omb_version`, `omb_conf
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.5.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.5.1'
 ```
 
 2. Write the variables into your inventory (example in
@@ -339,7 +339,7 @@ You need these items:
 - An existing PostgreSQL, or the [CloudNativePG operator](#built-in-postgresql-cloudnativepg) in the
   cluster.
 
-1. Unpack `omb-installer-0.5.0.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
+1. Unpack `omb-installer-0.5.1.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
 2. Examine the cluster. This command changes nothing:
 
 ```sh
@@ -375,13 +375,13 @@ The answer file is the same as for [Linux](#install-without-questions). Use the 
 | `storage-class` | Storage class of the volumes. Without it, the cluster selects the class |
 
 For your own logo and colors, refer to [Use your own branding](#use-your-own-branding). The installer
-keeps the files in the ConfigMap `omb-branding`.
+keeps each file in its own ConfigMap (refer to [Limits for the files](#limits-for-the-files)).
 
 For a cluster without internet access, copy the image to your registry with its digest. Then set
 `[images] bridge` in the answer file:
 
 ```sh
-skopeo copy --all docker://ghcr.io/tokitaari/omb:0.5.0 docker://registry.example.com/omb:0.5.0
+skopeo copy --all docker://ghcr.io/tokitaari/omb:0.5.1 docker://registry.example.com/omb:0.5.1
 ```
 
 ### Update and remove the bridge on Kubernetes
@@ -464,7 +464,7 @@ Do this on a computer with internet access:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-cosign verify-blob omb-installer-0.5.0.tar.gz --bundle omb-installer-0.5.0.tar.gz.sigstore.json \
+cosign verify-blob omb-installer-0.5.1.tar.gz --bundle omb-installer-0.5.1.tar.gz.sigstore.json \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -478,8 +478,8 @@ release, also from a mirror.
    with `sudo dnf install tar`, or [install over SSH](#install-from-an-admin-computer-over-ssh):
 
 ```sh
-tar -xzf omb-installer-0.5.0.tar.gz
-cd omb-installer-0.5.0
+tar -xzf omb-installer-0.5.1.tar.gz
+cd omb-installer-0.5.1
 ```
 
 2. Examine the host. This command changes nothing:
@@ -551,6 +551,8 @@ and Kubernetes.
 2. Put your files into the copy: logo, favicon, fonts or a style sheet.
 3. Change `branding.yml` in the copy. Write each setting on its own line. The
    [configuration reference](configuration-reference.md#branding-of-the-web-ui) explains all settings.
+   For more changes, use the examples in `custom.css` (refer to
+   [Custom style sheet](configuration-reference.md#custom-style-sheet)).
 4. Write the path of the folder into the answer file. A relative path starts at the answer file:
 
 ```ini
@@ -572,7 +574,73 @@ folder = my-branding
   branding, and `none` removes it.
 - With `--host` and an answer file, the folder is on the admin computer. With `--host` and questions,
   the folder must be on the bridge host.
-- On Kubernetes, all files together must be 1 MiB or less.
+- Each file has a maximum size. Refer to the next section.
+
+#### Limits for the files
+
+The limits are the same on Linux and Kubernetes. They are for each file:
+
+| File | Maximum size | Formats |
+|---|---|---|
+| Logo, also for dark mode and the footer | 512 KB | `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp` |
+| Favicon | 512 KB | `.svg`, `.png`, `.ico` |
+| Font, regular or bold | 1024 KB (1 MiB) | `.woff2`, `.woff` |
+| Style sheet | 256 KB | `.css` |
+
+There is no limit for the sum of the files. The bridge refuses a larger file, because large files make
+the login page slow. You cannot change these limits.
+
+On Kubernetes, the installer stores the files in ConfigMaps. Kubernetes permits a maximum of 1 MiB of
+data in one ConfigMap. Thus the installer makes one ConfigMap for each file:
+
+| ConfigMap | Content |
+|---|---|
+| `omb-branding` | `branding.yml` |
+| `omb-branding-<10 characters>` | One logo, font or other file. The installer calculates the characters from the file name |
+
+- The first part of the name is the name of the Helm release (`--release`, default `omb`).
+- The pod shows all files together in the folder `/branding`.
+- When you remove a file from `branding.yml`, the next `install` also deletes its ConfigMap.
+- Version 0.5.0 kept all files in one ConfigMap, thus the sum had a limit of 1 MiB. `update` moves the
+  files into the new ConfigMaps.
+
+This command shows the ConfigMaps:
+
+```sh
+kubectl get configmaps --namespace omb --selector app.kubernetes.io/component=branding
+```
+
+If you use the Helm chart without the installer, make the ConfigMaps yourself. Refer to
+[Brand the web UI](administration-guide.md#brand-the-web-ui).
+
+If a file is too large, make it smaller:
+
+1. Use SVG for the logos. If you have only a PNG or JPEG file, decrease its width and change it to
+   WebP. The web UI shows a logo in a small size, so a width of 600 pixels is sufficient. The command
+   `cwebp` is in the package `webp` (Ubuntu, Homebrew) or `libwebp-tools` (RHEL, Rocky, Alma):
+
+```sh
+cwebp -q 90 -resize 600 0 logo.png -o logo.webp
+```
+
+2. Make a WOFF2 file from each font, with only the necessary characters. This example keeps the
+   characters of most European languages with Latin letters. Make sure that the license of the font
+   permits this change:
+
+```sh
+python3 -m pip install 'fonttools[woff]'
+pyftsubset Inter-Regular.ttf --layout-features='*' --flavor=woff2 \
+  --unicodes='U+0020-007E,U+00A0-017F,U+2010-2026,U+20AC' --output-file=inter-regular.woff2
+```
+
+3. Write the new file names into `branding.yml`.
+4. Examine the size. This command changes nothing:
+
+```sh
+./omb-install check --kubernetes --answers answers.ini
+```
+
+In a test, step 2 made a font of 400 KB smaller than 30 KB.
 
 ### Change the settings
 
@@ -718,7 +786,7 @@ The role needs RHEL 9.5 or later, or RHEL 10 (Podman 5 or later).
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.5.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.5.1'
 ```
 
 2. Write your inventory (example in [deploy/ansible/README.md](../deploy/ansible/README.md#example)).
@@ -740,7 +808,7 @@ When RabbitMQ and IBM MQ are off, the image needs only PostgreSQL.
 2. Set `OMB_VERSION` to a released version and start the containers:
 
 ```sh
-OMB_VERSION=0.5.0
+OMB_VERSION=0.5.1
 docker network create omb-test
 docker run -d --name omb-db --network omb-test -e POSTGRES_DB=omb -e POSTGRES_USER=omb -e POSTGRES_PASSWORD=omb-secret postgres:18.7
 docker run -d --name omb --network omb-test -p 8080:8080 -p 8081:8081 \

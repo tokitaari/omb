@@ -20,6 +20,21 @@ change.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-23
+
+### Added
+- The Helm chart has the list `branding.existingConfigMaps` for branding files in more than one
+  ConfigMap (#92).
+- The file `custom.css` in `branding-example` has nine examples (#92). Three of them are a wider page, a
+  larger logo and different colors. The configuration reference explains the examples and the variables.
+
+### Changed
+- On Kubernetes, `omb-install` makes one ConfigMap for each branding file (#92). Before, all files
+  together had a limit of 1 MiB. Now only the limit of each file applies. `update` moves the files of
+  version 0.5.0 into the new ConfigMaps.
+- The installation guide explains the ConfigMaps and the limits of the branding files (#92). It also
+  gives the commands that make large logos and fonts smaller.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added
@@ -994,7 +1009,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.5.0...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.5.1...HEAD
+[0.5.1]: https://github.com/tokitaari/omb/compare/0.5.0...0.5.1
 [0.5.0]: https://github.com/tokitaari/omb/compare/0.4.1...0.5.0
 [0.4.1]: https://github.com/tokitaari/omb/compare/0.4.0...0.4.1
 [0.4.0]: https://github.com/tokitaari/omb/compare/0.3.10...0.4.0

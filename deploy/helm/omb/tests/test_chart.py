@@ -350,6 +350,21 @@ class ChartTest(unittest.TestCase):
         self.assertEqual("/branding", mounts["branding"]["mountPath"])
         self.assertTrue(mounts["branding"]["readOnly"])
 
+    # T-329 One ConfigMap per file: the limit of 1 MiB is then for each file.
+    def test_branding_files_come_from_more_than_one_configmap(self):
+        for first in ([], ["omb-branding"]):
+            with self.subTest(first):
+                docs = render("branding.existingConfigMaps={omb-logo,omb-font}",
+                              *["branding.existingConfigMap=" + name for name in first])
+                volumes = {v["name"]: v for v in deployment(docs)["spec"]["template"]["spec"]["volumes"]}
+                self.assertEqual([{"configMap": {"name": name}} for name in first + ["omb-logo", "omb-font"]],
+                                 volumes["branding"]["projected"]["sources"])
+                self.assertIn("/branding", [m["mountPath"] for m in container(docs)["volumeMounts"]])
+                config = yaml.safe_load(docs[("ConfigMap", "omb")]["data"]["branding.yml"])
+                self.assertEqual("/branding", config["omb"]["branding"]["assets-dir"])
+                env = {e["name"]: e.get("value") for e in container(docs)["env"]}
+                self.assertIn("/branding/branding.yml", env["SPRING_CONFIG_ADDITIONAL_LOCATION"])
+
     def test_web_ui_and_management_use_separate_ports(self):
         """T-163: the ingress gets port http only; probes and metrics stay on port management."""
         docs = render()

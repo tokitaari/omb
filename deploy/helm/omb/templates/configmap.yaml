@@ -7,9 +7,9 @@ metadata:
 data:
   application.yml: |
     {{- .Values.config | nindent 4 }}
-  {{- if or .Values.branding.settings .Values.branding.existingConfigMap }}
+  {{- if or .Values.branding.settings (include "omb.brandingConfigMaps" .) }}
   {{- $branding := deepCopy (.Values.branding.settings | default dict) }}
-  {{- if .Values.branding.existingConfigMap }}
+  {{- if include "omb.brandingConfigMaps" . }}
   {{- $_ := set $branding "assets-dir" "/branding" }}
   {{- end }}
   branding.yml: |

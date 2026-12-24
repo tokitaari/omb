@@ -1,2 +1,42 @@
-/* Example of an extra style sheet: a thin brand-colored line under the navigation bar. */
+/* Example of an extra style sheet. The bridge loads it last, thus it can change all parts of the web UI.
+   First use the settings in branding.yml. They are for the logo, the main colors, the font and the texts.
+   The original style sheet is at /css/omb.css on your bridge.
+
+   Example 1 is active. The other examples are comments. To use one, write the end of the comment at the
+   end of its first line, as in example 1. Then delete its last line. */
+
+/* 1. A thin line in the brand color below the navigation bar. */
 .nav { border-bottom: 3px solid var(--primary); }
+
+/* 2. A wider page. The default is 1200px.
+main { max-width: 1500px; }
+*/
+
+/* 3. A larger logo in the navigation bar and on the login page. The defaults are 28px and 48px.
+.nav .logo { height: 40px; max-width: 280px; }
+.login .logo { max-height: 72px; max-width: 300px; }
+*/
+
+/* 4. Square buttons, cards and input fields.
+.button, .card, .flash, .login input, .login .logo-band { border-radius: 0; }
+*/
+
+/* 5. Tables with less space between the lines.
+th, td { padding: 4px 8px; }
+*/
+
+/* 6. Different colors for the borders and the status "up" in light mode.
+:root { --line: #b8c2d0; --ok: #00695c; }
+*/
+
+/* 7. The same colors in dark mode, for "mode: auto" in branding.yml.
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --line: #46536a; --ok: #5fd4c4; } }
+*/
+
+/* 8. The same colors in dark mode, for "mode: dark" in branding.yml.
+:root[data-theme=dark] { --line: #46536a; --ok: #5fd4c4; }
+*/
+
+/* 9. The footer on the left side.
+.footer { justify-content: flex-start; }
+*/

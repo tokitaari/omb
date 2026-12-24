@@ -2708,7 +2708,7 @@ The unit tests use a fake bridge host. Run them with
 
 ### T-324 The branding on Kubernetes
 - Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesBrandingTest`.
-- Expected: the files are in the ConfigMap `<release>-branding`, also binary files. A changed file starts a new pod. After a failure, the old files come back. More than 1 MiB is refused before the first change. `uninstall` keeps the files, and `--delete-data` deletes them.
+- Expected: `branding.yml` is in the ConfigMap `<release>-branding`, and each other file is in its own ConfigMap, also binary files. A changed file starts a new pod. After a failure, the old files come back. `uninstall` keeps the files, and `--delete-data` deletes them.
 
 ### T-325 The branding in the role and the chart
 - Classes: `deploy/ansible/tests/test_omb_rhel.QuadletUnitTest`, method `test_branding_files`, and `deploy/helm/omb/tests/test_chart.py`, method `test_branding_settings_become_omb_branding_and_files_come_from_a_configmap`.
@@ -2723,3 +2723,21 @@ The unit tests use a fake bridge host. Run them with
 - Script: `e2e/installer-kubernetes-e2e.sh`.
 - Expected: the login page has the title and the logo of the example. After a wrong color, the old branding runs again. An update keeps the branding.
 - Result: passed in a kind cluster (x86_64, 2026-12-23).
+
+### T-328 One ConfigMap for each branding file
+- Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesBrandingTest`.
+- Expected: two fonts of 1 MiB each are permitted. One file with more than 1 MiB is refused before the first change. The ConfigMap of a removed file goes away. An update moves the files of version 0.5.0 out of their one ConfigMap. After a failed update, this one ConfigMap comes back.
+
+### T-329 Branding files from more than one ConfigMap in the chart
+- Class: `deploy/helm/omb/tests/test_chart.py`, method `test_branding_files_come_from_more_than_one_configmap`.
+- Expected: the pod mounts all ConfigMaps of `branding.existingConfigMaps` together at `/branding`, with and without `branding.existingConfigMap`.
+
+### T-330 Live check: two fonts of 1 MiB each on Kubernetes
+- Script: `e2e/installer-kubernetes-e2e.sh`.
+- Expected: the web UI gives both fonts without a change. An installation without the fonts deletes their ConfigMaps.
+- Result: passed in a kind cluster (x86_64, 2026-12-23). In the same cluster, a manual test updated the published version 0.5.0. The files moved into the new ConfigMaps. After a failed update, the one ConfigMap of 0.5.0 came back.
+
+### T-331 The examples for the custom style sheet
+- Class: `BrandingTest`, method `customCssExamplesMatchTheOriginalStyleSheet`.
+- Expected: `dev/branding-example/custom.css` uses only classes and variables of the original style sheet. Each example that is not active is one comment with its own last line.
+- Browser check: all examples together changed the login page and the overview as described, in light and dark mode (Chromium, 2026-12-23).
