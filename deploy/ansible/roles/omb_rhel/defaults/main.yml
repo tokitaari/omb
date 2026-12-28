@@ -1,7 +1,7 @@
 ---
 # Image and version of the bridge. The version follows the collection's version.
 omb_image: ghcr.io/tokitaari/omb
-omb_version: "0.5.1"
+omb_version: "0.6.0"
 
 # Install podman and container-selinux with dnf. Set it to false on a host without package source where
 # the packages are installed.
@@ -22,7 +22,7 @@ omb_environment: {}
 # OMB_SMB_NAS_PASSWORD). Keep the values in Ansible Vault. The role adds OMB_DB_PASSWORD from omb_database_password.
 omb_secrets: {}
 
-# Database: "external" (an existing PostgreSQL) or "container" (PostgreSQL as a second Quadlet
+# Database: "external" (an existing PostgreSQL) or "container" (PostgreSQL as a second
 # container on this host, with a volume and a daily dump).
 omb_database: external
 omb_database_url: jdbc:postgresql://localhost:5432/omb

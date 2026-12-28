@@ -1,8 +1,9 @@
-"""Unit tests of the installer omb-install (T-282 to T-290, T-299 to T-301, T-322 and T-323 in docs/testing/test-catalog.md).
+"""Unit tests of the installer omb-install (T-282 to T-290, T-299 to T-301, T-322, T-323, T-333 and T-334 in docs/testing/test-catalog.md).
 
-The tests use a fake bridge host. They need Python 3.9 or later, but no SSH, Podman or Ansible.
+The tests use a fake bridge host. The code of the installer runs with Python 3.6. The tests need Python 3.9 or later, but no SSH, Podman or Ansible.
 Run with: python3 -m unittest discover -s deploy/installer/tests
 """
+import ast
 import contextlib
 import glob
 import hashlib
@@ -113,7 +114,8 @@ class FakeSystem:
         if cmd[:2] == ["systemctl", "stop"] and cmd[2] == "omb.service":
             self.active = self.looping = False
         if cmd[:2] == ["systemctl", "start"]:
-            image = re.search("Image=(.*)", self.read("etc/containers/systemd/omb.container")).group(1)
+            unit = "etc/systemd/system/omb.service" if self.version_8() else "etc/containers/systemd/omb.container"
+            image = re.search("Image=(.*)", self.read(unit)).group(1)
             self.active, self.looping = image not in self.broken, image in self.broken
             return Result(0 if self.active else 1)
         if cmd[1:3] in (["network", "exists"], ["container", "exists"]):
@@ -134,6 +136,9 @@ class FakeSystem:
     def read(self, name):
         with open(os.path.join(self.folder, name)) as f:
             return f.read()
+
+    def version_8(self):
+        return 'VERSION_ID="8.' in self.read("etc/os-release")
 
     def pipe(self, cmd, source=None, target=None):
         """The dump of the database and its check."""
@@ -186,6 +191,10 @@ class FakeSystem:
             files["etc/containers/systemd/omb-postgres.container"] = "Image=%s\n" % variables["omb_postgres_image"]
             files["etc/containers/systemd/omb-postgres.volume"] = "[Volume]\n"
             files["etc/systemd/system/omb-postgres-backup.timer"] = "[Timer]\n"
+        if self.version_8():
+            # The role writes normal services, because Podman 4.9 has no Quadlet for cgroups v1.
+            files = {re.sub(r"^etc/containers/systemd/(.*)\.container$", r"etc/systemd/system/\1.service", name): text
+                     for name, text in files.items() if not name.endswith((".network", ".volume"))}
         shutil.rmtree(os.path.join(self.folder, "etc/omb/branding"), ignore_errors=True)
         files.update({"etc/omb/branding/" + name: content.decode() for name, content in self.branding.items()})
         for name, text in files.items():
@@ -372,9 +381,10 @@ class CheckTest(HostTest):
         def os_release(text):
             return lambda: self.write_root("etc/os-release", text)
         for name, change, message in (
-                ("other system", os_release('ID=fedora\nNAME=Fedora\nVERSION_ID=41\n'), "version 9 or 10"),
-                ("major 8", os_release('ID="rhel"\nVERSION_ID="8.10"\n'), "needs RHEL, Rocky Linux or AlmaLinux, version 9 or 10"),
-                ("major 11", os_release('ID="rhel"\nVERSION_ID="11.0"\n'), "version 9 or 10"),
+                ("other system", os_release('ID=fedora\nNAME=Fedora\nVERSION_ID=41\n'), "version 8, 9 or 10"),
+                ("major 7", os_release('ID="rhel"\nVERSION_ID="7.9"\n'), "needs RHEL, Rocky Linux or AlmaLinux, version 8, 9 or 10"),
+                ("8.9", os_release('ID="rocky"\nVERSION_ID="8.9"\n'), "8.10 is necessary"),
+                ("major 11", os_release('ID="rhel"\nVERSION_ID="11.0"\n'), "version 8, 9 or 10"),
                 ("9.4", os_release('ID="almalinux"\nVERSION_ID="9.4"\n'), "9.5 or later"),
                 ("processor", lambda: setattr(self.system, "arch", "s390x"), "processor type s390x"),
                 ("podman", lambda: setattr(self.system, "podman_version", "4.9.4"), "version 5 or later"),
@@ -635,6 +645,132 @@ class UbuntuTest(HostTest):
                           "ufw --force route delete allow from 10.89.0.0/24",
                           "ufw --force route delete allow to 10.89.0.0/24 port 8080 proto tcp",
                           "ufw --force route delete allow to 10.89.0.0/24 port 8081 proto tcp"], self.deletions())
+
+
+class Version8Test(HostTest):
+    """T-333: version 8 has Podman 4.9 and normal systemd services in the place of Quadlet."""
+
+    def setUp(self):
+        super().setUp()
+        self.write_root("etc/os-release", ROCKY.replace("9.9", "8.10"))
+        self.system.packages.add("podman-plugins")
+        self.system.podman_version = "4.9.4-rhel"
+
+    def exists(self, name):
+        return os.path.exists(os.path.join(self.root, name))
+
+    def test_a_correct_host(self):
+        for system in ("rhel", "rocky", "almalinux"):
+            with self.subTest(system):
+                self.write_root("etc/os-release", 'ID="%s"\nVERSION_ID="8.10"\n' % system)
+                self.installer().check()
+                self.assertNotIn("ERROR", self.terminal.output())
+                self.assertIn("OK    Podman 4.9.4", self.terminal.output())
+
+    def test_an_older_podman_is_refused(self):
+        # A different stream of the module container-tools has an older Podman.
+        self.system.podman_version = "4.0.2"
+        with self.assertRaisesRegex(InstallError, "Nothing changed"):
+            self.installer().check()
+        self.assertIn("Podman 4.0.2: version 4.9 or later is necessary", self.terminal.output())
+
+    def test_the_names_of_the_containers_need_a_package(self):
+        self.system.packages.clear()
+        self.install()
+        self.assertIn(["dnf", "-y", "install", "podman", "podman-plugins", "container-selinux", "ansible-core"], self.system.calls)
+
+    def test_ansible_uses_the_python_with_the_modules_of_the_system(self):
+        self.assertEqual("/usr/libexec/platform-python", self.install()[2]["ansible_python_interpreter"])
+        self.setUp()
+        self.write_root("etc/os-release", ROCKY)
+        self.system.podman_version = "5.8.2"
+        self.assertNotIn("ansible_python_interpreter", self.install()[2])
+
+    def test_a_failed_update_goes_back(self):
+        self.install()
+        before = self.system.read("etc/systemd/system/omb.service")
+        self.write_release("0.5.0")
+        self.system.role_code = 2
+        with self.assertRaisesRegex(InstallError, "0.5.0 failed.*0.4.0 runs again"):
+            self.installer().update(yes=True)
+        self.assertEqual(before, self.system.read("etc/systemd/system/omb.service"))
+
+    def test_an_update_needs_the_old_image(self):
+        self.install()
+        self.write_release("0.5.0")
+        self.system.images.clear()
+        with self.assertRaisesRegex(InstallError, "Nothing changed"):
+            self.installer().update(yes=True)
+
+    def test_uninstall_removes_the_services(self):
+        self.install()
+        self.write_root("etc/systemd/system/omb-other.service", "x")
+        self.installer().uninstall(yes=True)
+        for service in ("omb.service", "omb-postgres.service"):
+            self.assertFalse(self.exists("etc/systemd/system/" + service))
+            self.assertIn(["systemctl", "disable", service], self.system.calls)
+        self.assertTrue(self.exists("etc/systemd/system/omb-other.service"))
+        self.assertEqual(set(), self.system.images)
+
+    def test_a_service_of_the_ansible_role_is_not_changed(self):
+        self.write_root("etc/systemd/system/omb.service", "x")
+        with self.assertRaisesRegex(InstallError, "without this installer"):
+            self.installer().check()
+
+
+class StartTest(unittest.TestCase):
+    """T-334: the start file finds Python, and the code has only the syntax of Python 3.6 (version 8)."""
+
+    SOURCE = os.path.join(HERE, "..")
+
+    def test_the_syntax_of_python_3_6(self):
+        for name in ("omb_install.py", "omb_install_kubernetes.py"):
+            with open(os.path.join(self.SOURCE, name), encoding="utf-8") as f:
+                text = f.read()
+            ast.parse(text, feature_version=(3, 6))
+            # Python 3.6 does not have these arguments.
+            self.assertFalse(re.findall(r"\btext=True|capture_output=|add_subparsers\(.*required", text), name)
+
+    def start(self, path, programs):
+        return subprocess.run([shutil.which("sh"), path, "--help"], env={"PATH": programs}, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True)
+
+    def test_the_start_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("dirname", "readlink"):
+                os.symlink(shutil.which(name), os.path.join(folder, name))
+            os.symlink(sys.executable, os.path.join(folder, "python3"))
+            link = os.path.join(folder, "omb-install")
+            os.symlink(os.path.abspath(os.path.join(self.SOURCE, "omb-install")), link)
+            result = self.start(link, folder)
+            self.assertEqual((0, ""), (result.returncode, result.stderr))
+            self.assertIn("usage: omb-install", result.stdout)
+
+    def test_an_error_of_the_kubernetes_part_has_no_stack_trace(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("omb-install", "omb_install.py", "omb_install_kubernetes.py"):
+                shutil.copy(os.path.join(self.SOURCE, name), folder)
+            with open(os.path.join(folder, "release.json"), "w") as f:
+                json.dump({"version": "0.4.0", "images": {}}, f)
+            os.makedirs(os.path.join(folder, "chart"))
+            programs = os.path.join(folder, "bin")
+            os.makedirs(programs)
+            os.symlink(sys.executable, os.path.join(programs, "python3"))
+            for name in ("dirname", "readlink"):
+                os.symlink(shutil.which(name), os.path.join(programs, name))
+            result = subprocess.run([shutil.which("sh"), os.path.join(folder, "omb-install"), "check", "--kubernetes"],
+                                    env={"PATH": programs}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+            self.assertEqual(1, result.returncode)
+            self.assertTrue(result.stderr.startswith("ERROR: "), result.stderr)
+            self.assertFalse(os.path.exists(os.path.join(folder, "__pycache__")))
+
+    @unittest.skipIf(os.path.exists("/usr/libexec/platform-python"), "this host always has Python")
+    def test_without_python(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("dirname", "readlink"):
+                os.symlink(shutil.which(name), os.path.join(folder, name))
+            result = self.start(os.path.join(self.SOURCE, "omb-install"), folder)
+            self.assertEqual((1, "ERROR: Python 3 is necessary\n"), (result.returncode, result.stderr))
 
 
 class SecondRunTest(HostTest):
@@ -1255,7 +1391,7 @@ class RemoteTest(HostTest):
         run = ssh.remote("omb-install install")[0]
         self.assertIn("-t", run)
         self.assertEqual("admin@bridge01", run[-2])
-        self.assertEqual("sudo python3 /var/tmp/omb-installer.Ab12Cd34/omb-install install", run[-1])
+        self.assertEqual("sudo sh /var/tmp/omb-installer.Ab12Cd34/omb-install install", run[-1])
         self.assertEqual({"omb-install", "release.json", "images", "images/bridge.tar"}, {f[0] for f in ssh.files})
         self.assertEqual({(0, "")}, {f[1:] for f in ssh.files})
         # Also after a failure, the folder goes away.
@@ -1319,7 +1455,7 @@ class RemoteTest(HostTest):
         self.assertNotIn("secret", json.dumps(ssh.commands))
         (_, copied), (run, data) = ssh.inputs
         self.assertNotIn("admin.txt", copied)
-        self.assertIn("sudo -S -p '' python3", run)
+        self.assertIn("sudo -S -p '' sh ", run)
         self.assertIn("--yes --passwords-stdin", run)
         self.assertEqual(["sudo-secret", {"ADMIN_PASSWORD": "admin-secret"}],
                          [data.split("\n")[0], json.loads(data.split("\n")[1])])
@@ -1327,7 +1463,7 @@ class RemoteTest(HostTest):
     def test_sudo_without_password(self):
         ssh = FakeSsh()
         self.execute(ssh, "install", Answers(CONTAINER), {"ADMIN_PASSWORD": "a"}, True, terminal=FakeTerminal(interactive=False))
-        self.assertIn("sudo -n python3", ssh.inputs[-1][0])
+        self.assertIn("sudo -n sh ", ssh.inputs[-1][0])
         self.assertEqual({"ADMIN_PASSWORD": "a"}, json.loads(ssh.inputs[-1][1]))
 
     def test_update_and_uninstall(self):
@@ -1335,7 +1471,7 @@ class RemoteTest(HostTest):
         ssh = FakeSsh()
         self.execute(ssh, "update", yes=True, options=["--allow-older"], terminal=FakeTerminal(interactive=False))
         self.assertIn(("images/bridge.tar", 0, ""), ssh.files)
-        self.assertEqual("sudo -n python3 /var/tmp/omb-installer.Ab12Cd34/omb-install update --allow-older --yes", ssh.inputs[-1][0])
+        self.assertEqual("sudo -n sh /var/tmp/omb-installer.Ab12Cd34/omb-install update --allow-older --yes", ssh.inputs[-1][0])
         self.assertEqual("", ssh.inputs[-1][1])
         ssh = FakeSsh()
         self.execute(ssh, "uninstall", options=["--delete-data"])

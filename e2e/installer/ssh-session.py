@@ -20,7 +20,7 @@ def session(args, replies, timeout=600):
     print("\n$ omb-install " + " ".join(args), flush=True)
     pid, terminal = pty.fork()
     if pid == 0:
-        os.execv(sys.executable, [sys.executable, program] + args)
+        os.execv(program, [program] + args)
     output, position, replies, end = "", 0, list(replies), time.time() + timeout
     while time.time() < end:
         if not select.select([terminal], [], [], 1)[0]:

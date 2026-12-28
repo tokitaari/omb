@@ -1,10 +1,11 @@
 """Render tests for the Ansible role tokitaari.omb.omb_rhel (Podman Quadlet units for RHEL 9).
 
 Run: python3 -m unittest discover -s deploy/ansible/tests (needs jinja2 and pyyaml; ansible-lint
-is used when installed). See docs/testing/test-catalog.md (T-179).
+is used when installed). See docs/testing/test-catalog.md (T-179 and T-332).
 """
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -31,7 +32,7 @@ def defaults():
 
 def render(template, **overrides):
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(os.path.join(ROLE, "templates")),
-                             undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
+                             undefined=jinja2.StrictUndefined, trim_blocks=True, keep_trailing_newline=True)
     values = defaults()
     values.update(overrides)
     # Resolve defaults that refer to other variables, as Ansible does.
@@ -40,6 +41,14 @@ def render(template, **overrides):
             if isinstance(value, str) and "{{" in value:
                 values[key] = env.from_string(value).render(**values)
     return env.get_template(template).render(**values)
+
+
+def podman_run(unit):
+    """The arguments of "podman run" as systemd gives them to Podman."""
+    command = re.search(r"(?ms)^ExecStart=(.*?[^\\])$", unit).group(1).replace("\\\n", " ")
+    words = shlex.split(command)
+    assert not [w for w in words if re.search(r"(?<!%)%(%%)*[^%]", w.replace("%t/%n", ""))], words
+    return [w.replace("%%", "%").replace("$$", "$") for w in words]
 
 
 def lines(unit):
@@ -155,8 +164,10 @@ class QuadletUnitTest(unittest.TestCase):
         task = tasks["Start the database"]
         # Ansible has the filters selectattr and map from Jinja.
         env = jinja2.nativetypes.NativeEnvironment()
-        for changed, expected in (("omb-postgres.container", "restarted"), ("omb.container", "started")):
-            results = [{"item": i, "changed": i == changed} for i in ("omb.container", "omb-postgres.container")]
+        for changed, expected in (("omb-postgres.container", "restarted"), ("omb.container", "started"),
+                                  ("omb-postgres.service", "restarted"), ("omb.service", "started")):
+            kind = changed.split(".")[1]
+            results = [{"item": i + "." + kind, "changed": i + "." + kind == changed} for i in ("omb", "omb-postgres")]
             units = env.from_string(task["vars"]["omb_changed_units"]).render(omb_units={"results": results})
             state = env.from_string(task["ansible.builtin.systemd_service"]["state"]).render(omb_changed_units=units)
             self.assertEqual(expected, state)
@@ -167,7 +178,7 @@ class QuadletUnitTest(unittest.TestCase):
             tasks = yaml.safe_load(f)
         names = [t["name"] for t in tasks]
         rules = names.index("Let the containers of the bridge through ufw")
-        self.assertLess(names.index("Generate the services from the Quadlet units"), names.index("Start the container network"))
+        self.assertLess(names.index("Load the units"), names.index("Start the container network"))
         self.assertLess(names.index("Start the container network"), rules)
         self.assertLess(rules, names.index("Start the database"))
         for task in tasks[names.index("Start the container network"):rules + 1]:
@@ -221,7 +232,7 @@ class QuadletUnitTest(unittest.TestCase):
         reset = names.index("Forget the failed starts of an earlier run")
         self.assertEqual("systemctl reset-failed omb.service omb-postgres.service", tasks[reset]["ansible.builtin.command"])
         self.assertIs(False, tasks[reset]["failed_when"])
-        self.assertLess(names.index("Generate the services from the Quadlet units"), reset)
+        self.assertLess(names.index("Load the units"), reset)
         self.assertLess(reset, names.index("Start the database"))
 
     def test_a_bridge_that_the_role_started_does_not_start_again(self):
@@ -232,6 +243,80 @@ class QuadletUnitTest(unittest.TestCase):
         with open(os.path.join(ROLE, "handlers", "main.yml")) as f:
             handlers = {h["name"]: h for h in yaml.safe_load(f)}
         self.assertEqual("omb_started is not changed", handlers["Restart omb"]["when"])
+
+    # T-332
+    def test_version_8_has_normal_services(self):
+        # Quadlet needs cgroups v2, and Podman 4.9 does not know Notify=healthy.
+        unit = render("omb.service.j2", omb_database="container", omb_secrets={"RABBITMQ_PASSWORD": "s3cret"},
+                      omb_branding_files=[{"src": "x", "dest": "branding.yml"}])
+        self.assertNotIn("s3cret", unit)
+        arguments = podman_run(unit)
+        for expected in ("--read-only", "--cap-drop=all", "--security-opt=no-new-privileges", "--tmpfs=/tmp",
+                         "--volume=/etc/omb:/config:ro,Z", "--log-driver=journald", "--network=omb", "--name=omb",
+                         "--publish=8080:8080", "--publish=127.0.0.1:8081:8081", "--health-on-failure=kill",
+                         "--label=io.containers.autoupdate=registry", "--env=OMB_BRANDING_ASSETSDIR=/config/branding",
+                         "--env=OMB_DB_URL=jdbc:postgresql://omb-postgres:5432/omb",
+                         "--secret=omb-db-password,type=env,target=OMB_DB_PASSWORD",
+                         "--secret=omb-rabbitmq-password,type=env,target=RABBITMQ_PASSWORD"):
+            self.assertIn(expected, arguments)
+        self.assertEqual("ghcr.io/tokitaari/omb:" + pom_version(), arguments[-1])
+        # The installer reads the image from this line, as in the Quadlet unit.
+        self.assertIn("Image=" + arguments[-1], lines(unit))
+        for expected in ("Requires=omb-postgres.service", "Restart=always", "WantedBy=multi-user.target", "TimeoutStartSec=300"):
+            self.assertIn(expected, lines(unit))
+
+    # T-332
+    def test_both_kinds_of_units_have_the_same_settings(self):
+        values = {"omb_database": "container", "omb_secrets": {"RABBITMQ_PASSWORD": "x"}, "omb_environment": {"RABBITMQ_HOST": "r"},
+                  "omb_branding_files": [{"src": "x", "dest": "branding.yml"}]}
+        options = {"Environment": "env", "Secret": "secret", "PublishPort": "publish", "Volume": "volume", "Tmpfs": "tmpfs",
+                   "Network": "network", "HealthInterval": "health-interval", "HealthTimeout": "health-timeout",
+                   "HealthRetries": "health-retries", "HealthStartPeriod": "health-start-period", "HealthCmd": "health-cmd",
+                   "HealthOnFailure": "health-on-failure", "LogDriver": "log-driver", "ContainerName": "name"}
+        for name in ("omb", "omb-postgres"):
+            arguments = podman_run(render(name + ".service.j2", **values))
+            for line in lines(render(name + ".container.j2", **values)):
+                key, _, value = line.partition("=")
+                if key in options:
+                    value = re.sub(r"^omb\.network$", "omb", value).replace("omb-postgres.volume", "omb-postgres")
+                    self.assertIn("--%s=%s" % (options[key], value), arguments, name)
+
+    # T-332
+    def test_values_in_a_normal_service_stay_unchanged(self):
+        value = 'a b"c\\d$HOME ${x} 100%n \'q\''
+        self.assertIn("--env=RABBITMQ_USER=" + value,
+                      podman_run(render("omb.service.j2", omb_environment={"RABBITMQ_USER": value})))
+
+    # T-332
+    def test_a_normal_service_starts_only_when_the_container_is_healthy(self):
+        for name, probe in (("omb", "io.github.tokitaari.omb.tools.HealthProbe"), ("omb-postgres", "pg_isready -U omb -d omb")):
+            after, = [line for line in lines(render(name + ".service.j2")) if line.startswith("ExecStartPost=")]
+            self.assertIn("until podman exec %s " % name, after)
+            self.assertIn(probe, after)
+            # A container that stopped ends the wait. "podman healthcheck run" is not in use, because its failures count.
+            self.assertIn("podman container exists %s || exit 1" % name, after)
+
+    # T-332
+    def test_a_shutdown_stops_the_bridge_before_its_database(self):
+        # With the cgroup manager of systemd, a shutdown of the host stops all containers at the same time.
+        for name in ("omb", "omb-postgres"):
+            self.assertEqual(["/usr/bin/podman", "--cgroup-manager=cgroupfs", "run"], podman_run(render(name + ".service.j2"))[:3])
+        self.assertIn("After=network-online.target omb-postgres.service", lines(render("omb.service.j2", omb_database="container")))
+
+    # T-332
+    def test_the_role_selects_the_units(self):
+        with open(os.path.join(ROLE, "tasks", "main.yml")) as f:
+            tasks = {t["name"]: t for t in yaml.safe_load(f)}
+        loop = tasks["Write the units of the services"]["loop"]
+        env = jinja2.nativetypes.NativeEnvironment()
+        for quadlet, database, expected in (
+                (True, "external", ["omb.network", "omb.container"]),
+                (True, "container", ["omb.network", "omb.container", "omb-postgres.volume", "omb-postgres.container"]),
+                (False, "external", ["omb.service"]), (False, "container", ["omb.service", "omb-postgres.service"])):
+            self.assertEqual(expected, env.from_string(loop).render(omb_quadlet=quadlet, omb_database=database))
+        # A generated service cannot be enabled, but a normal service must be.
+        self.assertIn("not omb_quadlet", str(tasks["Start the services with the host (version 8)"]["when"]))
+        self.assertIn("podman-plugins", str(tasks["Install Podman 4.9 (RHEL 8.10)"]))
 
     def test_ansible_lint_production_profile(self):
         result = subprocess.run(["ansible-lint"],

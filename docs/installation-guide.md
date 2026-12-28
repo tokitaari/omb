@@ -44,14 +44,14 @@ values in `deploy/helm/omb/values.yaml` and in the
 | Ansible role `tokitaari.omb.omb_kubernetes` | When deployments already run from Ansible, AWX or Ansible Automation Platform, or together with the RHEL hosts |
 | Installer `omb-install --kubernetes` | One bridge on Kubernetes without GitOps and without Ansible. It needs only `helm` and `kubectl` |
 | `helm upgrade --install` | Tests and installations for one time |
-| Installer `omb-install` | Recommended for one host with RHEL, Rocky Linux or AlmaLinux (version 9 or 10) or Ubuntu 26.04 LTS, without Kubernetes, also without internet access |
-| Ansible role `tokitaari.omb.omb_rhel` | Many RHEL 9, RHEL 10 or Ubuntu 26.04 hosts, or hosts that Ansible already controls |
+| Installer `omb-install` | Recommended for one host with RHEL, Rocky Linux or AlmaLinux (version 8, 9 or 10) or Ubuntu 26.04 LTS, without Kubernetes, also without internet access |
+| Ansible role `tokitaari.omb.omb_rhel` | Many RHEL 8, 9 or 10 or Ubuntu 26.04 hosts, or hosts that Ansible already controls |
 | `docker run` | A short local test of a released image |
 
 ```mermaid
 flowchart TD
     start(["Install the bridge"]) --> k8s{"Kubernetes<br/>or OpenShift?"}
-    k8s -- "no" --> rhel{"RHEL 9 or 10, or<br/>Ubuntu 26.04 host?"}
+    k8s -- "no" --> rhel{"RHEL 8, 9 or 10, or<br/>Ubuntu 26.04 host?"}
     rhel -- "yes, one host" --> inst["Installer omb-install"]
     rhel -- "yes, many hosts" --> quadlet["Ansible role omb_rhel<br/>(Podman Quadlet)"]
     inst -- "runs the role" --> quadlet
@@ -120,12 +120,12 @@ without a key. The identity is the release workflow. Before you use a version, v
 signature of the chart:
 
 ```sh
-cosign verify ghcr.io/tokitaari/charts/omb:0.5.1 \
+cosign verify ghcr.io/tokitaari/charts/omb:0.6.0 \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.5.1`, or in general:
+To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.6.0`, or in general:
 
 ```sh
 cosign verify ghcr.io/tokitaari/omb:<version> \
@@ -180,7 +180,7 @@ kubectl -n omb create secret generic omb-credentials \
 3. Install the chart:
 
 ```sh
-helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.5.1 -n omb \
+helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.6.0 -n omb \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml --wait
 ```
 
@@ -248,7 +248,7 @@ The role uses the same variable names as the RHEL role (`omb_version`, `omb_conf
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.5.1'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.6.0'
 ```
 
 2. Write the variables into your inventory (example in
@@ -339,7 +339,7 @@ You need these items:
 - An existing PostgreSQL, or the [CloudNativePG operator](#built-in-postgresql-cloudnativepg) in the
   cluster.
 
-1. Unpack `omb-installer-0.5.1.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
+1. Unpack `omb-installer-0.6.0.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
 2. Examine the cluster. This command changes nothing:
 
 ```sh
@@ -381,7 +381,7 @@ For a cluster without internet access, copy the image to your registry with its 
 `[images] bridge` in the answer file:
 
 ```sh
-skopeo copy --all docker://ghcr.io/tokitaari/omb:0.5.1 docker://registry.example.com/omb:0.5.1
+skopeo copy --all docker://ghcr.io/tokitaari/omb:0.6.0 docker://registry.example.com/omb:0.6.0
 ```
 
 ### Update and remove the bridge on Kubernetes
@@ -407,8 +407,8 @@ skopeo copy --all docker://ghcr.io/tokitaari/omb:0.5.1 docker://registry.example
 
 The installer `omb-install` installs the bridge on one host with one of these systems:
 
-- RHEL, Rocky Linux or AlmaLinux, version 9.5 or later, or version 10.
-- Ubuntu 26.04 LTS. Ubuntu 24.04 has only Podman 4.9, but the bridge needs Podman 5.
+- RHEL, Rocky Linux or AlmaLinux, version 8.10, version 9.5 or later, or version 10.
+- Ubuntu 26.04 LTS. The installer does not support Ubuntu 24.04.
 
 The installer asks questions, examines the host, shows the
 changes and then installs the bridge. It uses the Ansible role `omb_rhel` for the installation, but you do not
@@ -438,11 +438,23 @@ flowchart LR
 
 - A user with `sudo`.
 - A package source for `podman`, `container-selinux` and `ansible-core`, for example the AppStream
-  repository, Red Hat Satellite or a local mirror. On Ubuntu, the packages are `podman`,
+  repository, Red Hat Satellite or a local mirror. On version 8, also `podman-plugins`. On Ubuntu, the packages are `podman`,
   `aardvark-dns` and `ansible-core` from the Ubuntu archive or a mirror. The installer installs the
   missing packages. The offline archive does not contain them.
 - 3 GB of free space in `/var/lib/containers`, and 2 GB of memory or more.
 - The ports 8080 (web UI) and 8081 (management). You can select other ports.
+
+### Version 8 of RHEL, Rocky Linux and AlmaLinux
+
+The commands of the installer are the same as on version 9. These points are different:
+
+- Podman 4.9 is necessary. It comes from the default stream of the module `container-tools`. If the
+  host uses a different stream, `omb-install check` shows an error.
+- You do not install Python first. The installer starts with the Python of the system.
+- The services are in `/etc/systemd/system`, not in `/etc/containers/systemd`. Their names are the
+  same, for example `omb.service`.
+- For an in-place upgrade of the host to version 9, run `omb-install uninstall` first. It keeps the
+  database and the configuration. After the upgrade, run `omb-install install`.
 
 ### The firewall on Ubuntu
 
@@ -464,7 +476,7 @@ Do this on a computer with internet access:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-cosign verify-blob omb-installer-0.5.1.tar.gz --bundle omb-installer-0.5.1.tar.gz.sigstore.json \
+cosign verify-blob omb-installer-0.6.0.tar.gz --bundle omb-installer-0.6.0.tar.gz.sigstore.json \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -478,8 +490,8 @@ release, also from a mirror.
    with `sudo dnf install tar`, or [install over SSH](#install-from-an-admin-computer-over-ssh):
 
 ```sh
-tar -xzf omb-installer-0.5.1.tar.gz
-cd omb-installer-0.5.1
+tar -xzf omb-installer-0.6.0.tar.gz
+cd omb-installer-0.6.0
 ```
 
 2. Examine the host. This command changes nothing:
@@ -747,7 +759,8 @@ the host.
 For one host, use the [installer](#install-on-linux-with-the-installer). For many hosts, use the
 Ansible role directly.
 
-On RHEL 9, RHEL 10 and Ubuntu 26.04 LTS, the bridge runs as the same image. systemd controls it through Podman Quadlet. The
+On RHEL 8, 9 and 10 and Ubuntu 26.04 LTS, the bridge runs as the same image. systemd controls it through Podman Quadlet.
+On version 8, normal systemd services do this. The
 Ansible collection `tokitaari.omb` in [deploy/ansible](../deploy/ansible/README.md) installs it.
 The role `omb_rhel` does these steps:
 
@@ -781,12 +794,14 @@ flowchart LR
     au -.-> omb
 ```
 
-The role needs RHEL 9.5 or later, or RHEL 10 (Podman 5 or later).
+The role needs RHEL 9.5 or later, or RHEL 10 (Podman 5 or later). It also supports RHEL 8.10 with
+Podman 4.9. Version 8 does not have the two services for the network and the volume. Podman makes them
+at the start of the containers.
 
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.5.1'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.6.0'
 ```
 
 2. Write your inventory (example in [deploy/ansible/README.md](../deploy/ansible/README.md#example)).
@@ -808,7 +823,7 @@ When RabbitMQ and IBM MQ are off, the image needs only PostgreSQL.
 2. Set `OMB_VERSION` to a released version and start the containers:
 
 ```sh
-OMB_VERSION=0.5.1
+OMB_VERSION=0.6.0
 docker network create omb-test
 docker run -d --name omb-db --network omb-test -e POSTGRES_DB=omb -e POSTGRES_USER=omb -e POSTGRES_PASSWORD=omb-secret postgres:18.7
 docker run -d --name omb --network omb-test -p 8080:8080 -p 8081:8081 \
@@ -892,6 +907,6 @@ For the release process, refer to [releasing.md](releasing.md).
 | `e2e/kind-e2e-postgresql.sh` | The built-in PostgreSQL (installs the CloudNativePG operator) |
 | `python3 -m unittest discover -s deploy/ansible/tests` | The Helm values and tasks of the Ansible roles (T-192) |
 | `e2e/kind-e2e-ansible.sh` | Publishes the chart to a local OCI registry with `dev/publish-chart.sh` and runs the role `omb_kubernetes` against a kind cluster (T-193 to T-198) |
-| `python3 -m unittest discover -s deploy/installer/tests` | The installer and its archives (T-282 to T-290, T-292, T-317) |
-| `e2e/installer-e2e.sh` | The installer on new Rocky Linux and AlmaLinux hosts, version 9 and 10, and on Ubuntu 26.04: online, offline and over SSH (T-293 to T-297) |
+| `python3 -m unittest discover -s deploy/installer/tests` | The installer and its archives (T-282 to T-290, T-292, T-317, T-333, T-334) |
+| `e2e/installer-e2e.sh` | The installer on new Rocky Linux and AlmaLinux hosts, version 8, 9 and 10, and on Ubuntu 26.04: online, offline and over SSH (T-293 to T-297) |
 | `e2e/rhel-quadlet-e2e.sh` | The role `omb_rhel` (refer to [deploy/ansible/README.md](../deploy/ansible/README.md#tests) and [docs/testing/rhel-vm.md](testing/rhel-vm.md)) |

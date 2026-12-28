@@ -11,7 +11,14 @@
   ansible.builtin.dnf:
     name: [podman, container-selinux]
     state: present
-  when: omb_install_packages and ansible_facts['os_family'] == 'RedHat'
+  when: omb_install_packages and ansible_facts['os_family'] == 'RedHat' and omb_quadlet
+
+- name: Install Podman 4.9 (RHEL 8.10)
+  ansible.builtin.dnf:
+    # podman-plugins gives the containers their names in the DNS of the container network.
+    name: [podman, podman-plugins, container-selinux]
+    state: present
+  when: omb_install_packages and not omb_quadlet
 
 - name: Look for the packages (Ubuntu)
   ansible.builtin.command: dpkg-query --show podman aardvark-dns
@@ -135,14 +142,16 @@
   no_log: true
   notify: Restart omb
 
-- name: Write the Quadlet units
+- name: Write the units of the services
   ansible.builtin.template:
     src: "{{ item }}.j2"
-    dest: "/etc/containers/systemd/{{ item }}"
+    dest: "{{ '/etc/containers/systemd' if omb_quadlet else '/etc/systemd/system' }}/{{ item }}"
     owner: root
     group: root
     mode: "0644"
-  loop: "{{ ['omb.network', 'omb.container'] + (['omb-postgres.volume', 'omb-postgres.container'] if omb_database == 'container' else []) }}"
+  loop: "{{ (['omb.network', 'omb.container'] if omb_quadlet else ['omb.service'])
+    + ([] if omb_database != 'container' else ['omb-postgres.volume', 'omb-postgres.container'] if omb_quadlet
+    else ['omb-postgres.service']) }}"
   register: omb_units
   notify: Restart omb
 
@@ -172,11 +181,12 @@
   loop:
     - /etc/containers/systemd/omb-postgres.container
     - /etc/containers/systemd/omb-postgres.volume
+    - /etc/systemd/system/omb-postgres.service
     - /etc/systemd/system/omb-postgres-backup.service
     - /etc/systemd/system/omb-postgres-backup.timer
   when: omb_database == 'external'
 
-- name: Generate the services from the Quadlet units
+- name: Load the units
   ansible.builtin.systemd_service:
     daemon_reload: true
 
@@ -233,7 +243,8 @@
   ansible.builtin.systemd_service:
     name: omb-postgres.service
     # A new unit, for example with a new image, has no effect on a container that runs.
-    state: "{{ 'restarted' if 'omb-postgres.container' in omb_changed_units else 'started' }}"
+    state: "{{ 'restarted' if 'omb-postgres.container' in omb_changed_units or 'omb-postgres.service' in omb_changed_units
+      else 'started' }}"
   vars:
     omb_changed_units: "{{ omb_units.results | selectattr('changed') | map(attribute='item') | list }}"
   when: omb_database == 'container'
@@ -243,6 +254,14 @@
     name: omb.service
     state: started
   register: omb_started
+
+- name: Start the services with the host (version 8)
+  # Quadlet does this with the section "Install" of its units.
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+  loop: "{{ ['omb.service'] + (['omb-postgres.service'] if omb_database == 'container' else []) }}"
+  when: not omb_quadlet
 
 - name: Enable the daily database dump
   ansible.builtin.systemd_service:

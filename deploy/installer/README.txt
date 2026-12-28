@@ -1,4 +1,4 @@
-Open Message Bridge - installer for RHEL, Rocky Linux and AlmaLinux (version 9 and 10), Ubuntu 26.04 LTS
+Open Message Bridge - installer for RHEL, Rocky Linux and AlmaLinux (version 8, 9 and 10), Ubuntu 26.04 LTS
 and Kubernetes
 
 On the bridge host:

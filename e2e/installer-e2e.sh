@@ -66,7 +66,10 @@ queue_has() { [ "$(rabbit "http://$(address "$RABBIT"):15672/api/queues/%2F/$1" 
 # Without a limit for core dumps, because systemd 259 (Ubuntu 26.04) does not start with a limit of 0.
 start_systemd() {
   local name=$1; shift
-  if [ "$(docker info --format '{{.CgroupVersion}}')" = 2 ]; then
+  if docker run --rm --entrypoint grep "$HOST_IMAGE" -q '^VERSION_ID="8' /etc/os-release; then
+    # Version 8 starts with the cgroups of this computer. With its own part of them, it is as on a server.
+    docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock -v /var/lib/containers "$@" "$HOST_IMAGE" >/dev/null
+  elif [ "$(docker info --format '{{.CgroupVersion}}')" = 2 ]; then
     docker run -d --name "$name" --privileged --ulimit core=-1 --cgroupns=private --tmpfs /run --tmpfs /run/lock -v /var/lib/containers \
       "$@" "$HOST_IMAGE" >/dev/null
   else
@@ -88,7 +91,7 @@ new_host() {
   else
     eventually 60 on systemctl is-active firewalld || fail "the host $HOST did not start"
   fi
-  on sh -c 'mkdir -p /etc/containers/registries.conf.d && cat > /etc/containers/registries.conf.d/50-e2e.conf' <<EOF
+  on sh -c 'mkdir -p /etc/containers/containers.conf.d /etc/containers/registries.conf.d && cat > /etc/containers/registries.conf.d/50-e2e.conf' <<EOF
 [[registry]]
 location = "$REGISTRY"
 insecure = true
@@ -103,6 +106,7 @@ EOF
     fi
   fi
 }
+version_8() { docker exec "$HOST" grep -q '^VERSION_ID="8' /etc/os-release; }
 ubuntu() { docker exec "$HOST" grep -q '^ID=ubuntu' /etc/os-release; }
 # port_open <port>: examines the rules of the firewall. The rules of ufw have the port in the container.
 # Thus only check_bridge shows that ufw opens the port of the host.
@@ -250,7 +254,7 @@ offline() {
   if ubuntu; then
     on sh -c 'apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq -y install podman aardvark-dns ansible-core' >/dev/null
   else
-    on dnf -y -q install podman container-selinux ansible-core >/dev/null
+    on dnf -y -q install podman $(version_8 && echo podman-plugins) container-selinux ansible-core >/dev/null
   fi
   docker commit "$HOST" "$NAME-prepared" >/dev/null
   docker network inspect omb-installer-internal >/dev/null 2>&1 || docker network create --internal omb-installer-internal >/dev/null
@@ -263,6 +267,13 @@ offline() {
   on "$FOLDER/omb-install" install --answers /root/answers/answers.ini --yes || fail "the installation failed"
   check_bridge 8080
   on systemctl restart omb.service || fail "the bridge does not start again without network access"
+  if version_8; then
+    on systemctl stop omb.service
+    if on systemctl is-failed -q omb.service; then fail "the bridge does not stop correctly"; fi
+    # A scope of systemd stops without the order of the services.
+    if on systemctl list-units --no-legend 'libpod-*.scope' | grep .; then fail "a container is in a scope of systemd"; fi
+    on systemctl start omb.service || fail "the bridge does not start again"
+  fi
   on "$FOLDER/omb-install" status || fail "the status is not good"
   pass "T-296 images from the archive, bridge and restart without network access"
 }
@@ -331,7 +342,10 @@ EOF
   tar -cf - -C "$WORK" "omb-installer-$version" | docker cp -q - "$HOST:/root"
 }
 later() { local version=$1; shift; on env HTTPS_PROXY="$PROXY" NO_PROXY="$GATEWAY" "/root/omb-installer-$version/omb-install" "$@"; }
-unit_image() { on sed -n 's/^Image=//p' "/etc/containers/systemd/$1.container"; }
+unit_image() {
+  if version_8; then on sed -n 's/^Image=//p' "/etc/systemd/system/$1.service"; else
+    on sed -n 's/^Image=//p' "/etc/containers/systemd/$1.container"; fi
+}
 # runs_image <container> <reference>: Podman shows the digest of the reference, but not its tag.
 runs_image() { [ "$(on podman inspect --format '{{.ImageName}}' "$1" 2>/dev/null | sed 's/.*@//')" = "${2##*@}" ]; }
 database() { on podman exec omb-postgres psql -U omb -d omb -Atc "$1"; }
@@ -370,7 +384,7 @@ update() {
   step "T-304 An interrupted update goes back, and the next update installs the new version"
   later 99.1.0 update --yes > "$WORK/stopped.log" 2>&1 & local run=$!
   eventually 120 grep -q "Start the bridge" "$WORK/stopped.log" || fail "the update did not start the bridge"
-  on pkill -HUP -f "omb-install update"
+  on pkill -HUP -f "omb_install.py update"
   if wait $run; then fail "the update did not stop"; fi
   tail -5 "$WORK/stopped.log"
   grep -q "Version $VERSION runs again" "$WORK/stopped.log" || fail "the interrupted update did not go back"
@@ -397,7 +411,7 @@ update() {
   if on podman container exists omb || on podman network exists omb || on podman image exists "$old"; then fail "a Podman object stays"; fi
   [ "$(on podman images -q | wc -l)" = 0 ] || fail "an image stays"
   [ "$(on podman secret ls --format '{{.Name}}')" = omb-db-password ] || fail "wrong secrets stay"
-  if on sh -c 'ls /etc/containers/systemd/omb* /etc/systemd/system/omb-*' 2>/dev/null; then fail "a unit stays"; fi
+  if on sh -c 'ls /etc/containers/systemd/omb* /etc/systemd/system/omb*' 2>/dev/null; then fail "a unit stays"; fi
   [ -z "$(on systemctl list-units --all --plain --no-legend 'omb*')" ] || fail "systemd still knows a unit"
   if port_open 8080; then fail "the port is still open"; fi
   docker cp -q "$WORK" "$HOST:/root/answers"

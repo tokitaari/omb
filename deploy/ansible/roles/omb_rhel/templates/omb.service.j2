@@ -1,0 +1,70 @@
+# {{ ansible_managed | default('Managed by Ansible (tokitaari.omb.omb_rhel)') }}
+# The service for version 8 of RHEL. Keep the settings the same as in omb.container.j2.
+{% macro arg(text) %}"{{ text | string | replace('\\', '\\\\') | replace('"', '\\"') | replace('%', '%%') | replace('$', '$$') }}"{% endmacro %}
+[Unit]
+Description=Open Message Bridge
+Wants=network-online.target
+{% if omb_database == 'container' %}
+Requires=omb-postgres.service
+After=network-online.target omb-postgres.service
+{% else %}
+After=network-online.target
+{% endif %}
+
+# systemd does not read a section with "X-". omb-install finds the image here.
+[X-Container]
+Image={{ omb_image }}:{{ omb_version }}
+
+[Service]
+Type=notify
+NotifyAccess=all
+Environment=PODMAN_SYSTEMD_UNIT=%n
+ExecStartPre=/bin/rm -f %t/%n.ctr-id
+ExecStartPre=/usr/bin/podman network create --ignore omb
+# The image runs as a non-root user without shell; the root filesystem stays read-only.
+# The image has no shell or curl: the health check is a small Java class in the bridge's jar, started
+# in exec form (a plain string would need /bin/sh).
+# With the cgroup manager cgroupfs, only the services stop the containers. The other manager makes a
+# scope for each container, and a shutdown of the host stops the database before the bridge.
+ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --detach --rm --replace --cidfile=%t/%n.ctr-id --cgroups=no-conmon --sdnotify=conmon \
+  --name=omb --network=omb --log-driver=journald --stop-timeout=60 \
+  --publish={{ omb_http_port }}:8080 --publish={{ omb_management_address }}:{{ omb_management_port }}:8081 \
+  --volume={{ omb_config_dir }}:/config:ro,Z \
+  --env=SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/config/application.yml{{ ',optional:file:/config/branding/branding.yml' if omb_branding_files else '' }} \
+{% if omb_branding_files %}
+  --env=OMB_BRANDING_ASSETSDIR=/config/branding \
+{% endif %}
+{% if omb_database == 'container' %}
+  --env=OMB_DB_URL=jdbc:postgresql://omb-postgres:5432/omb --env=OMB_DB_USER=omb \
+{% else %}
+  {{ arg('--env=OMB_DB_URL=' ~ omb_database_url) }} {{ arg('--env=OMB_DB_USER=' ~ omb_database_user) }} \
+{% endif %}
+{% for name, value in omb_environment | dictsort %}
+  {{ arg('--env=' ~ name ~ '=' ~ value) }} \
+{% endfor %}
+  --secret=omb-db-password,type=env,target=OMB_DB_PASSWORD \
+{% for name in omb_secrets | sort %}
+  --secret=omb-{{ name | lower | replace('_', '-') }},type=env,target={{ name }} \
+{% endfor %}
+  --read-only --tmpfs=/tmp --cap-drop=all --security-opt=no-new-privileges \
+  {{ arg('--health-cmd=["java","-cp","/app/BOOT-INF/classes","io.github.tokitaari.omb.tools.HealthProbe"]') }} \
+  --health-interval=30s --health-timeout=10s --health-retries=3 --health-start-period=120s --health-on-failure=kill \
+{% if omb_auto_update %}
+  --label=io.containers.autoupdate=registry \
+{% endif %}
+  {{ omb_image }}:{{ omb_version }}
+# systemd reports the service as started only once the bridge is healthy, so podman auto-update rolls
+# back to the previous image when a new one does not become healthy. The wait ends when the container
+# stops. It does not use "podman healthcheck run", because Podman counts the failures of that command.
+ExecStartPost=/bin/sh -c 'until podman exec omb java -cp /app/BOOT-INF/classes io.github.tokitaari.omb.tools.HealthProbe >/dev/null 2>&1; do podman container exists omb || exit 1; sleep 2; done'
+ExecStop=/usr/bin/podman stop --ignore --cidfile=%t/%n.ctr-id
+ExecStopPost=/usr/bin/podman rm --force --ignore --cidfile=%t/%n.ctr-id
+Restart=always
+TimeoutStartSec=300
+# Time for in-flight messages to finish.
+TimeoutStopSec=70
+# Java ends with this status after a normal stop.
+SuccessExitStatus=143
+
+[Install]
+WantedBy=multi-user.target

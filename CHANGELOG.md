@@ -20,6 +20,15 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The installer `omb-install` and the Ansible role `omb_rhel` support RHEL, Rocky Linux and AlmaLinux
+  8.10 (#94). The host needs no restart and no change of its cgroups. The installer runs with the Python
+  that each version 8 system has.
+
+### Changed
+- On version 8, the role writes normal systemd services with `podman run` (#94). Podman 4.9 has
+  Quadlet only for cgroups v2, but version 8 uses cgroups v1. On all other systems, Quadlet stays.
+
 ## [0.5.1] - 2026-12-23
 
 ### Added
