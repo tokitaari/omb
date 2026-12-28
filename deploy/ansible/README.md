@@ -2,7 +2,7 @@
 
 This collection installs Open Message Bridge on two types of target:
 
-- Red Hat Enterprise Linux 9 or 10, or Ubuntu 26.04 LTS, with Podman Quadlet. The bridge runs as the same hardened image as on
+- Red Hat Enterprise Linux 8, 9 or 10, or Ubuntu 26.04 LTS, with Podman and systemd. The bridge runs as the same hardened image as on
   Kubernetes (`ghcr.io/tokitaari/omb`). systemd controls it.
 - Kubernetes or OpenShift, with the Helm chart of the bridge.
 
@@ -11,14 +11,14 @@ For a comparison of all installation methods, refer to the
 
 | Role | What it does |
 |---|---|
-| `omb_rhel` | Installs Podman, writes the configuration and Quadlet units, stores passwords as Podman secrets, starts the bridge and, optionally, a PostgreSQL container with a daily dump |
+| `omb_rhel` | Installs Podman, writes the configuration and the systemd units, stores passwords as Podman secrets, starts the bridge and, optionally, a PostgreSQL container with a daily dump |
 | `omb_kubernetes` | Installs or updates the Helm chart from `oci://ghcr.io/tokitaari/charts/omb`, keeps passwords in a Secret, waits for the bridge and rolls back a release that does not become ready |
 
 The two roles read the same variables (`omb_version`, `omb_config`, `omb_secrets`,
 `omb_database_*`). Thus one inventory can describe a bridge on RHEL and on Kubernetes.
 
-The version of the collection is the version of the bridge. By default, collection 0.5.1 installs
-image 0.5.1.
+The version of the collection is the version of the bridge. By default, collection 0.6.0 installs
+image 0.6.0.
 
 ## Why Podman Quadlet
 
@@ -37,13 +37,29 @@ image 0.5.1.
 - Passwords are never in unit files, in the configuration file or in `podman inspect`. They are
   Podman secrets, which the container gets as environment variables.
 
+### Version 8 of RHEL
+
+RHEL 8.10 has Podman 4.9 and uses cgroups v1. Quadlet needs cgroups v2. Thus on version 8, the role
+writes normal systemd services to `/etc/systemd/system`. They start the container with `podman run`.
+
+- The names of the services, the limits, the health checks and the passwords are the same.
+- A service is also started only when its container is healthy. The automatic update and its way back
+  use this.
+- You do not change the cgroups of the host, and you do not restart it.
+
+Before an in-place upgrade of the host to version 9, remove the bridge with
+`omb-install uninstall`. After the upgrade, install it again. The database stays.
+
 ## Requirements
 
 - RHEL 9.5 or later (Podman 5; RHEL 9.6 has Podman 5.4), RHEL 10, or a rebuild such as AlmaLinux
   or Rocky Linux. Podman 6 needs cgroups v2, the default of RHEL 9 and 10. The host needs access to the RHEL AppStream repository and to the registry of the image
   (or a mirror; set `omb_image`).
+- Or RHEL 8.10 or a rebuild, with Podman 4.9 from the default stream of the module
+  `container-tools`. The control node needs Ansible 2.16 for it, because later versions do not
+  support the Python 3.6 of version 8.
 - Or Ubuntu 26.04 LTS (Podman 5.7), with access to the Ubuntu archive. Ubuntu 24.04 has only
-  Podman 4.9, which is too old.
+  Podman 4.9, and the role supports that version only on RHEL 8.
 - Ansible 2.16 or later on the control node, with the collections `containers.podman` and
   `ansible.posix`.
 - The bridge runs as a rootful Podman container (systemd system service). Rootless Quadlet also
@@ -57,7 +73,7 @@ For one host, the installer `omb-install` runs this role for you (refer to the
 [installation guide](../../docs/installation-guide.md#install-on-linux-with-the-installer)).
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.5.1'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.6.0'
 ```
 
 You can also build the collection from a clone: `ansible-galaxy collection build deploy/ansible`.
@@ -70,7 +86,7 @@ You can also build the collection from a clone: `ansible-galaxy collection build
 omb:
   hosts:
     bridge01.example.com:
-      omb_version: "0.5.1"
+      omb_version: "0.6.0"
       omb_database: container
       omb_database_password: "{{ vault_omb_db_password }}"
       omb_environment:
@@ -127,7 +143,7 @@ their defaults and explanations. The most important variables:
 
 - `external` (default, recommended for production): the PostgreSQL of the customer. Its owners
   make it highly available and make the backups.
-- `container`: PostgreSQL 18 as a second Quadlet container (`omb-postgres.service`) on the same
+- `container`: PostgreSQL 18 as a second container (`omb-postgres.service`) on the same
   host. Only the network of the bridge can connect to it. The data is in the Podman volume
   `omb-postgres`.
 
@@ -160,7 +176,7 @@ which also compares the role with GitOps.
 
 ```yaml
 # vars, e.g. group_vars/all.yml (passwords from Ansible Vault)
-omb_version: "0.5.1"
+omb_version: "0.6.0"
 omb_kubernetes_namespace: omb
 omb_database_url: jdbc:postgresql://postgres.example.com:5432/omb
 omb_database_password: "{{ vault_omb_db_password }}"
@@ -202,7 +218,7 @@ ansible-playbook -i inventory.yml deploy/ansible/playbooks/kubernetes.yml --ask-
 
 ## Tests
 
-- `python3 -m unittest discover -s deploy/ansible/tests`: renders the Quadlet units (T-179) and
+- `python3 -m unittest discover -s deploy/ansible/tests`: renders the units (T-179, T-332) and
   the Helm values of `omb_kubernetes` (T-192). It also runs `ansible-lint` with the production
   profile.
 - `e2e/rhel-quadlet-e2e.sh`: applies the role to a systemd container with Podman. It examines the

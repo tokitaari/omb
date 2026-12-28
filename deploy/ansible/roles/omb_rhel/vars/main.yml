@@ -1,0 +1,4 @@
+---
+# Version 8 of RHEL has Podman 4.9 and cgroups v1. Quadlet needs cgroups v2, thus version 8 gets
+# normal systemd services with "podman run" in the place of the Quadlet units.
+omb_quadlet: "{{ not (ansible_facts['os_family'] == 'RedHat' and ansible_facts['distribution_major_version'] == '8') }}"

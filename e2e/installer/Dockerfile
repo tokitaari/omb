@@ -3,7 +3,7 @@
 # tar is missing too, as on a minimal installation.
 #   docker build -t omb-e2e/installer-rocky9 e2e/installer
 #   docker build -t omb-e2e/installer-alma9 --build-arg BASE=almalinux:9 e2e/installer
-# For version 10, use BASE=rockylinux/rockylinux:10 or BASE=almalinux:10.
+# For versions 8 and 10, use for example BASE=rockylinux/rockylinux:8 or BASE=almalinux:10.
 # Behind a proxy that intercepts TLS, also give --network host --build-arg PROXY=<https proxy URL>.
 # Put its CA certificate into e2e/installer/proxy-ca.crt (not committed).
 ARG BASE=rockylinux/rockylinux:9

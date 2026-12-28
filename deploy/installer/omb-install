@@ -1,10 +1,16 @@
-#!/usr/bin/env python3
-"""Starts the installer of Open Message Bridge. Refer to README.txt."""
-import sys
-
-# The folder of the archive stays unchanged, also when root runs the installer.
-sys.dont_write_bytecode = True
-
-import omb_install  # noqa: E402
-
-sys.exit(omb_install.main())
+#!/bin/sh
+# Starts the installer of Open Message Bridge. Refer to README.txt.
+folder=$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")
+# Version 8 of RHEL has a Python for the system only. It uses ASCII when the terminal has no locale.
+for python in python3 /usr/libexec/platform-python; do
+  if command -v "$python" >/dev/null 2>&1; then
+    case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
+      *[Uu][Tt][Ff]*) ;;
+      *) [ "$(uname -s 2>/dev/null)" != Linux ] || export LC_ALL=C.UTF-8 ;;
+    esac
+    # With -B, the folder of the archive stays unchanged, also when root runs the installer.
+    exec "$python" -B "$folder/omb_install.py" "$@"
+  fi
+done
+echo "ERROR: Python 3 is necessary" >&2
+exit 1

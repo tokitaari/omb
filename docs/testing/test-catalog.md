@@ -2718,6 +2718,7 @@ The unit tests use a fake bridge host. Run them with
 - Script: `MODE=branding e2e/installer-e2e.sh`. T-297, T-303 and T-304 also use the branding now.
 - Expected: the login page has the title and the logo of the example. A run without a change does not restart the bridge. A missing logo stops the run before the first change. A wrong color gives an error with the name of the setting. A run without the folder brings the default look back.
 - Result: passed on Rocky Linux 9.9 (x86_64, 2026-12-23). The test host is a container without SELinux.
+- Result with SELinux enforcing (2026-12-24, version 0.5.1): a manual test passed in a Rocky Linux 9.9 VM (aarch64, CIS Level 2). It installed the branding, changed the logo of the running bridge and removed the bridge. SELinux denied nothing.
 
 ### T-327 Live check: the branding on Kubernetes
 - Script: `e2e/installer-kubernetes-e2e.sh`.
@@ -2741,3 +2742,21 @@ The unit tests use a fake bridge host. Run them with
 - Class: `BrandingTest`, method `customCssExamplesMatchTheOriginalStyleSheet`.
 - Expected: `dev/branding-example/custom.css` uses only classes and variables of the original style sheet. Each example that is not active is one comment with its own last line.
 - Browser check: all examples together changed the login page and the overview as described, in light and dark mode (Chromium, 2026-12-23).
+
+### T-332 The services of version 8 in the role
+- Class: `deploy/ansible/tests/test_omb_rhel.QuadletUnitTest`, methods with the comment `T-332`.
+- Expected: on version 8, the role writes normal services with the same settings as the Quadlet units. Special characters in the values stay unchanged. A service is started only when its container is healthy, and the wait ends when the container stops. The host starts the services. A shutdown of the host stops the bridge before its database.
+
+### T-333 Version 8 in the installer
+- Class: `deploy/installer/tests/test_omb_install.Version8Test`.
+- Expected: `check` accepts RHEL, Rocky Linux and AlmaLinux 8.10 with Podman 4.9. It refuses 8.9 and an older Podman. The installer installs `podman-plugins`. Ansible uses the Python of the system. A failed update brings the old services back, and `uninstall` removes them.
+
+### T-334 The start of the installer
+- Class: `deploy/installer/tests/test_omb_install.StartTest`.
+- Expected: the code has only the syntax of Python 3.6. The start file finds Python, also through a symbolic link, and tells when Python is missing. An error of the Kubernetes part has no stack trace.
+
+### T-335 Live check: version 8
+- Script: `HOST_IMAGE=omb-e2e/installer-rocky8 e2e/installer-e2e.sh`. Build the image from `e2e/installer/Dockerfile` with `BASE=rockylinux/rockylinux:8` or `BASE=almalinux:8`.
+- Expected: T-293 to T-297, T-303 to T-306 and T-326 pass. A stop of the service gives no error, and no container is in a scope of systemd.
+- Manual checks of the role: Ansible installs Podman, and a second run changes nothing. An image that does not start is rolled back by `podman auto-update`. At a shutdown of the host, the bridge stops first and then the database. After the start of the host, both run again.
+- Result (2026-12-28): T-293 to T-296, T-303 to T-305, T-326 and the manual checks passed on Rocky Linux 8.10. T-297 and T-303 to T-306 passed on AlmaLinux 8.10 (Podman 4.9.4, ansible-core 2.16.3, runc, x86_64). On Rocky Linux 9.9, T-297, T-303 to T-306 and T-326 passed again. SELinux was not enforcing, thus a test in a VM is open.

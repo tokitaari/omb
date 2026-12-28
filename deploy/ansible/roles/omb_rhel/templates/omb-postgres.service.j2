@@ -1,0 +1,38 @@
+# {{ ansible_managed | default('Managed by Ansible (tokitaari.omb.omb_rhel)') }}
+# The service for version 8 of RHEL. Keep the settings the same as in omb-postgres.container.j2.
+[Unit]
+Description=PostgreSQL for Open Message Bridge
+Wants=network-online.target
+After=network-online.target
+
+# systemd does not read a section with "X-". omb-install finds the image here.
+[X-Container]
+Image={{ omb_postgres_image }}
+
+[Service]
+Type=notify
+NotifyAccess=all
+Environment=PODMAN_SYSTEMD_UNIT=%n
+ExecStartPre=/bin/rm -f %t/%n.ctr-id
+ExecStartPre=/usr/bin/podman network create --ignore omb
+# Reachable only by containers on the omb network, not published on the host.
+# omb.service.j2 has the reason for cgroupfs.
+ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --detach --rm --replace --cidfile=%t/%n.ctr-id --cgroups=no-conmon --sdnotify=conmon \
+  --name=omb-postgres --network=omb --log-driver=journald --stop-timeout=60 \
+  --volume=omb-postgres:/var/lib/postgresql \
+  --env=POSTGRES_DB=omb --env=POSTGRES_USER=omb \
+  --secret=omb-db-password,type=env,target=POSTGRES_PASSWORD \
+  --read-only --tmpfs=/tmp --tmpfs=/var/run/postgresql --security-opt=no-new-privileges \
+  "--health-cmd=pg_isready -U omb -d omb" \
+  --health-interval=10s --health-retries=6 --health-start-period=60s --health-on-failure=kill \
+  {{ omb_postgres_image }}
+# The service is started only once the database is healthy. The wait ends when the container stops.
+ExecStartPost=/bin/sh -c 'until podman exec omb-postgres pg_isready -U omb -d omb >/dev/null 2>&1; do podman container exists omb-postgres || exit 1; sleep 1; done'
+ExecStop=/usr/bin/podman stop --ignore --cidfile=%t/%n.ctr-id
+ExecStopPost=/usr/bin/podman rm --force --ignore --cidfile=%t/%n.ctr-id
+Restart=always
+TimeoutStartSec=300
+TimeoutStopSec=70
+
+[Install]
+WantedBy=multi-user.target

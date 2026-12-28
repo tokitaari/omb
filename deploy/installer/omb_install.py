@@ -1,4 +1,4 @@
-"""Installer of Open Message Bridge for RHEL, Rocky Linux and AlmaLinux 9 and 10, Ubuntu 26.04 and Kubernetes.
+"""Installer of Open Message Bridge for RHEL, Rocky Linux and AlmaLinux 8, 9 and 10, Ubuntu 26.04 and Kubernetes.
 
 Run it on the bridge host with sudo, or on an admin computer with --host. Over SSH, the installer
 copies itself to the bridge host and runs there. The Ansible role omb_rhel does the installation.
@@ -13,7 +13,7 @@ Commands:
   status     show the installed version, the services, the health and the last database dump
   uninstall  remove the bridge and keep its data, or also delete the data with --delete-data
 
-Needs only Python 3.9 or later. On the bridge host, it installs Podman and ansible-core with dnf or apt.
+Needs only Python 3.6 or later, the Python of version 8. On the bridge host, it installs Podman and ansible-core with dnf or apt.
 """
 import argparse
 import configparser
@@ -42,6 +42,8 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGES = ["podman", "container-selinux", "ansible-core"]
+# In version 8, podman-plugins gives the containers their names in the DNS of the container network.
+PACKAGES_8 = ["podman", "podman-plugins", "container-selinux", "ansible-core"]
 UBUNTU_PACKAGES = ["podman", "aardvark-dns", "ansible-core"]
 # The role gives its ufw rules this comment.
 UFW_COMMENT = "Open Message Bridge"
@@ -51,7 +53,9 @@ ADMIN_HASH = "OMB_ADMIN_PASSWORD_HASH"
 # The role writes these variables. A named connection cannot use them.
 RESERVED = {"RABBITMQ_PASSWORD", "IBMMQ_PASSWORD", "OMB_DB_PASSWORD", "DB_PASSWORD", ADMIN_HASH}
 # The files that the role writes. An update saves them first, and "uninstall" removes the units.
-UNITS = ["etc/containers/systemd/omb.*", "etc/containers/systemd/omb-postgres*", "etc/systemd/system/omb-postgres-backup.*"]
+# Version 8 has normal services in the place of the Quadlet units.
+UNITS = ["etc/containers/systemd/omb.*", "etc/containers/systemd/omb-postgres*", "etc/systemd/system/omb.service",
+         "etc/systemd/system/omb-postgres.service", "etc/systemd/system/omb-postgres-backup.*"]
 CONFIG = "etc/omb/application.yml"
 BRANDING = "etc/omb/branding"
 BACKUP = "var/lib/omb/backup"
@@ -582,7 +586,7 @@ class System:
     """Commands and files of the bridge host. The tests replace it."""
 
     def run(self, cmd, input=None, env=None):
-        return subprocess.run(cmd, input=input, text=True, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return subprocess.run(cmd, input=input, universal_newlines=True, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def pipe(self, cmd, source=None, target=None):
         """Runs a command with a file as input or output. Only root can read the new file."""
@@ -601,7 +605,7 @@ class System:
 
     def stream(self, cmd, env, log, on_line):
         """Runs a command, writes its output to a log file and gives each line to on_line."""
-        with subprocess.Popen(cmd, env=env, text=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        with subprocess.Popen(cmd, env=env, universal_newlines=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, errors="replace") as process:
             for line in process.stdout:
                 log.write(line)
@@ -784,7 +788,7 @@ class Installer:
         """The state. Stops for an installation that this installer did not make."""
         state = self.state()
         if not state:
-            found = [p for p in ("etc/containers/systemd/omb.container", CONFIG) if os.path.exists(self.path(p))]
+            found = [p for p in ("etc/containers/systemd/omb.container", "etc/systemd/system/omb.service", CONFIG) if os.path.exists(self.path(p))]
             if found:
                 raise InstallError("the bridge is installed without this installer (/%s exists). "
                                    "Change it with the Ansible role omb_rhel" % found[0])
@@ -821,8 +825,10 @@ class Installer:
         major, _, minor = release.get("VERSION_ID", "").partition(".")
         if self.is_ubuntu() and release.get("VERSION_ID") == "26.04":
             checks.ok("%s, %s" % (name, system.machine()))
-        elif self.is_ubuntu() or release.get("ID") not in SYSTEMS or major not in ("9", "10"):
-            checks.error("%s: the installer needs RHEL, Rocky Linux or AlmaLinux, version 9 or 10, or Ubuntu 26.04" % name)
+        elif self.is_ubuntu() or release.get("ID") not in SYSTEMS or major not in ("8", "9", "10"):
+            checks.error("%s: the installer needs RHEL, Rocky Linux or AlmaLinux, version 8, 9 or 10, or Ubuntu 26.04" % name)
+        elif major == "8" and minor != "10":
+            checks.error("%s: version 8.10 is necessary, because the bridge needs Podman 4.9" % name)
         elif major == "9" and (not minor.isdigit() or int(minor) < 5):
             checks.error("%s: version 9.5 or later is necessary, because the bridge needs Podman 5" % name)
         else:
@@ -853,6 +859,11 @@ class Installer:
     def is_ubuntu(self):
         return self.os_release().get("ID") == "ubuntu"
 
+    def is_version_8(self):
+        """RHEL, Rocky Linux or AlmaLinux 8, with Podman 4.9 and Python 3.6."""
+        release = self.os_release()
+        return release.get("ID") != "ubuntu" and release.get("VERSION_ID", "").split(".")[0] == "8"
+
     def check_access_control(self, checks):
         """SELinux, or AppArmor on Ubuntu, limits the containers."""
         if self.is_ubuntu():
@@ -879,7 +890,7 @@ class Installer:
         if self.is_ubuntu():
             query = ["dpkg-query", "--show", "--showformat", "${db:Status-Status}"]
             return [p for p in UBUNTU_PACKAGES if self.system.run(query + [p]).stdout.strip() != "installed"]
-        return [p for p in PACKAGES if self.system.run(["rpm", "-q", p]).returncode != 0]
+        return [p for p in (PACKAGES_8 if self.is_version_8() else PACKAGES) if self.system.run(["rpm", "-q", p]).returncode != 0]
 
     def package_available(self, package):
         command = ["apt-cache", "show", "--no-all-versions"] if self.is_ubuntu() else ["dnf", "-q", "list", "--available"]
@@ -903,11 +914,13 @@ class Installer:
             else:
                 checks.ok("package %s is available (the installer installs it)" % package)
         if "podman" not in missing:
-            version = self.system.run(["podman", "--version"]).stdout.split()[-1:]
-            if not version or not version[0].split(".")[0].isdigit() or int(version[0].split(".")[0]) < 5:
-                checks.error("Podman %s: version 5 or later is necessary" % "".join(version))
+            version = "".join(self.system.run(["podman", "--version"]).stdout.split()[-1:])
+            numbers = re.match(r"(\d+)\.(\d+)", version)
+            needed = (4, 9) if self.is_version_8() else (5, 0)
+            if not numbers or tuple(int(n) for n in numbers.groups()) < needed:
+                checks.error("Podman %s: version %s or later is necessary" % (version, "4.9" if needed[0] == 4 else "5"))
             else:
-                checks.ok("Podman " + version[0])
+                checks.ok("Podman " + version)
 
     def bridge_runs(self):
         """Also true while systemd starts a bridge again and again. The bridge then uses its ports."""
@@ -1216,6 +1229,9 @@ class Installer:
     def run_role(self, variables, passwords, branding, command="install"):
         """Runs the role omb_rhel on this host. The passwords go only through the environment of the process."""
         with tempfile.TemporaryDirectory(prefix="omb-installer-") as work:
+            if self.is_version_8():
+                # Ansible runs with a later Python that does not have the modules for firewalld and SELinux.
+                variables["ansible_python_interpreter"] = "/usr/libexec/platform-python"
             variables["omb_branding_files"] = []
             for name, content in sorted(branding.items()):
                 path = os.path.join(work, "branding-" + name)
@@ -1293,9 +1309,11 @@ class Installer:
     def unit_images(self, root):
         """The images in the units of the bridge and its database."""
         images = {}
-        for key, name in (("bridge", "omb.container"), ("postgres", "omb-postgres.container")):
+        for key, name in (("bridge", "etc/containers/systemd/omb.container"), ("bridge", "etc/systemd/system/omb.service"),
+                          ("postgres", "etc/containers/systemd/omb-postgres.container"),
+                          ("postgres", "etc/systemd/system/omb-postgres.service")):
             with contextlib.suppress(FileNotFoundError):
-                with open(os.path.join(root, "etc/containers/systemd", name)) as f:
+                with open(os.path.join(root, name)) as f:
                     images.update({key: i for i in re.findall(r"(?m)^Image=(\S+)$", f.read())})
         return images
 
@@ -1481,6 +1499,10 @@ class Installer:
         self.remove_images(images)
         for variable in self.variables(answers):
             self.remove("secret", secret_name(variable))
+        for service in ("omb.service", "omb-postgres.service"):
+            # Only version 8 has these files. systemd generates the services of Quadlet.
+            if os.path.exists(self.path("etc/systemd/system/" + service)):
+                self.system.run(["systemctl", "disable", service])
         if delete_data or not container:
             self.remove("secret", secret_name("DB_PASSWORD"))
         for name in self.current_files():
@@ -1602,10 +1624,10 @@ class Remote:
                 self.run(self.ssh("-O", "exit"), stderr=subprocess.DEVNULL)
 
     def copy(self, images, branding=None):
-        # A minimal RHEL system has no tar, but always Python. Without "-W ignore", Python 3.12 shows a warning about filters.
+        # A minimal RHEL system has no tar, but always Python. In version 8, only the system knows this Python. Without "-W ignore", Python 3.12 shows a warning about filters.
         unpack = "import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall(sys.argv[1])"
         remote = ("umask 077 && d=$(mktemp -d /var/tmp/omb-installer.XXXXXXXX) && "
-                  "if python3 -W ignore -c \"%s\" $d; then echo $d; else rm -rf -- $d; exit 1; fi" % unpack)
+                  "p=$(command -v python3 || echo /usr/libexec/platform-python) && if $p -W ignore -c \"%s\" $d; then echo $d; else rm -rf -- $d; exit 1; fi" % unpack)
         with tempfile.TemporaryFile() as stream:
             self.archive(stream, images, branding)
             stream.seek(0)
@@ -1616,8 +1638,8 @@ class Remote:
         return folder
 
     def start(self, folder, command, answers, passwords, yes):
-        # /var/tmp can have the mount option noexec, thus python3 starts the installer.
-        program = "python3 %s/omb-install %s" % (folder, command)
+        # /var/tmp can have the mount option noexec, thus sh starts the installer.
+        program = "sh %s/omb-install %s" % (folder, command)
         if answers is not None:
             text = answers.text("branding" if answers.branding else "").encode()
             result = self.run(self.ssh() + ["umask 077 && cat > %s/answers.ini" % folder], input=text)
@@ -1678,7 +1700,9 @@ def arguments(argv):
     remote.add_argument("--host", help="run on this bridge host over SSH")
     remote.add_argument("--user", help="SSH user (default: from the SSH configuration)")
     remote.add_argument("--port", type=int, help="SSH port (default: from the SSH configuration)")
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command")
+    # Python 3.6 does not have this argument.
+    sub.required = True
     p = sub.add_parser("check", parents=[remote], help="examine the host, change nothing")
     p.add_argument("--answers", help="also examine the connections of this answer file")
     p = sub.add_parser("install", parents=[remote], help="install the bridge, or change its settings")
@@ -1779,3 +1803,8 @@ def main(argv=None):
         return 130
     return 0
 
+
+if __name__ == "__main__":
+    # omb_install_kubernetes imports this module by its name. Without this import, two classes InstallError exist.
+    import omb_install
+    sys.exit(omb_install.main())
