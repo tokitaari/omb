@@ -39,6 +39,16 @@ change.
 - The counter `omb_message_history_failed_total` and the alert `OmbMessageHistoryGap` show that records
   are missing (#98).
 - The Helm chart has the values `messageHistory.enabled` and `messageHistory.retention` (#98).
+- The installer `omb-install` can set up the web UI and the API with only HTTPS on Linux (#97). There is
+  then no HTTP port, and a reverse proxy is not necessary. The installer makes a self-signed certificate, or
+  it uses your own certificate. For a new installation, HTTPS is the default answer of the questions and the
+  value in `answers-example.ini`.
+- The Ansible role `omb_rhel` has the variables `omb_web_certificate` and `omb_web_certificate_key` for
+  HTTPS (#97).
+- The metric `omb_tls_certificate_expiry_seconds` also shows the certificate of the web UI (#97).
+
+### Changed
+- `omb-install status` shows the address of the web UI (#97).
 
 ### Fixed
 - On Linux, a run of the installer that stopped before the restart of the bridge left the old configuration
@@ -50,6 +60,10 @@ change.
 - On Kubernetes, the run after a killed run does not wait for the old settings any more (#96). Before, it
   stopped when the old settings did not agree with the new passwords.
 - The Helm chart gave an error when `metrics.prometheusRule.labels` had a value (#98).
+- On Linux, a run of the installer wrote each password to a temporary file of Ansible for a moment (#97). A
+  killed run was able to leave this file on the host. The passwords now stay in the memory.
+- With `--host`, the installer also copied your own files to the host when they were in its folder, for example
+  password files (#97). It now copies only its own files. The copy on the host was only there during the run.
 
 ## [0.6.0] - 2026-12-30
 

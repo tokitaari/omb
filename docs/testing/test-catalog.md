@@ -2790,6 +2790,33 @@ The unit tests use a fake bridge host. Run them with
 - Expected: the run writes a lower role of a user and is killed before the restart, thus the user still has the old role. The next run restarts the bridge, and the user has the new role. After a successful run, a run without a change does not restart the bridge.
 - Result: passed on Rocky Linux 9.9 (x86_64 container without SELinux, Podman 5.8.2, 2026-12-30).
 
+### T-380 HTTPS in the role
+- Class: `deploy/ansible/tests/test_omb_rhel.QuadletUnitTest`, methods with the comment `T-380`.
+- Expected: without a certificate, the units do not change. With a certificate, the web port uses HTTPS with TLS 1.2 and 1.3, and the management port stays HTTP. The key is only a Podman secret that the user of the container can read. Without HTTPS, the role removes the certificate and the key, but not a file of the user with the same name. The units of version 8 have the same settings.
+- First run: failed. The role had no variables for HTTPS.
+
+### T-381 The certificate and the answers for HTTPS
+- Class: `deploy/installer/tests/test_omb_install.CertificateTest`. It uses the real program `openssl`.
+- Expected: an answer file without `https` keeps HTTP, and version 0.6 can read the saved answers. The default port with HTTPS is 8443. The installer refuses a wrong key, a key with a password, an expired certificate and a file without a certificate. The self-signed certificate has all names and addresses, 825 days, and cannot sign other certificates. A key in the certificate file does not go into the readable file on the host.
+
+### T-382 HTTPS on the bridge host
+- Class: `deploy/installer/tests/test_omb_install.HttpsTest`.
+- Expected: `install` keeps the self-signed certificate until fewer than 90 days remain or a name is missing. The installer installs `openssl` only when it makes a certificate. The questions suggest HTTPS only for a new installation. The plan shows when a run replaces your certificate, also when its key is missing, or removes HTTPS. `update` always keeps the certificate, and stops before the first change when the key is missing or does not agree with the certificate. `install` then makes a new certificate. `status` shows the last day. `uninstall` removes the key. A variable `WEB_TLS_KEY` of version 0.6 stays, because the key has a different Podman secret.
+
+### T-383 Your own certificate over SSH
+- Class: `deploy/installer/tests/test_omb_install.RemoteTest`, method `test_your_certificate_goes_to_the_host_and_the_key_only_through_the_input`.
+- Expected: the certificate goes to the host with the installer. The key goes only through the encrypted input of `ssh`, not into a file or a command line. Password files and keys in the folder of the installer do not go to the host.
+
+### T-384 HTTPS in the bridge
+- Class: `HttpsIT`, with the settings that the role writes.
+- Expected: the login page uses HTTPS, the session cookie has `Secure`, and the page has the header HSTS. HTTP on the same port gives the error 400 and no page. The health check on the management port stays HTTP. The metric `omb_tls_certificate_expiry_seconds` has the certificate of the web UI.
+
+### T-385 Live check: only HTTPS on a new server
+- Script: `MODE=https e2e/installer-e2e.sh`. T-297 and T-306 also use HTTPS with your own certificate now.
+- Expected: `curl` trusts only the certificate of the host and gets the login page. A message goes through a route that the API makes over HTTPS. There is no HTTP port, and the key is in no file of the host outside the Podman secrets. A run without a change does not restart the bridge. A failed update and a correct update keep the certificate. A wrong key stops before the first change. A certificate of an internal CA works, and the way back to HTTP removes the certificate and the key.
+- First run on Rocky Linux 10: failed. With crun 1.31, a container with a read-only root filesystem and a secret in `/run/secrets` does not start. The key is now directly in `/run`.
+- Result (2026-12-30): passed on Rocky Linux 8.10, 9.9 and 10.3 and on Ubuntu 26.04 (x86_64 containers). The run was repeated with the additional users of the web UI (T-336) and passed on the same systems. T-293 to T-297, T-303 to T-306, T-326, T-339 and T-347 passed on Rocky Linux 9.9. SELinux is not enforcing in these containers. The run on a VM with SELinux is open.
+
 ## Message history
 
 ### T-360 A failed history write does not stop a delivery

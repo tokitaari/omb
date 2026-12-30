@@ -453,7 +453,9 @@ Certificates:
   bridge, or apply a changed configuration in database mode.
 - The gauge `omb_tls_certificate_expiry_seconds` (labels `system`, `connection`, `certificate` =
   `ca` or `client`) shows the seconds until the first loaded certificate of each TLS connection
-  expires. After the expiry, the value is negative.
+  expires. After the expiry, the value is negative. The labels of the web UI certificate are `web`,
+  `default` and `server` (refer to
+  [HTTPS only](installation-guide.md#use-https-only)).
 - The alert `OmbTlsCertificateExpiresSoon` of the chart starts 14 days before the expiry.
 
 ## SMB shares
@@ -1149,6 +1151,9 @@ dark mode, also write these rules:
   - `Referrer-Policy: same-origin` and a restrictive `Permissions-Policy`.
   - `X-Frame-Options: DENY` and `X-Content-Type-Options: nosniff`.
   - HSTS on HTTPS.
+- **HTTPS without a proxy**: on Linux, the installer and the role `omb_rhel` can turn on HTTPS in the
+  bridge itself (refer to [HTTPS only](installation-guide.md#use-https-only)). They set the Spring Boot
+  bundle `spring.ssl.bundle.pem.web` and `server.ssl.bundle=web`.
 - **Behind an ingress**: the bridge trusts `X-Forwarded-For` and `X-Forwarded-Proto` only from
   private addresses (the proxy). Thus it sees the real client address for login locks, the
   session cookie is `Secure` behind TLS, and the OIDC redirect URI uses `https`. The ingress must

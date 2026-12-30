@@ -23,6 +23,7 @@ import getpass
 import glob
 import hashlib
 import io
+import ipaddress
 import json
 import os
 import platform
@@ -32,6 +33,7 @@ import shlex
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -45,6 +47,10 @@ PACKAGES = ["podman", "container-selinux", "ansible-core"]
 # In version 8, podman-plugins gives the containers their names in the DNS of the container network.
 PACKAGES_8 = ["podman", "podman-plugins", "container-selinux", "ansible-core"]
 UBUNTU_PACKAGES = ["podman", "aardvark-dns", "ansible-core"]
+# The files of the archive (dev/build-installer.py). Only these go to a host over SSH, because the user can put
+# passwords and keys into the same folder.
+SHIPPED = {"LICENSE", "NOTICE", "README.txt", "ansible.cfg", "ansible_collections", "answers-example.ini", "branding-example",
+           "chart", "images", "omb-install", "omb_install.py", "omb_install_kubernetes.py", "playbook.yml", "release.json"}
 # The role gives its ufw rules this comment.
 UFW_COMMENT = "Open Message Bridge"
 SYSTEMS = {"rhel": "Red Hat Enterprise Linux", "rocky": "Rocky Linux", "almalinux": "AlmaLinux", "ubuntu": "Ubuntu"}
@@ -59,6 +65,18 @@ UNITS = ["etc/containers/systemd/omb.*", "etc/containers/systemd/omb-postgres*",
 CONFIG = "etc/omb/application.yml"
 BRANDING = "etc/omb/branding"
 BACKUP = "var/lib/omb/backup"
+# The certificate of the web UI. Its key is the Podman secret omb-web.tls-key.
+# No variable of the user can have a point, thus no variable has the same secret.
+CERTIFICATE = "etc/omb/tls/web.crt"
+WEB_KEY = "WEB.TLS_KEY"
+# This name in a certificate shows that the installer made it.
+CERTIFICATE_MAKER = "Open Message Bridge installer"
+# Apple systems refuse a server certificate with more days.
+CERTIFICATE_DAYS = 825
+# "install" makes a new self-signed certificate when fewer days remain.
+RENEW_DAYS = 90
+# The key comes with the passwords, not from a file. Only for the copy of the answers on the bridge host.
+KEY_FOLLOWS = "-"
 # After "uninstall", the state stays because the data stays.
 REMOVED = ("uninstalling", "uninstalled")
 
@@ -69,7 +87,7 @@ DEFAULTS = {
                  "password-file": ""},
     "ibmmq": {"enabled": "no", "connection": "", "queue-manager": "", "channel": "", "user": "",
               "password-file": ""},
-    "web": {"port": "8080", "management-port": "8081", "management-address": "127.0.0.1",
+    "web": {"https": "no", "certificate": "", "certificate-key": "", "certificate-names": "", "port": "8080", "management-port": "8081", "management-address": "127.0.0.1",
             "open-firewall": "yes", "admin-user": "admin", "admin-password-file": ""},
     "branding": {"folder": ""},
     "images": {"bridge": "", "postgres": ""},
@@ -79,6 +97,7 @@ DEFAULTS = {
 HOST = r"[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]"
 NAME = r"[A-Za-z0-9._@/-]+"
 PORT = r"[0-9]{1,5}"
+CERTIFICATE_NAME = r"(?:\*\.)?[A-Za-z0-9.-]+|[0-9A-Fa-f:.]+"
 USER_NAME = r"[A-Za-z0-9._@-]+"
 ROLES = ("viewer", "operator", "admin")
 CHECKED = {
@@ -95,6 +114,8 @@ CHECKED = {
     ("ibmmq", "queue-manager"): r"|[A-Za-z0-9._/]+",
     ("ibmmq", "channel"): r"|[A-Za-z0-9._/]+",
     ("ibmmq", "user"): "|" + NAME,
+    ("web", "https"): r"yes|no",
+    ("web", "certificate-names"): r"|(?:%s)(?:\s*,\s*(?:%s))*" % (CERTIFICATE_NAME, CERTIFICATE_NAME),
     ("web", "port"): PORT,
     ("web", "management-port"): PORT,
     ("web", "management-address"): r"[0-9.]+",
@@ -135,6 +156,10 @@ class Answers:
         self.chosen = True
         # The files of the branding: name -> content. Empty without branding.
         self.branding = {}
+        # Your own certificate and its key as PEM text. Empty for a self-signed certificate.
+        self.certificate = self.certificate_key = ""
+        # An update keeps the certificate, because the way back to the old version needs the same key.
+        self.keep_certificate = False
 
     def get(self, section, key):
         return self.values[section][key]
@@ -172,6 +197,8 @@ class Answers:
                     raise InstallError("%s: unknown key %s in [%s] (keys: %s)" % (
                         where, key, section, ", ".join(DEFAULTS[section])))
                 answers.set(section, key, value)
+        if answers.yes("web", "https") and not parser.has_option("web", "port"):
+            answers.set("web", "port", "8443")
         return answers
 
     def add_user(self, name, keys, where="answer file"):
@@ -185,8 +212,8 @@ class Answers:
             raise InstallError("[user %s] role: use %s" % (name, " or ".join(ROLES)))
         self.users[name] = {"role": keys["role"], "password-file": keys.get("password-file", "")}
 
-    def text(self, branding_folder=""):
-        """The answer file without the names of password files. The branding files are not on their old path later."""
+    def text(self, branding_folder="", certificate_file=""):
+        """The answer file without the names of password files. The branding and the certificate are not on their old path later."""
         lines = ["# Answers of the last omb-install run. Passwords are not in this file."]
         for section, keys in self.values.items():
             if section == "kubernetes" and keys == DEFAULTS[section]:
@@ -196,7 +223,12 @@ class Answers:
                 lines += ["", "[branding]", "folder = " + branding_folder] if branding_folder else []
                 continue
             lines += ["", "[%s]" % section]
-            lines += ["%s = %s" % (k, v) for k, v in keys.items() if v and not k.endswith("password-file")]
+            # Without HTTPS, version 0.6 can also read the answers.
+            skipped = ("certificate", "certificate-key") + (() if self.yes("web", "https") else ("https", "certificate-names"))
+            lines += ["%s = %s" % (k, v) for k, v in keys.items()
+                      if v and not k.endswith("password-file") and not (section == "web" and k in skipped)]
+            if section == "web" and certificate_file:
+                lines += ["certificate = " + certificate_file, "certificate-key = " + KEY_FOLLOWS]
         for name, user in self.users.items():
             lines += ["", "[user %s]" % name, "role = " + user["role"]]
         lines += ["", "[secrets]"] + ["%s =" % name for name in sorted(self.variables)]
@@ -214,8 +246,13 @@ class Answers:
         if self.yes("ibmmq", "enabled"):
             missing += ["[ibmmq] " + k for k in ("connection", "queue-manager", "channel", "user")
                         if not self.get("ibmmq", k)]
+        for key, other in (("certificate", "certificate-key"), ("certificate-key", "certificate")):
+            if self.get("web", key) and not self.get("web", other):
+                missing.append("[web] " + other)
         if missing:
             raise InstallError("missing answers: " + ", ".join(missing))
+        if self.get("web", "certificate") and not self.yes("web", "https"):
+            raise InstallError("[web] certificate needs https = yes")
         if self.get("web", "port") == self.get("web", "management-port"):
             raise InstallError("[web] port and management-port must be different")
         check_different_users([self.get("web", "admin-user")] + list(self.users))
@@ -398,6 +435,104 @@ def read_branding(folder):
     return files
 
 
+# The certificate of the web UI ------------------------------------------------------------------
+
+@contextlib.contextmanager
+def readable(text):
+    """The path of a file from which OpenSSL can read a text. On Linux, the file is only in the memory, because it can be a key."""
+    with tempfile.NamedTemporaryFile("w", dir="/dev/shm" if os.path.isdir("/dev/shm") else None, prefix="omb-installer-") as f:
+        f.write(text)
+        f.flush()
+        yield f.name
+
+
+def certificate_name(name):
+    """A name or an address in one form, to compare two of them."""
+    try:
+        return str(ipaddress.ip_address(name.strip()))
+    except ValueError:
+        return name.strip().lower()
+
+
+class Certificate:
+    """The first certificate of a PEM text."""
+
+    def __init__(self, text):
+        try:
+            self.der = ssl.PEM_cert_to_DER_cert(re.search(
+                r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", text, re.S).group(0))
+            with readable(ssl.DER_cert_to_PEM_cert(self.der)) as path:
+                # Python has no public function for this. The function is the same in all versions since 3.6.
+                data = ssl._ssl._test_decode_cert(path)
+        except (AttributeError, ValueError, ssl.SSLError):
+            raise InstallError("the certificate is not a PEM certificate")
+        self.start, self.end = (ssl.cert_time_to_seconds(data[key]) for key in ("notBefore", "notAfter"))
+        self.names = [certificate_name(value) for kind, value in data.get("subjectAltName", ()) if kind in ("DNS", "IP Address")]
+        self.by_installer = (("organizationName", CERTIFICATE_MAKER),) in data["subject"]
+
+    def days(self):
+        return int((self.end - time.time()) // 86400)
+
+    def until(self):
+        return time.strftime("%Y-%m-%d", time.localtime(self.end))
+
+    def fingerprint(self):
+        digest = hashlib.sha256(self.der).hexdigest().upper()
+        return ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))
+
+    def has_name(self, name):
+        name = certificate_name(name)
+        return name in self.names or "*." + name.partition(".")[2] in self.names
+
+
+def check_certificate(certificate, key):
+    """Stops when a browser or the bridge cannot use your own certificate."""
+    info = Certificate(certificate)
+    if info.end <= time.time():
+        raise InstallError("the certificate expired on %s" % info.until())
+    if info.start > time.time():
+        raise InstallError("the certificate is not valid yet")
+    if key:
+        check_key(certificate, key)
+
+
+def check_key(certificate, key):
+    """Stops when the key does not agree with the certificate. An expired certificate is correct here."""
+    def password():
+        raise InstallError("the key of the certificate has a password. The bridge needs a key without a password")
+    try:
+        with readable(certificate) as certificate_path, readable(key) as key_path:
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(certificate_path, key_path, password)
+    except (ssl.SSLError, ValueError) as error:
+        if "KEY_VALUES_MISMATCH" in str(error) or "KEY_TYPE_MISMATCH" in str(error):
+            raise InstallError("the key does not agree with the certificate. The certificate of the host must be the first in its file")
+        raise InstallError("the certificate or its key is not correct (%s)" % error)
+
+
+def read_certificate(answers, folder, certificate, key):
+    """Reads your own certificate and its key into the answers."""
+    texts = []
+    for name, path in (("certificate", certificate), ("certificate-key", key)):
+        if path == KEY_FOLLOWS:
+            texts.append("")
+            continue
+        path = os.path.join(folder, os.path.expanduser(path))
+        try:
+            with open(path) as f:
+                text = f.read()
+        except (OSError, UnicodeDecodeError) as error:
+            raise InstallError("[web] %s: cannot read %s (%s)" % (name, path, error))
+        # One file can have both. The certificate is readable for all users of the host, thus the key must not be in it.
+        kind = "CERTIFICATE" if name == "certificate" else "[A-Z ]*PRIVATE KEY"
+        blocks = re.findall(r"-----BEGIN %s-----.*?-----END %s-----" % (kind, kind), text, re.S)
+        if not blocks:
+            raise InstallError("[web] %s: %s is not a PEM file with %s" % (
+                name, path, "a certificate" if name == "certificate" else "a private key"))
+        texts.append("\n".join(blocks if name == "certificate" else blocks[:1]))
+    check_certificate(*texts)
+    answers.certificate, answers.certificate_key = texts
+
+
 # The questions ----------------------------------------------------------------------------------
 
 class Terminal:
@@ -508,10 +643,43 @@ def ask_questions(terminal, answers, installed, kubernetes=False):
 
     terminal.say("\nWeb UI")
     if not kubernetes:
-        ask(terminal, answers, "web", "port", "Port")
+        ask_https(terminal, answers, installed)
     ask(terminal, answers, "web", "admin-user", "First administrator")
     ask_users(terminal, answers)
     ask_branding(terminal, answers)
+
+
+def ask_https(terminal, answers, installed):
+    """Asks for HTTPS, the port and the certificate. A new installation has HTTPS as the default."""
+    before = answers.yes("web", "https")
+    use = ask_yes(terminal, "HTTPS only (recommended)?", before or not installed)
+    answers.set("web", "https", "yes" if use else "no")
+    if use != before and answers.get("web", "port") == ("8443" if before else "8080"):
+        answers.set("web", "port", "8443" if use else "8080")
+    ask(terminal, answers, "web", "port", "Port")
+    if not use:
+        answers.certificate = answers.certificate_key = ""
+        return
+    while True:
+        path = terminal.line("  Certificate file (PEM) [%s]: " % (
+            'keep your certificate, "self-signed" replaces it' if answers.certificate else "self-signed"))
+        try:
+            if path == "self-signed":
+                answers.certificate = answers.certificate_key = ""
+            elif path:
+                read_certificate(answers, "", path, terminal.line("  Key file (PEM, without a password): "))
+            break
+        except InstallError as error:
+            terminal.say("    %s" % error)
+    while not answers.certificate:
+        current = answers.get("web", "certificate-names")
+        names = terminal.line("  More names or addresses for the certificate, separated by commas [%s]: " % (current or "none"))
+        try:
+            if names:
+                answers.set("web", "certificate-names", "" if names == "none" else names)
+            return
+        except InstallError as error:
+            terminal.say("    %s" % error)
 
 
 def ask_users(terminal, answers):
@@ -749,6 +917,24 @@ class System:
     def host_name(self):
         return socket.getfqdn()
 
+    def addresses(self):
+        """The addresses that this host uses for other networks. The addresses of the container networks are not part of it."""
+        found = []
+        for family, target in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
+            with contextlib.suppress(OSError):
+                with socket.socket(family, socket.SOCK_DGRAM) as s:
+                    # A UDP socket sends nothing here. It only selects the address.
+                    s.connect((target, 9))
+                    found.append(s.getsockname()[0])
+        return found
+
+    def served_certificate(self, port):
+        """The certificate that a server on this host shows, or None."""
+        try:
+            return ssl.get_server_certificate(("127.0.0.1", port))
+        except (OSError, ValueError):
+            return None
+
 
 class Checks:
     """The results of the checks, shown one per line."""
@@ -827,6 +1013,76 @@ class Installer:
             with open(path, "rb") as f:
                 files[os.path.basename(path)] = f.read()
         return files
+
+    def certificate_file(self):
+        """The certificate on the host, also without its key, or None."""
+        try:
+            with open(self.path(CERTIFICATE)) as f:
+                text = f.read()
+            Certificate(text)
+            return text
+        except (OSError, InstallError):
+            return None
+
+    def current_certificate(self):
+        """(certificate, key) of the installation, or None.
+
+        A run that stopped after the certificate and before its key leaves two parts that do not agree.
+        """
+        text = self.certificate_file()
+        try:
+            key = self.current_secret(WEB_KEY) if text else None
+            if not key:
+                return None
+            check_key(text, key)
+            return text, key
+        except (OSError, InstallError):
+            return None
+
+    def own_certificate(self):
+        """The current certificate and its key, if they come from the user."""
+        current = self.current_certificate()
+        return current if current and not Certificate(current[0]).by_installer else ("", "")
+
+    def certificate_names(self, answers):
+        """The names and addresses for a self-signed certificate."""
+        names = [self.system.host_name()] + self.system.addresses() + answers.get("web", "certificate-names").split(",")
+        result = []
+        for name in map(certificate_name, names):
+            if re.fullmatch(CERTIFICATE_NAME, name) and name not in result:
+                result.append(name)
+        return result
+
+    def web_certificate(self, answers):
+        """(certificate, key) without a change of the current self-signed certificate, or None if a new one is necessary."""
+        if not answers.yes("web", "https"):
+            return "", ""
+        if answers.certificate:
+            return answers.certificate, answers.certificate_key
+        current = self.current_certificate()
+        if not current or answers.keep_certificate:
+            return current
+        info = Certificate(current[0])
+        same = info.by_installer and all(info.has_name(name) for name in self.certificate_names(answers))
+        return current if same and info.days() >= RENEW_DAYS else None
+
+    def new_certificate(self, names):
+        """Makes a self-signed certificate. openssl gives the key to this process and writes it to no file."""
+        def is_address(name):
+            return ":" in name or re.fullmatch(r"[0-9.]+", name)
+        config = "\n".join([
+            "[req]", "prompt = no", "distinguished_name = subject", "x509_extensions = extensions",
+            "[subject]", "O = " + CERTIFICATE_MAKER, "CN = " + names[0][:64],
+            "[extensions]", "basicConstraints = critical, CA:FALSE", "keyUsage = critical, digitalSignature",
+            "extendedKeyUsage = serverAuth", "subjectKeyIdentifier = hash", "subjectAltName = @names",
+            "[names]"] + ["%s.%d = %s" % ("IP" if is_address(n) else "DNS", i, n) for i, n in enumerate(names, 1)] + [""])
+        result = self.system.run(["openssl", "req", "-x509", "-new", "-sha256", "-nodes", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
+                                  "-days", str(CERTIFICATE_DAYS), "-config", "/dev/stdin", "-keyout", "/dev/stdout", "-out", "/dev/stdout"], input=config)
+        blocks = {kind: block for block, kind in re.findall(r"(-----BEGIN ([A-Z ]+)-----.*?-----END \2-----)", result.stdout, re.S)}
+        if result.returncode != 0 or set(blocks) != {"CERTIFICATE", "PRIVATE KEY"}:
+            raise InstallError("openssl cannot make the certificate: %s" % result.stderr.strip()[-300:])
+        check_certificate(blocks["CERTIFICATE"], blocks["PRIVATE KEY"])
+        return blocks["CERTIFICATE"], blocks["PRIVATE KEY"]
 
     def write(self, name, text):
         """Writes a file that only root can read. A crash does not leave half a file."""
@@ -979,11 +1235,14 @@ class Installer:
         else:
             checks.warn("SELinux is %s. Enforcing is recommended" % selinux.lower())
 
-    def missing_packages(self):
+    def missing_packages(self, answers=None):
+        """With answers also openssl, if the installer must make a certificate."""
+        extra = ["openssl"] if answers and not self.kubernetes and self.web_certificate(answers) is None else []
         if self.is_ubuntu():
             query = ["dpkg-query", "--show", "--showformat", "${db:Status-Status}"]
-            return [p for p in UBUNTU_PACKAGES if self.system.run(query + [p]).stdout.strip() != "installed"]
-        return [p for p in (PACKAGES_8 if self.is_version_8() else PACKAGES) if self.system.run(["rpm", "-q", p]).returncode != 0]
+            return [p for p in UBUNTU_PACKAGES + extra if self.system.run(query + [p]).stdout.strip() != "installed"]
+        packages = PACKAGES_8 if self.is_version_8() else PACKAGES
+        return [p for p in packages + extra if self.system.run(["rpm", "-q", p]).returncode != 0]
 
     def package_available(self, package):
         command = ["apt-cache", "show", "--no-all-versions"] if self.is_ubuntu() else ["dnf", "-q", "list", "--available"]
@@ -1000,12 +1259,7 @@ class Installer:
 
     def check_packages(self, checks):
         missing = self.missing_packages()
-        for package in missing:
-            if not self.package_available(package):
-                checks.error("package %s is not installed, and %s" % (
-                    package, "apt does not find it. Run apt-get update" if self.is_ubuntu() else "dnf does not find it"))
-            else:
-                checks.ok("package %s is available (the installer installs it)" % package)
+        self.check_available(checks, missing)
         if "podman" not in missing:
             version = "".join(self.system.run(["podman", "--version"]).stdout.split()[-1:])
             numbers = re.match(r"(\d+)\.(\d+)", version)
@@ -1015,6 +1269,14 @@ class Installer:
             else:
                 checks.ok("Podman " + version)
 
+    def check_available(self, checks, missing):
+        for package in missing:
+            if not self.package_available(package):
+                checks.error("package %s is not installed, and %s" % (
+                    package, "apt does not find it. Run apt-get update" if self.is_ubuntu() else "dnf does not find it"))
+            else:
+                checks.ok("package %s is available (the installer installs it)" % package)
+
     def bridge_runs(self):
         """Also true while systemd starts a bridge again and again. The bridge then uses its ports."""
         state = self.system.run(["systemctl", "is-active", "omb.service"]).stdout.strip()
@@ -1023,6 +1285,7 @@ class Installer:
     def check_answers(self, checks, answers, previous=None):
         """Examines the ports, the connections and the branding of the answers."""
         self.check_branding(checks, answers)
+        self.check_https(checks, answers)
         used = set()
         if previous and self.bridge_runs():
             used = {previous.get("web", "port"), previous.get("web", "management-port")}
@@ -1042,6 +1305,26 @@ class Installer:
         if answers.yes("ibmmq", "enabled"):
             for host, port in re.findall(r"([^,(]+)\((\d+)\)", answers.get("ibmmq", "connection")):
                 self.check_connection(checks.warn, checks.ok, "IBM MQ", host, int(port))
+
+    def check_https(self, checks, answers):
+        if not answers.yes("web", "https"):
+            return
+        found = self.web_certificate(answers)
+        if not found and answers.keep_certificate:
+            checks.error("the certificate of the web UI or its key is missing, or they do not agree. Run omb-install install of the installed version")
+            return
+        if not found:
+            checks.ok("HTTPS with a new self-signed certificate for " + ", ".join(self.certificate_names(answers)))
+            self.check_available(checks, [p for p in self.missing_packages(answers) if p == "openssl"])
+            return
+        info = Certificate(found[0])
+        checks.ok("HTTPS with %s certificate, valid until %s" % ("the self-signed" if info.by_installer else "your", info.until()))
+        if answers.certificate:
+            if info.days() < 30:
+                checks.warn("your certificate is valid for only %d more days" % info.days())
+            if not info.has_name(self.system.host_name()):
+                checks.warn("your certificate is not for the name %s, but for %s" % (
+                    self.system.host_name(), ", ".join(info.names) or "no name"))
 
     @staticmethod
     def check_branding(checks, answers):
@@ -1072,7 +1355,9 @@ class Installer:
             checks.ok("to change from version %s to %s, run: omb-install update" % (state["completed"], self.release.version))
         else:
             self.refuse_other_version(state)
-        answers = answers or previous
+        if not answers and previous:
+            answers = previous
+            answers.certificate, answers.certificate_key = self.own_certificate()
         if answers:
             answers.complete(self.databases)
             self.refuse_other_database(state, answers)
@@ -1109,6 +1394,7 @@ class Installer:
                 raise InstallError("no terminal for the questions. Use --answers <file> --yes")
             answers = self.saved_answers() or Answers()
             answers.branding = self.saved_branding()
+            answers.certificate, answers.certificate_key = self.own_certificate()
             ask_questions(self.terminal, answers, installed, self.kubernetes)
         answers.complete(self.databases)
         self.refuse_other_database(state, answers)
@@ -1150,11 +1436,12 @@ class Installer:
         if answers.get("database", "type") == "container":
             services = "omb-postgres.service and omb.service"
         say("\nThe installer will do this:")
-        missing = self.missing_packages()
+        missing = self.missing_packages(answers)
         if missing:
             say("  - install with %s: %s" % ("apt" if self.is_ubuntu() else "dnf", ", ".join(missing)))
         say("  - %s the images" % ("load" if self.release.offline else "download"))
         say("  - write /etc/omb/application.yml")
+        self.show_https_plan(answers)
         self.show_branding_plan(answers, "/" + BRANDING)
         changed = len(given) + new_database
         say("  - store %d password(s) as Podman secrets" % changed if changed else "  - keep the current passwords")
@@ -1164,6 +1451,24 @@ class Installer:
             say("  - ufw: let the containers of the bridge connect to other systems")
         if answers.yes("web", "open-firewall") and (ufw or not self.is_ubuntu()):
             say("  - open port %s in %s" % (answers.get("web", "port"), "ufw" if ufw else "firewalld, if firewalld runs"))
+
+    def show_https_plan(self, answers):
+        say, current = self.terminal.say, self.current_certificate()
+        if not answers.yes("web", "https"):
+            say("  - REMOVE HTTPS. The web UI then uses HTTP without encryption" if current else
+                "  - use HTTP for the web UI, without encryption")
+            return
+        if self.web_certificate(answers) is None:
+            on_host = self.certificate_file()
+            own = on_host and not Certificate(on_host).by_installer
+            if own and not current:
+                say("  - The key of your certificate is missing or does not agree with it. To keep your certificate, "
+                    "stop here and give its two files")
+            say("  - %s a self-signed certificate for %s" % ("REPLACE your certificate with" if own else "make",
+                                                            ", ".join(self.certificate_names(answers))))
+        elif answers.certificate:
+            say("  - use your certificate for the web UI")
+        say("  - use only HTTPS for the web UI and the API, with no HTTP port")
 
     def show_branding_plan(self, answers, place):
         if answers.branding:
@@ -1206,13 +1511,14 @@ class Installer:
     def apply(self, answers, given, new_database):
         say = self.terminal.say
         say("\nInstallation")
-        packages = self.missing_packages()
+        packages = self.missing_packages(answers)
         if packages and not self.install_packages(packages):
             raise InstallError("%s cannot install %s" % ("apt" if self.is_ubuntu() else "dnf", ", ".join(packages)))
         images = self.release.references(answers)
         self.fetch_images(answers, images)
         # Read the current secrets before the first change of the bridge.
         passwords = self.secrets(answers, given, new_database)
+        certificate = self.web_certificate(answers) or self.new_certificate(self.certificate_names(answers))
         previous = self.saved_answers()
         obsolete = set(self.state().get("obsolete", [])) | set(self.variables(previous) if previous else [])
         obsolete -= set(self.variables(answers))
@@ -1220,7 +1526,7 @@ class Installer:
         # An earlier run possibly wrote the files, but did not restart the bridge. Then the role sees no change.
         variables["omb_restart"] = self.state().get("status") in ("installing", "updating")
         self.save(answers, "installing", obsolete=obsolete)
-        self.run_role(variables, passwords, answers.branding)
+        self.run_role(variables, passwords, answers.branding, certificate)
         if previous:
             self.close_ports(self.open_ports(previous) - self.open_ports(answers))
             self.delete_ufw_rules(self.container_ports(previous) - self.container_ports(answers))
@@ -1236,8 +1542,27 @@ class Installer:
         port = answers.get("web", "management-port")
         if self.system.http_status("http://%s:%s/actuator/health/readiness" % (self.local_address(answers), port)) != 200:
             say("  WARN  The bridge runs, but a connection is not ready. Look at the overview in the web UI.")
-        say("\nWeb UI: http://%s:%s (user %s)" % (self.system.host_name(), answers.get("web", "port"),
-                                                 answers.get("web", "admin-user")))
+        say("\nWeb UI: %s (user %s)" % (self.web_address(answers), answers.get("web", "admin-user")))
+        current = self.current_certificate() if answers.yes("web", "https") else None
+        if not current:
+            return
+        info = Certificate(current[0])
+        served = self.system.served_certificate(int(answers.get("web", "port")))
+        if not served or Certificate(served).der != info.der:
+            say("  WARN  The web UI does not show the certificate /%s. Look at journalctl -u omb." % CERTIFICATE)
+        if info.by_installer:
+            say("  The certificate is self-signed. A browser shows a warning until you import /%s." % CERTIFICATE)
+            say("  Its SHA-256 fingerprint: " + info.fingerprint())
+        self.show_expiry(info)
+
+    def web_address(self, answers):
+        return "%s://%s:%s" % ("https" if answers.yes("web", "https") else "http", self.system.host_name(), answers.get("web", "port"))
+
+    def show_expiry(self, info):
+        """The last days of the certificate. "install" makes a new self-signed certificate."""
+        if info.days() < (RENEW_DAYS if info.by_installer else 30):
+            self.terminal.say("  WARN  The certificate is valid until %s. To renew it, run: omb-install install%s" % (
+                info.until(), "" if info.by_installer else " with the new certificate"))
 
     @staticmethod
     def variables(answers):
@@ -1335,8 +1660,10 @@ class Installer:
         if reference != loaded and self.system.run(["podman", "tag", loaded, reference]).returncode != 0:
             raise InstallError("podman cannot tag %s" % reference)
 
-    def run_role(self, variables, passwords, branding, command="install"):
+    def run_role(self, variables, passwords, branding, certificate, command="install"):
         """Runs the role omb_rhel on this host. The passwords go only through the environment of the process."""
+        variables["omb_web_certificate"], key = certificate
+        passwords = dict(passwords, web_certificate_key=key)
         with tempfile.TemporaryDirectory(prefix="omb-installer-") as work:
             if self.is_version_8():
                 # Ansible runs with a later Python that does not have the modules for firewalld and SELinux.
@@ -1352,7 +1679,7 @@ class Installer:
                 json.dump(variables, f)
             env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LC_ALL": "C.UTF-8",
                    "PYTHONDONTWRITEBYTECODE": "1", "ANSIBLE_HOME": work, "ANSIBLE_LOCAL_TEMP": work,
-                   "ANSIBLE_REMOTE_TEMP": work, "ANSIBLE_CONFIG": os.path.join(self.release.folder, "ansible.cfg"),
+                   "ANSIBLE_REMOTE_TEMP": work, "ANSIBLE_PIPELINING": "True", "ANSIBLE_CONFIG": os.path.join(self.release.folder, "ansible.cfg"),
                    "ANSIBLE_COLLECTIONS_PATH": self.release.folder,
                    "OMB_INSTALLER_PASSWORDS": json.dumps(passwords)}
             cmd = ["/usr/bin/ansible-playbook", "-i", "localhost,", "-c", "local",
@@ -1454,6 +1781,7 @@ class Installer:
         self.refuse_other_postgres(state)
         answers.complete(self.databases)
         answers.branding = self.saved_branding()
+        answers.keep_certificate = True
         if state["status"] != "installed":
             checks.warn("the last run did not end (%s)" % state["status"])
         self.check_old_images(checks, state)
@@ -1483,6 +1811,7 @@ class Installer:
         images = self.release.references(answers)
         self.fetch_images(answers, images)
         passwords = self.secrets(answers, {}, False)
+        certificate = self.web_certificate(answers)
         if not self.interrupted(state):
             self.save_files()
         self.save(answers, "updating")
@@ -1493,7 +1822,7 @@ class Installer:
             if answers.get("database", "type") == "container":
                 dump = self.dump(old)
                 say("  OK    database dump: /" + dump)
-            self.run_role(role_variables(answers, images), passwords, answers.branding, "update")
+            self.run_role(role_variables(answers, images), passwords, answers.branding, certificate, "update")
             self.save(answers, "installed")
         except (InstallError, KeyboardInterrupt, OSError) as error:
             reason = "stopped" if isinstance(error, KeyboardInterrupt) else str(error)
@@ -1606,7 +1935,7 @@ class Installer:
             self.remove("container", name, "--force")
         self.remove("network", "omb")
         self.remove_images(images)
-        for variable in self.variables(answers) + self.state().get("obsolete", []):
+        for variable in self.variables(answers) + self.state().get("obsolete", []) + [WEB_KEY]:
             self.remove("secret", secret_name(variable))
         for service in ("omb.service", "omb-postgres.service"):
             # Only version 8 has these files. systemd generates the services of Quadlet.
@@ -1675,6 +2004,14 @@ class Installer:
         ready = self.system.http_status(base + "readiness") == 200
         say("Health     %s" % ("UP" if healthy else "DOWN"))
         say("Ready      %s" % ("yes" if ready else "no (a connection or the database is not available)"))
+        say("Web UI     " + self.web_address(answers))
+        if answers.yes("web", "https"):
+            current = self.current_certificate()
+            info = Certificate(current[0]) if current else None
+            say("HTTPS      %s" % ("%s certificate, valid until %s" % ("self-signed" if info.by_installer else "your", info.until())
+                                   if info else "the certificate or its key is missing, or they do not agree"))
+            if info:
+                self.show_expiry(info)
         if answers.get("database", "type") == "container":
             dumps = sorted(glob.glob(self.path(BACKUP + "/*.dump")), key=os.path.getmtime)
             say("Last dump  %s" % (time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(dumps[-1])))
@@ -1702,7 +2039,7 @@ class Remote:
         shared = ["-o", "ControlMaster=auto", "-o", "ControlPersist=60", "-o", "ControlPath=" + self.socket]
         return ["ssh"] + shared + port + list(options) + [self.target]
 
-    def archive(self, target, images, branding=None):
+    def archive(self, target, images, extra=None):
         """Writes the files of the installer as tar stream. The host gets no owner names of this computer."""
         def clean(info):
             name = os.path.basename(info.name)
@@ -1713,10 +2050,10 @@ class Remote:
             return info
         with tarfile.open(fileobj=target, mode="w|") as tar:
             for name in sorted(os.listdir(self.release.folder)):
-                if images or name != "images":
+                if name in SHIPPED and (images or name != "images"):
                     tar.add(os.path.join(self.release.folder, name), arcname=name, filter=clean)
-            for name, content in sorted((branding or {}).items()):
-                info = tarfile.TarInfo("branding/" + name)
+            for name, content in sorted((extra or {}).items()):
+                info = tarfile.TarInfo(name)
                 info.size, info.mode = len(content), 0o600
                 tar.addfile(info, io.BytesIO(content))
 
@@ -1725,20 +2062,27 @@ class Remote:
         with tempfile.TemporaryDirectory(prefix="omb-", dir="/tmp") as local:
             self.socket = os.path.join(local, "s")
             self.terminal.say("Copy the installer to %s" % self.target)
-            folder = self.copy(command in ("install", "update"), answers.branding if answers else None)
+            extra = {}
+            if answers:
+                extra.update({"branding/" + name: content for name, content in answers.branding.items()})
+                if answers.certificate:
+                    extra["certificate/web.crt"] = answers.certificate.encode()
+                    # The key goes with the passwords through the encrypted input of ssh.
+                    passwords = dict(passwords or {}, **{WEB_KEY: answers.certificate_key})
+            folder = self.copy(command in ("install", "update"), extra)
             try:
                 return self.start(folder, " ".join([command] + list(options)), answers, passwords, yes)
             finally:
                 self.run(self.ssh("-o", "LogLevel=ERROR") + ["rm -rf -- " + folder])
                 self.run(self.ssh("-O", "exit"), stderr=subprocess.DEVNULL)
 
-    def copy(self, images, branding=None):
+    def copy(self, images, extra=None):
         # A minimal RHEL system has no tar, but always Python. In version 8, only the system knows this Python. Without "-W ignore", Python 3.12 shows a warning about filters.
         unpack = "import sys, tarfile; tarfile.open(fileobj=sys.stdin.buffer, mode='r|').extractall(sys.argv[1])"
         remote = ("umask 077 && d=$(mktemp -d /var/tmp/omb-installer.XXXXXXXX) && "
                   "p=$(command -v python3 || echo /usr/libexec/platform-python) && if $p -W ignore -c \"%s\" $d; then echo $d; else rm -rf -- $d; exit 1; fi" % unpack)
         with tempfile.TemporaryFile() as stream:
-            self.archive(stream, images, branding)
+            self.archive(stream, images, extra)
             stream.seek(0)
             result = self.run(self.ssh() + [remote], stdin=stream, stdout=subprocess.PIPE)
         folder = (result.stdout or b"").decode().strip()
@@ -1750,7 +2094,7 @@ class Remote:
         # /var/tmp can have the mount option noexec, thus sh starts the installer.
         program = "sh %s/omb-install %s" % (folder, command)
         if answers is not None:
-            text = answers.text("branding" if answers.branding else "").encode()
+            text = answers.text("branding" if answers.branding else "", "certificate/web.crt" if answers.certificate else "").encode()
             result = self.run(self.ssh() + ["umask 077 && cat > %s/answers.ini" % folder], input=text)
             if result.returncode != 0:
                 raise InstallError("cannot copy the answers to %s" % self.target)
@@ -1854,9 +2198,12 @@ def read_answers(path):
             answers = Answers.parse(f.read(), path)
     except (OSError, UnicodeDecodeError) as error:
         raise InstallError("cannot read the answer file: %s" % error)
-    folder = answers.get("branding", "folder")
+    base, folder = os.path.dirname(os.path.abspath(path)), answers.get("branding", "folder")
     if folder:
-        answers.branding = read_branding(os.path.join(os.path.dirname(os.path.abspath(path)), os.path.expanduser(folder)))
+        answers.branding = read_branding(os.path.join(base, os.path.expanduser(folder)))
+    certificate, key = answers.get("web", "certificate"), answers.get("web", "certificate-key")
+    if certificate and key:
+        read_certificate(answers, base, certificate, key)
     return answers
 
 
@@ -1883,6 +2230,12 @@ def main(argv=None):
             answers.complete(("external", "cloudnativepg") if args.kubernetes else Installer.databases)
             if args.passwords_stdin:
                 given = json.loads(sys.stdin.readline())
+                if answers.certificate and given.get(WEB_KEY):
+                    answers.certificate_key = given[WEB_KEY]
+                    check_certificate(answers.certificate, answers.certificate_key)
+                given.pop(WEB_KEY, None)
+            elif answers.get("web", "certificate-key") == KEY_FOLLOWS:
+                raise InstallError("[web] certificate-key: give the path of a file")
             else:
                 given = given_passwords(answers, os.path.dirname(os.path.abspath(args.answers)), os.environ)
         if args.host:
