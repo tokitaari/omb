@@ -38,7 +38,7 @@ ExecStart=/usr/bin/podman --cgroup-manager=cgroupfs run --detach --rm --replace 
   --env=SERVER_SSL_BUNDLE=web --env=SERVER_SSL_ENABLEDPROTOCOLS=TLSv1.3,TLSv1.2 \
   --env=SPRING_SSL_BUNDLE_PEM_WEB_KEYSTORE_CERTIFICATE=file:/config/tls/web.crt \
   --env=SPRING_SSL_BUNDLE_PEM_WEB_KEYSTORE_PRIVATEKEY=file:/run/omb-web-tls-key \
-  --env=MANAGEMENT_SERVER_SSL_ENABLED=false --secret=omb-web-tls-key,type=mount,uid=65532,gid=65532,mode=0400,target=/run/omb-web-tls-key \
+  --env=MANAGEMENT_SERVER_SSL_ENABLED=false --secret=omb-web.tls-key,type=mount,uid=65532,gid=65532,mode=0400,target=/run/omb-web-tls-key \
 {% endif %}
 {% if omb_database == 'container' %}
   --env=OMB_DB_URL=jdbc:postgresql://omb-postgres:5432/omb --env=OMB_DB_USER=omb \

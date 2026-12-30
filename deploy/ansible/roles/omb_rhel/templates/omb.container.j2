@@ -28,7 +28,7 @@ Environment=SPRING_SSL_BUNDLE_PEM_WEB_KEYSTORE_CERTIFICATE=file:/config/tls/web.
 Environment=SPRING_SSL_BUNDLE_PEM_WEB_KEYSTORE_PRIVATEKEY=file:/run/omb-web-tls-key
 Environment=MANAGEMENT_SERVER_SSL_ENABLED=false
 # With crun 1.31 and a read-only root filesystem, a container with a file in /run/secrets does not start.
-Secret=omb-web-tls-key,type=mount,uid=65532,gid=65532,mode=0400,target=/run/omb-web-tls-key
+Secret=omb-web.tls-key,type=mount,uid=65532,gid=65532,mode=0400,target=/run/omb-web-tls-key
 {% endif %}
 {% if omb_database == 'container' %}
 Environment=OMB_DB_URL=jdbc:postgresql://omb-postgres:5432/omb

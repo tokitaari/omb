@@ -647,7 +647,7 @@ curl --cacert web.crt -u admin https://bridge01.example.com:8443/api/config
 - The bridge sends the header HSTS. A browser that trusts the certificate then uses only HTTPS for this
   host name, for one year and for all ports. If the host has other pages with HTTP, give the bridge its
   own host name. This is also important before you change back to HTTP.
-- The key is only in the Podman secret `omb-web-tls-key`. `uninstall` removes it, thus the next
+- The key is only in the Podman secret `omb-web.tls-key`. `uninstall` removes it, thus the next
   `install` makes a new self-signed certificate.
 - The metric `omb_tls_certificate_expiry_seconds` with the label `system="web"` shows the time that
   remains.

@@ -200,9 +200,10 @@ own_certificate() {
 # no_key_on_the_host: the key of the web UI is only in the store of the Podman secrets.
 no_key_on_the_host() {
   local part
-  part=$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-web-tls-key | sed -n 2p)
+  part=$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-web.tls-key | sed -n 2p)
   [ ${#part} -gt 20 ] || fail "there is no key"
-  if on grep -rlF -- "$part" /etc /var/lib/omb-installer /var/log /var/tmp /tmp /dev/shm /root/.ansible 2>/dev/null; then fail "the key is in a file of the host"; fi
+  # With -q, a folder that is missing does not hide a file with the key.
+  if on grep -rqF -- "$part" /etc /var/lib/omb-installer /var/log /var/tmp /tmp /dev/shm /root/.ansible 2>/dev/null; then fail "the key is in a file of the host"; fi
 }
 
 no_passwords_on_the_host() {
@@ -548,7 +549,7 @@ https_only() {
   later 99.1.0 install --answers /root/answers.ini --yes | grep "REMOVE HTTPS" || fail "the plan does not show the removal of HTTPS"
   TLS=()
   web -o /dev/null "$(base_url 8080)/login" || fail "HTTP does not work"
-  if on podman secret exists omb-web-tls-key || on test -e /etc/omb/tls/web.crt; then fail "the certificate or its key stays"; fi
+  if on podman secret exists omb-web.tls-key || on test -e /etc/omb/tls/web.crt; then fail "the certificate or its key stays"; fi
   if ! ubuntu && port_open 8443; then fail "port 8443 is still open"; fi
   message 4
   pass "T-385 self-signed certificate, no HTTP port, update and return, your own certificate, and back to HTTP"

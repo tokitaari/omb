@@ -55,6 +55,8 @@ change.
 - On Kubernetes, the run after a killed run does not wait for the old settings any more (#96). Before, it
   stopped when the old settings did not agree with the new passwords.
 - The Helm chart gave an error when `metrics.prometheusRule.labels` had a value (#98).
+- On Linux, a run of the installer wrote each password to a temporary file of Ansible for a moment (#97). A
+  killed run was able to leave this file on the host. The passwords now stay in the memory.
 
 ## [0.6.0] - 2026-12-30
 

@@ -183,9 +183,9 @@ class FakeSystem:
             for name, value in dict(passwords["secrets"], DB_PASSWORD=passwords["database_password"]).items():
                 self.stored[omb_install.secret_name(name)] = value
             if passwords["web_certificate_key"]:
-                self.stored["omb-web-tls-key"] = passwords["web_certificate_key"]
+                self.stored["omb-web.tls-key"] = passwords["web_certificate_key"]
             else:
-                self.stored.pop("omb-web-tls-key", None)
+                self.stored.pop("omb-web.tls-key", None)
             if variables["omb_database"] == "container":
                 self.volumes.add("omb-postgres")
             self.active = True
@@ -1400,7 +1400,7 @@ class HttpsTest(HostTest):
 
     def test_an_update_without_the_key_changes_nothing(self):
         self.install(HTTPS)
-        del self.system.stored["omb-web-tls-key"]
+        del self.system.stored["omb-web.tls-key"]
         self.write_release("0.5.0")
         with self.assertRaisesRegex(InstallError, "Nothing changed"):
             self.installer().update(yes=True)
@@ -1411,11 +1411,11 @@ class HttpsTest(HostTest):
         # A run that stopped after the new certificate and before its key.
         first = self.install(HTTPS)
         key = text_of(make_certificate(self.root)[1])
-        self.system.stored["omb-web-tls-key"] = key
+        self.system.stored["omb-web.tls-key"] = key
         second = self.install(HTTPS, {})
         self.assertNotEqual(first[2]["omb_web_certificate"], second[2]["omb_web_certificate"])
         omb_install.check_certificate(second[2]["omb_web_certificate"], second[3]["web_certificate_key"])
-        self.system.stored["omb-web-tls-key"] = key
+        self.system.stored["omb-web.tls-key"] = key
         self.write_release("0.5.0")
         with self.assertRaisesRegex(InstallError, "Nothing changed"):
             self.installer().update(yes=True)
@@ -1424,12 +1424,22 @@ class HttpsTest(HostTest):
 
     def test_the_plan_names_your_certificate_without_its_key(self):
         self.run_install(self.own(), {"ADMIN_PASSWORD": "a"})
-        self.system.stored["omb-web-tls-key"] = text_of(make_certificate(self.root)[1])
+        self.system.stored["omb-web.tls-key"] = text_of(make_certificate(self.root)[1])
         self.installer().status()
         self.assertIn("its key is missing, or they do not agree", self.terminal.output())
         self.questions("", "", "", "")
         self.assertIn("The key of your certificate is missing or does not agree with it", self.terminal.output())
         self.assertIn("REPLACE your certificate with a self-signed certificate", self.terminal.output())
+
+    def test_a_variable_of_version_0_6_does_not_replace_the_key(self):
+        _, env, _, passwords = self.install(dict(HTTPS), {"ADMIN_PASSWORD": "a", "WEB_TLS_KEY": "old"}, {"WEB_TLS_KEY": ""})
+        self.assertEqual("old", passwords["secrets"]["WEB_TLS_KEY"])
+        self.assertEqual("old", self.system.stored["omb-web-tls-key"])
+        self.assertIn("PRIVATE KEY", self.system.stored["omb-web.tls-key"])
+        # Without it, Ansible writes the passwords and the key to a temporary file for each module.
+        self.assertEqual("True", env["ANSIBLE_PIPELINING"])
+        self.installer().uninstall(yes=True)
+        self.assertEqual({"omb-db-password"}, set(self.system.stored))
 
     def test_uninstall_removes_the_key(self):
         first = self.install(HTTPS)

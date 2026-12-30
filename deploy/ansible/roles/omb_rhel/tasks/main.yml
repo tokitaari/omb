@@ -150,7 +150,7 @@
     force: true
     skip_existing: false
   loop: "{{ omb_secrets | dict2items + [{'key': 'DB_PASSWORD', 'value': omb_database_password}]
-    + ([{'key': 'WEB_TLS_KEY', 'value': omb_web_certificate_key}] if omb_web_certificate_key else []) }}"
+    + ([{'key': 'WEB.TLS_KEY', 'value': omb_web_certificate_key}] if omb_web_certificate_key else []) }}"
   loop_control:
     label: "{{ item.key }}"
   no_log: true
@@ -209,7 +209,7 @@
 
 - name: Remove the key of the web UI when HTTPS is off
   containers.podman.podman_secret:
-    name: omb-web-tls-key
+    name: omb-web.tls-key
     state: absent
   when: omb_web_certificate | length == 0
 

@@ -53,7 +53,7 @@ SYSTEMS = {"rhel": "Red Hat Enterprise Linux", "rocky": "Rocky Linux", "almalinu
 ARCHITECTURES = {"x86_64": "amd64", "aarch64": "arm64"}
 ADMIN_HASH = "OMB_ADMIN_PASSWORD_HASH"
 # The role writes these variables. A named connection cannot use them.
-RESERVED = {"RABBITMQ_PASSWORD", "IBMMQ_PASSWORD", "OMB_DB_PASSWORD", "DB_PASSWORD", "WEB_TLS_KEY", ADMIN_HASH}
+RESERVED = {"RABBITMQ_PASSWORD", "IBMMQ_PASSWORD", "OMB_DB_PASSWORD", "DB_PASSWORD", ADMIN_HASH}
 # The files that the role writes. An update saves them first, and "uninstall" removes the units.
 # Version 8 has normal services in the place of the Quadlet units.
 UNITS = ["etc/containers/systemd/omb.*", "etc/containers/systemd/omb-postgres*", "etc/systemd/system/omb.service",
@@ -61,9 +61,10 @@ UNITS = ["etc/containers/systemd/omb.*", "etc/containers/systemd/omb-postgres*",
 CONFIG = "etc/omb/application.yml"
 BRANDING = "etc/omb/branding"
 BACKUP = "var/lib/omb/backup"
-# The certificate of the web UI. Its key is the Podman secret omb-web-tls-key.
+# The certificate of the web UI. Its key is the Podman secret omb-web.tls-key.
+# No variable of the user can have a point, thus no variable has the same secret.
 CERTIFICATE = "etc/omb/tls/web.crt"
-WEB_KEY = "WEB_TLS_KEY"
+WEB_KEY = "WEB.TLS_KEY"
 # This name in a certificate shows that the installer made it.
 CERTIFICATE_MAKER = "Open Message Bridge installer"
 # Apple systems refuse a server certificate with more days.
@@ -1674,7 +1675,7 @@ class Installer:
                 json.dump(variables, f)
             env = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/root", "LC_ALL": "C.UTF-8",
                    "PYTHONDONTWRITEBYTECODE": "1", "ANSIBLE_HOME": work, "ANSIBLE_LOCAL_TEMP": work,
-                   "ANSIBLE_REMOTE_TEMP": work, "ANSIBLE_CONFIG": os.path.join(self.release.folder, "ansible.cfg"),
+                   "ANSIBLE_REMOTE_TEMP": work, "ANSIBLE_PIPELINING": "True", "ANSIBLE_CONFIG": os.path.join(self.release.folder, "ansible.cfg"),
                    "ANSIBLE_COLLECTIONS_PATH": self.release.folder,
                    "OMB_INSTALLER_PASSWORDS": json.dumps(passwords)}
             cmd = ["/usr/bin/ansible-playbook", "-i", "localhost,", "-c", "local",

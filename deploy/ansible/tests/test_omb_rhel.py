@@ -269,7 +269,7 @@ class QuadletUnitTest(unittest.TestCase):
     def test_https_is_off_without_a_certificate(self):
         for template in ("omb.container.j2", "omb.service.j2"):
             self.assertNotIn("SSL", render(template))
-            self.assertNotIn("omb-web-tls-key", render(template))
+            self.assertNotIn("omb-web.tls-key", render(template))
 
     # T-380
     def test_https_with_a_certificate(self):
@@ -281,7 +281,7 @@ class QuadletUnitTest(unittest.TestCase):
                          # Without this line, the management port also uses HTTPS and the health check fails.
                          "Environment=MANAGEMENT_SERVER_SSL_ENABLED=false",
                          # Only the user of the container can read the key.
-                         "Secret=omb-web-tls-key,type=mount,uid=65532,gid=65532,mode=0400,target=/run/omb-web-tls-key"):
+                         "Secret=omb-web.tls-key,type=mount,uid=65532,gid=65532,mode=0400,target=/run/omb-web-tls-key"):
             self.assertIn(expected, lines(unit))
 
     # T-380
@@ -292,7 +292,7 @@ class QuadletUnitTest(unittest.TestCase):
         env.filters["dict2items"] = lambda d: [{"key": k, "value": v} for k, v in d.items()]
         store = tasks["Store passwords as Podman secrets"]
         self.assertIs(True, store["no_log"])
-        for key, expected in (("", ["DB_PASSWORD"]), ("k", ["DB_PASSWORD", "WEB_TLS_KEY"])):
+        for key, expected in (("", ["DB_PASSWORD"]), ("k", ["DB_PASSWORD", "WEB.TLS_KEY"])):
             items = env.from_string(store["loop"]).render(omb_secrets={}, omb_database_password="x", omb_web_certificate_key=key)
             self.assertEqual(expected, [i["key"] for i in items])
         users = [name for name, task in tasks.items() if "omb_web_certificate_key" in str(task)]
