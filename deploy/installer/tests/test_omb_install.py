@@ -1009,9 +1009,11 @@ class CertificateTest(HostTest):
         make_certificate(self.root)
         make_certificate(self.root, "other")
         make_certificate(self.root, "locked", options=("-passout", "pass:secret"))
+        make_certificate(self.root, "short", options=("-passout", "pass:x"))
         self.write_root("text.crt", "no certificate")
         self.write_root("text.key", "no key")
         for certificate, key, message in (("own", "other", "does not agree"), ("locked", "locked", "has a password"),
+                                          ("short", "short", "has a password"),
                                           ("text", "own", "text.crt is not a PEM file with a certificate"), ("own", "text", "text.key is not a PEM file with a private key")):
             with self.subTest(message), self.assertRaisesRegex(InstallError, message):
                 self.answer_file("https = yes\ncertificate = %s.crt\ncertificate-key = %s.key\n" % (certificate, key))

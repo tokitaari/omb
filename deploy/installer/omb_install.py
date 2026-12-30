@@ -428,17 +428,12 @@ def check_certificate(certificate, key):
 
 def check_key(certificate, key):
     """Stops when the key does not agree with the certificate. An expired certificate is correct here."""
-    asked = []
-
     def password():
-        asked.append(True)
-        return "x"
+        raise InstallError("the key of the certificate has a password. The bridge needs a key without a password")
     try:
         with readable(certificate) as certificate_path, readable(key) as key_path:
             ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(certificate_path, key_path, password)
     except (ssl.SSLError, ValueError) as error:
-        if asked:
-            raise InstallError("the key of the certificate has a password. The bridge needs a key without a password")
         if "KEY_VALUES_MISMATCH" in str(error) or "KEY_TYPE_MISMATCH" in str(error):
             raise InstallError("the key does not agree with the certificate. The certificate of the host must be the first in its file")
         raise InstallError("the certificate or its key is not correct (%s)" % error)
