@@ -462,8 +462,9 @@ default.
    write. For a resend or a deletion, this record possibly has only the `dead_letter_id`, so look
    for that id too. On Kubernetes, the alert `OmbMessageHistoryGap` also shows failed writes, if
    `metrics.prometheusRule.enabled` was `true` at that time.
-7. Make sure that the history was on at that time (`omb.message-history.enabled`). If it was off, or
-   if the log of that time is not available, tell the application owner that records can be missing.
+7. Make sure that the history was on at that time (`omb.message-history.enabled`), and that the bridge
+   did not stop suddenly. If you are not sure, or if the log of that time is not available, tell the
+   application owner that records can be missing.
 
 `delivered` tells that the target accepted the message. It does not tell what the application did
 with it.
