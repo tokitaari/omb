@@ -557,8 +557,9 @@ A password cannot contain `${` or a line break.
 
 ### Add more users
 
-The installer makes the first administrator. For each additional user of the web UI, add a section to the
-answer file. The steps are the same for Linux and Kubernetes.
+The installer makes the first administrator. Admins can add more users in the web UI (refer to
+[Manage users in the web UI](administration-guide.md#manage-users-in-the-web-ui)). To make users during the
+installation, add a section for each user to the answer file. The steps are the same for Linux and Kubernetes.
 
 1. Write the section. The role is `viewer`, `operator` or `admin` (refer to
    [Manage users and roles](administration-guide.md#manage-users-and-roles)):
@@ -582,6 +583,8 @@ password-file = passwords/anna
   and `none` removes them.
 - A name has letters, digits and the characters `.`, `_`, `@` and `-`. Capital and small letters are not
   different: `Anna` and `anna` are the same user.
+- If the web UI already has a user with the same name, only the user of the answer file can log in. The page
+  *Users* shows the other user as *not in use*.
 - In place of a password file, you can set a variable. For `anna`, it is
   `OMB_INSTALL_WEB_USER_ANNA_PASSWORD`. If a password is missing, the installer shows the name of its
   variable.

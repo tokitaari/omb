@@ -15,6 +15,26 @@ class OidcRoleMapperTest {
         return new OidcRoleMapper(oidc).map(claims).stream().map(GrantedAuthority::getAuthority).sorted().toList();
     }
 
+    /** T-343 */
+    @Test
+    void theTestOfGroupsGivesTheSameRoleAsTheLogin() {
+        UiProperties.Oidc oidc = new UiProperties.Oidc(null, List.of("roles", "groups"), null, null, null,
+                List.of("readers"), List.of("ops", "/IT/ops"), null);
+        OidcRoleMapper mapper = new OidcRoleMapper(oidc);
+        for (List<String> groups : List.of(List.of("readers"), List.of("readers", "ops"), List.of("/ops"), List.of("/IT/ops"),
+                List.of("/HR/ops"), List.of("OPS"), List.of("omb-admin", "readers"), List.<String>of())) {
+            List<String> login = map(oidc, Map.of("groups", groups));
+            Role highest = mapper.role(groups);
+            assertThat(login.contains("ROLE_ADMIN") ? Role.ADMIN : login.contains("ROLE_OPERATOR") ? Role.OPERATOR
+                    : login.contains("ROLE_VIEWER") ? Role.VIEWER : null).as(groups.toString()).isEqualTo(highest);
+        }
+        assertThat(mapper.role(List.of("omb-admin", "readers"))).isEqualTo(Role.ADMIN);
+        assertThat(mapper.role("/HR/ops")).isNull();
+        assertThat(mapper.values(Map.of("roles", List.of("a", "b"), "groups", List.of("b", "c"), "other", "x")))
+                .containsExactly("a", "b", "c");
+        assertThat(mapper.configured(Role.OPERATOR)).containsExactly("ops", "/IT/ops");
+    }
+
     @Test
     void mapsDefaultRoleNamesFromTopLevelClaim() {
         UiProperties.Oidc oidc = new UiProperties.Oidc(null, null, null, null);

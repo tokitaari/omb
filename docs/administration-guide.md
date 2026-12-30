@@ -351,11 +351,54 @@ The bridge has three roles. A role includes the lower roles.
 |---|---|
 | `viewer` | Read the overview |
 | `operator` | Also stop and start routes, and resend, delete and download dead letters |
-| `admin` | Also change the configuration and read the audit log |
+| `admin` | Also change the configuration, manage users and read the audit log |
 
 ### Local users
 
 Use local users for scripts and emergency access. Use OIDC for persons.
+
+There are two types of local users:
+
+| Source | Where to change them | Where the bridge keeps them |
+|---|---|---|
+| Installation | Installer: answer file. Helm chart: Secret in `ui.usersSecret`. The page *Users* shows them as read-only | Configuration |
+| Web UI | The page *Users*, only for admins | Table `OMB_USER` in PostgreSQL |
+
+A user name can exist only one time. Capital and small letters are not different. Keep one administrator
+in the installation. Nobody can block this user in the web UI by mistake.
+
+#### Manage users in the web UI
+
+![The page "Users"](images/ui-users.png)
+
+*The page "Users" with local users, the test and external users.*
+
+1. Open *Users*.
+2. To add a user, enter a name, a password and a role. The password has 12 characters or more.
+3. To change the role or the password, or to block or delete a user, select *Change*.
+
+- A change takes effect immediately. It ends the open sessions of the user, and the user must log in again.
+- You cannot change your own role, and you cannot block or delete yourself. This prevents that you lose the
+  access.
+- The audit log records each change with the name of the admin, but never a password.
+- An update of the bridge keeps these users. The database backup contains them.
+
+#### Test the access of a user
+
+- **Local user:** enter the name and the password. The test shows whether the login works and which role the
+  user has. It does not log the user in. Without a password, it shows only the role. After 5 wrong
+  passwords, the test of this user is locked for 15 minutes. The login of the user is not locked.
+- **External user:** enter the roles or groups that the identity provider sends for the user, one on each
+  line. The test shows the role in the bridge, and which group gives it. The bridge cannot test the password
+  of an external user.
+- **External users who logged in:** the list shows the last login of each user, with the roles and groups that
+  the bridge read. A user with *no role* logged in at the identity provider, but the bridge refused the
+  access. Compare the groups with the settings on the page.
+
+The list of external users contains personal data. *Remove* deletes an entry. The next login of the user makes
+a new entry. The list does not contain clients that use API tokens.
+
+#### Add users to the installation
 
 If you installed the bridge with `omb-install`, add the users to its answer file (refer to
 [Add more users](installation-guide.md#add-more-users)). If you use the Helm chart directly:

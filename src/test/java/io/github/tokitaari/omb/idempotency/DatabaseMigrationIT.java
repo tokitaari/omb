@@ -11,6 +11,9 @@ import java.sql.Statement;
 import java.util.Map;
 
 import io.github.tokitaari.omb.support.TestInfrastructure;
+import io.github.tokitaari.omb.ui.ExternalLogins;
+import io.github.tokitaari.omb.ui.LocalUsers;
+import io.github.tokitaari.omb.ui.Role;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.output.MigrateResult;
 import org.junit.jupiter.api.BeforeAll;
@@ -18,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 /**
@@ -76,7 +80,7 @@ class DatabaseMigrationIT {
         assertThat(jdbc("omb_new", user, password).queryForList(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", String.class))
                 .contains("camel_messageprocessed", "omb_route_state", "omb_audit_log", "omb_config_version",
-                        "omb_message_event", "flyway_schema_history");
+                        "omb_message_event", "omb_user", "omb_external_login", "flyway_schema_history");
     }
 
     @Test
@@ -92,7 +96,7 @@ class DatabaseMigrationIT {
 
         assertThat(old.queryForObject("SELECT COUNT(*) FROM OMB_AUDIT_LOG", Integer.class)).isEqualTo(1);
         assertThat(old.queryForList("SELECT version || ' ' || type FROM flyway_schema_history ORDER BY installed_rank",
-                String.class)).containsExactly("0 BASELINE", "1 SQL", "2 SQL");
+                String.class)).containsExactly("0 BASELINE", "1 SQL", "2 SQL", "3 SQL");
     }
 
     @Test
@@ -130,6 +134,16 @@ class DatabaseMigrationIT {
         app.update("DELETE FROM CAMEL_MESSAGEPROCESSED WHERE processorName = 'r'");
         app.update("INSERT INTO OMB_CONFIG_VERSION (created_at, created_by, content, active) VALUES (now(), 'a', 'x', false)");
         app.update("UPDATE OMB_CONFIG_VERSION SET active = true");
+        LocalUsers users = new LocalUsers(java.util.List.of(), app, PasswordEncoderFactories.createDelegatingPasswordEncoder());
+        users.create("anna", "a long password", Role.VIEWER, "ada");
+        users.block("anna", true, "ada");
+        users.delete("anna");
+        ExternalLogins logins = new ExternalLogins(app);
+        logins.record("sso", "1", "kate", java.util.List.of("a"), false);
+        logins.record("sso", "1", "kate", java.util.List.of("a", "b"), false);
+        assertThat(logins.recent(10)).singleElement().satisfies(login -> assertThat(login.groups()).containsExactly("a", "b"));
+        logins.remove("sso", "1");
+        assertThat(logins.recent(10)).isEmpty();
 
         // T-369 The bridge deletes old rows of the message history, but it cannot change a row.
         app.update("INSERT INTO OMB_MESSAGE_EVENT (at, processing_id, route_id, event) VALUES (now(), 'p', 'r', 'received')");

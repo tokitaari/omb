@@ -24,8 +24,8 @@ public record UiProperties(List<LocalUser> users, Oidc oidc, Login login, boolea
         users = users == null ? List.of() : List.copyOf(users);
         oidc = oidc == null ? new Oidc(null, null, null, null) : oidc;
         login = login == null ? new Login(null, null, null) : login;
-        if (users.stream().map(LocalUser::username).distinct().count() != users.size()) {
-            throw new IllegalArgumentException("omb.ui.users contains a username twice");
+        if (users.stream().map(user -> user.username().toLowerCase(java.util.Locale.ROOT)).distinct().count() != users.size()) {
+            throw new IllegalArgumentException("omb.ui.users contains a username twice (capital and small letters are not different)");
         }
     }
 

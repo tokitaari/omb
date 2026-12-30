@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en" th:attr="data-theme=${branding.dataTheme}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Users')}"></head>
+<body>
+<header th:replace="~{layout :: nav}"></header>
+<main>
+  <div th:replace="~{layout :: flash}"></div>
+  <h2>Users</h2>
+  <p class="hint">Local users log in with a user name and a password. A change takes effect immediately and ends the
+    sessions of the user. You cannot change users of the installation here. Change them in the configuration or in the
+    answer file of the installer.</p>
+  <table>
+    <thead><tr><th>User name</th><th>Role</th><th>Source</th><th>Status</th><th>Last change (UTC)</th><th></th></tr></thead>
+    <tbody>
+    <tr th:each="u : ${users}">
+      <td th:text="${u.username}">anna</td>
+      <td th:text="${#strings.toLowerCase(u.role)}">operator</td>
+      <td th:text="${u.configured} ? 'Installation' : 'Web UI'">Web UI</td>
+      <td>
+        <span class="status up" th:if="${!u.blocked and !u.hidden}">active</span>
+        <span class="status down" th:if="${u.blocked}">blocked</span>
+        <span class="status down" th:if="${u.hidden}" title="The installation has a user with the same name. Only that user can log in.">not in use</span>
+      </td>
+      <td><span th:if="${u.changedAt}" th:text="${#temporals.format(u.changedAt, 'yyyy-MM-dd HH:mm', 'UTC')} + ' by ' + ${u.changedBy}">time</span></td>
+      <td>
+        <a class="button small" th:unless="${u.configured}" th:href="@{/users/edit(username=${u.username})}">Change</a>
+        <span class="hint" th:if="${u.configured}">read-only</span>
+      </td>
+    </tr>
+    <tr th:if="${users.isEmpty()}"><td colspan="6" class="empty">No local users.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="card">
+    <h3>Add user</h3>
+    <form class="form-grid" th:action="@{/users/create}" method="post">
+      <label>User name <input name="username" autocomplete="off" required maxlength="64" pattern="[A-Za-z0-9._@\-]+"
+             title="Letters, digits and the characters . _ @ -"></label>
+      <label>Password <input name="password" type="password" autocomplete="new-password" required th:minlength="${minPassword}"
+             th:placeholder="${minPassword} + ' characters or more'"></label>
+      <label>Role <select name="role"><option th:each="r : ${roles}" th:value="${r}" th:text="${#strings.toLowerCase(r)}">viewer</option></select></label>
+      <button class="button">Add user</button>
+    </form>
+  </div>
+
+  <h2 id="test">Test user access</h2>
+  <div class="card">
+    <h3>Local user</h3>
+    <p class="hint">The test does not log the user in. Without a password, it examines only the user and the role.</p>
+    <p th:if="${localTest}" class="flash" th:classappend="${localTest.ok} ? 'ok' : 'error'" th:text="${localTest.text}">result</p>
+    <form class="form-grid" th:action="@{/users/test}" method="post">
+      <label>User name <input name="username" autocomplete="off" required th:value="${testedUser}"></label>
+      <label>Password (optional) <input name="password" type="password" autocomplete="new-password"></label>
+      <button class="button">Test</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>External user</h3>
+    <p class="empty" th:unless="${external}">The login with an identity provider (OIDC) is not configured.</p>
+    <th:block th:if="${external}">
+    <p class="hint">Enter the roles or groups that the identity provider sends for a user, one on each line. The test shows
+      the role in the bridge. The bridge cannot test the password, because only the identity provider knows it.</p>
+    <p th:if="${groupTest}" class="flash" th:classappend="${groupTest.ok} ? 'ok' : 'error'" th:text="${groupTest.text}">result</p>
+    <p th:if="${groupTest}"><span th:each="g : ${groupTest.groups}" class="group" th:classappend="${g.role} ? 'match' : ''"
+       th:text="${g.name} + (${g.role} ? ' → ' + ${#strings.toLowerCase(g.role)} : ' → no role')">group</span></p>
+    <form class="form-grid" th:action="@{/users/test-groups}" method="post">
+      <label class="wide">Roles or groups <textarea name="groups" rows="4" required th:text="${testedGroups}"></textarea></label>
+      <button class="button">Test</button>
+    </form>
+    <h3>Settings</h3>
+    <p class="hint">The bridge reads the roles and groups from: <code th:text="${#strings.listJoin(claims, ', ')}">roles</code></p>
+    <table>
+      <thead><tr><th>Role in the bridge</th><th>Roles or groups of the identity provider</th></tr></thead>
+      <tbody><tr th:each="m : ${mappings}">
+        <td th:text="${#strings.toLowerCase(m.role)}">viewer</td>
+        <td><span class="group" th:each="g : ${m.groups}" th:text="${g}">omb-viewer</span></td>
+      </tr></tbody>
+    </table>
+    </th:block>
+  </div>
+
+  <th:block th:if="${external or !logins.isEmpty()}">
+  <h2>External users</h2>
+  <p class="hint">The last login of each user of the identity provider, with the roles and groups that the bridge read. The
+    role comes from these groups and the current settings.</p>
+  <table>
+    <thead><tr><th>User</th><th>Role</th><th>Roles and groups</th><th>Last login (UTC)</th><th></th></tr></thead>
+    <tbody>
+    <tr th:each="l : ${logins}">
+      <td><span th:text="${l.login.username}">kate</span></td>
+      <td><span th:if="${l.role}" th:text="${#strings.toLowerCase(l.role)}">operator</span>
+        <span class="status down" th:unless="${l.role}">no role</span></td>
+      <td><span class="group" th:each="g : ${l.login.groups}" th:text="${g}">group</span>
+        <span class="empty" th:if="${l.login.groups.isEmpty()}">none</span>
+        <span class="badge" th:if="${l.login.incomplete}" title="The user is in too many groups, so the identity provider did not send them.">groups are missing</span></td>
+      <td th:text="${#temporals.format(l.login.at, 'yyyy-MM-dd HH:mm', 'UTC')}">time</td>
+      <td>
+        <form th:action="@{/users/external/remove}" method="post" data-confirm="Remove this user from the list? The next login adds the user again.">
+          <input type="hidden" name="provider" th:value="${l.login.provider}">
+          <input type="hidden" name="subject" th:value="${l.login.subject}">
+          <input type="hidden" name="username" th:value="${l.login.username}">
+          <button class="button small danger">Remove</button>
+        </form>
+      </td>
+    </tr>
+    <tr th:if="${logins.isEmpty()}"><td colspan="5" class="empty">No external user logged in after this version was installed.</td></tr>
+    </tbody>
+  </table>
+  </th:block>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+</body>
+</html>
