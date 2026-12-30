@@ -74,6 +74,7 @@ class BuildInstallerTest(unittest.TestCase):
             self.assertEqual((version, offline), (release["version"], release.get("offline")))
             self.assertEqual(DIGEST, release["images"]["bridge"]["digest"])
             self.assertEqual(offline is not None, "images/bridge.tar" in files)
+            self.assertEqual(omb_install.SHIPPED - (set() if offline else {"images"}), {f.split("/")[0] for f in files if f})
             self.assertEqual(0o755, files["omb-install"].mode)
             self.assertIn("branding-example/logo.svg", files)
             self.assertIn("ansible_collections/tokitaari/omb/roles/omb_rhel/tasks/main.yml", files)

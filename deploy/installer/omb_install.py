@@ -47,6 +47,10 @@ PACKAGES = ["podman", "container-selinux", "ansible-core"]
 # In version 8, podman-plugins gives the containers their names in the DNS of the container network.
 PACKAGES_8 = ["podman", "podman-plugins", "container-selinux", "ansible-core"]
 UBUNTU_PACKAGES = ["podman", "aardvark-dns", "ansible-core"]
+# The files of the archive (dev/build-installer.py). Only these go to a host over SSH, because the user can put
+# passwords and keys into the same folder.
+SHIPPED = {"LICENSE", "NOTICE", "README.txt", "ansible.cfg", "ansible_collections", "answers-example.ini", "branding-example",
+           "chart", "images", "omb-install", "omb_install.py", "omb_install_kubernetes.py", "playbook.yml", "release.json"}
 # The role gives its ufw rules this comment.
 UFW_COMMENT = "Open Message Bridge"
 SYSTEMS = {"rhel": "Red Hat Enterprise Linux", "rocky": "Rocky Linux", "almalinux": "AlmaLinux", "ubuntu": "Ubuntu"}
@@ -2046,7 +2050,7 @@ class Remote:
             return info
         with tarfile.open(fileobj=target, mode="w|") as tar:
             for name in sorted(os.listdir(self.release.folder)):
-                if images or name != "images":
+                if name in SHIPPED and (images or name != "images"):
                     tar.add(os.path.join(self.release.folder, name), arcname=name, filter=clean)
             for name, content in sorted((extra or {}).items()):
                 info = tarfile.TarInfo(name)

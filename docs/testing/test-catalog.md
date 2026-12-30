@@ -2805,7 +2805,7 @@ The unit tests use a fake bridge host. Run them with
 
 ### T-383 Your own certificate over SSH
 - Class: `deploy/installer/tests/test_omb_install.RemoteTest`, method `test_your_certificate_goes_to_the_host_and_the_key_only_through_the_input`.
-- Expected: the certificate goes to the host with the installer. The key goes only through the encrypted input of `ssh`, not into a file or a command line.
+- Expected: the certificate goes to the host with the installer. The key goes only through the encrypted input of `ssh`, not into a file or a command line. Password files and keys in the folder of the installer do not go to the host.
 
 ### T-384 HTTPS in the bridge
 - Class: `HttpsIT`, with the settings that the role writes.
@@ -2815,7 +2815,7 @@ The unit tests use a fake bridge host. Run them with
 - Script: `MODE=https e2e/installer-e2e.sh`. T-297 and T-306 also use HTTPS with your own certificate now.
 - Expected: `curl` trusts only the certificate of the host and gets the login page. A message goes through a route that the API makes over HTTPS. There is no HTTP port, and the key is in no file of the host outside the Podman secrets. A run without a change does not restart the bridge. A failed update and a correct update keep the certificate. A wrong key stops before the first change. A certificate of an internal CA works, and the way back to HTTP removes the certificate and the key.
 - First run on Rocky Linux 10: failed. With crun 1.31, a container with a read-only root filesystem and a secret in `/run/secrets` does not start. The key is now directly in `/run`.
-- Result (2026-12-30): passed on Rocky Linux 8.10, 9.9 and 10.3 and on Ubuntu 26.04 (x86_64 containers). SELinux is not enforcing in these containers. The run on a VM with SELinux is open.
+- Result (2026-12-30): passed on Rocky Linux 8.10, 9.9 and 10.3 and on Ubuntu 26.04 (x86_64 containers). The run was repeated with the additional users of the web UI (T-336) and passed on the same systems. T-293 to T-297, T-303 to T-306, T-326, T-339 and T-347 passed on Rocky Linux 9.9. SELinux is not enforcing in these containers. The run on a VM with SELinux is open.
 
 ## Message history
 

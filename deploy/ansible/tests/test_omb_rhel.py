@@ -301,6 +301,10 @@ class QuadletUnitTest(unittest.TestCase):
         # Without HTTPS, no old certificate or key stays.
         for name in ("Remove the certificate of the web UI when HTTPS is off", "Remove the key of the web UI when HTTPS is off"):
             self.assertTrue(tasks[name]["when"].startswith("omb_web_certificate | length == 0"))
+        # Both files cannot have the same name.
+        check = env.compile_expression(tasks["Check the variables"]["ansible.builtin.assert"]["that"][-1])
+        for certificate, name, expected in (("c", "web.crt", False), ("c", "ca.crt", True), ("", "web.crt", True)):
+            self.assertEqual(expected, check(omb_web_certificate=certificate, omb_tls_files=[{"dest": name}]))
         # The role does not delete a file of the user.
         remove = env.compile_expression(tasks["Remove the certificate of the web UI when HTTPS is off"]["when"])
         self.assertTrue(remove(omb_web_certificate="", omb_tls_files=[{"dest": "ca.crt"}]))

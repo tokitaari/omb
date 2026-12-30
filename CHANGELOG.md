@@ -57,6 +57,8 @@ change.
 - The Helm chart gave an error when `metrics.prometheusRule.labels` had a value (#98).
 - On Linux, a run of the installer wrote each password to a temporary file of Ansible for a moment (#97). A
   killed run was able to leave this file on the host. The passwords now stay in the memory.
+- With `--host`, the installer also copied your own files to the host when they were in its folder, for example
+  password files (#97). It now copies only its own files. The copy on the host was only there during the run.
 
 ## [0.6.0] - 2026-12-30
 

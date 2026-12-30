@@ -5,9 +5,11 @@
       - omb_database in ['external', 'container']
       - omb_database_password | length > 0
       - (omb_web_certificate | length > 0) == (omb_web_certificate_key | length > 0)
+      - omb_web_certificate | length == 0 or 'web.crt' not in omb_tls_files | map(attribute='dest')
     fail_msg: >-
       omb_database must be external or container, and omb_database_password must be set (keep it in Ansible Vault).
       Set omb_web_certificate and omb_web_certificate_key together, or none of them.
+      With them, a file in omb_tls_files cannot have the name web.crt.
     quiet: true
 
 - name: Install Podman 5 or later with Quadlet (RHEL 9.5 or later, or RHEL 10)

@@ -1936,9 +1936,16 @@ class RemoteTest(HostTest):
         certificate, key = make_certificate(self.root)
         answers = Answers(HTTPS)
         omb_install.read_certificate(answers, "", certificate, key)
+        # The files of the user can be in the folder of the installer.
+        for name in ("own.key", "tls/own.key", "passwords/admin", "answers.ini"):
+            path = os.path.join(self.release_folder, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            shutil.copy(key, path)
         ssh = FakeSsh()
         self.assertEqual(0, self.execute(ssh, "install", answers, {"ADMIN_PASSWORD": "a"}, True))
-        self.assertIn("certificate/web.crt", {f[0] for f in ssh.files})
+        names = {f[0] for f in ssh.files}
+        self.assertIn("certificate/web.crt", names)
+        self.assertEqual([], [n for n in names if n.endswith(".key") or n.startswith("passwords") or n == "answers.ini"])
         sent = dict(ssh.inputs)
         text = sent[ssh.remote("answers.ini")[0][-1]]
         self.assertIn("certificate = certificate/web.crt\ncertificate-key = -\n", text)
