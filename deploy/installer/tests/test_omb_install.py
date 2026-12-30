@@ -1217,6 +1217,15 @@ class HttpsTest(HostTest):
         self.assertIn("is missing, or they do not agree", self.terminal.output())
         self.assertEqual(2, len(self.system.roles))
 
+    def test_the_plan_names_your_certificate_without_its_key(self):
+        self.run_install(self.own(), {"ADMIN_PASSWORD": "a"})
+        self.system.stored["omb-web-tls-key"] = text_of(make_certificate(self.root)[1])
+        self.installer().status()
+        self.assertIn("its key is missing, or they do not agree", self.terminal.output())
+        self.questions("", "", "", "")
+        self.assertIn("The key of your certificate is missing or does not agree with it", self.terminal.output())
+        self.assertIn("REPLACE your certificate with a self-signed certificate", self.terminal.output())
+
     def test_uninstall_removes_the_key(self):
         first = self.install(HTTPS)
         self.installer().uninstall(yes=True)

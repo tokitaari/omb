@@ -925,16 +925,26 @@ class Installer:
                 files[os.path.basename(path)] = f.read()
         return files
 
+    def certificate_file(self):
+        """The certificate on the host, also without its key, or None."""
+        try:
+            with open(self.path(CERTIFICATE)) as f:
+                text = f.read()
+            Certificate(text)
+            return text
+        except (OSError, InstallError):
+            return None
+
     def current_certificate(self):
         """(certificate, key) of the installation, or None.
 
         A run that stopped after the certificate and before its key leaves two parts that do not agree.
         """
+        text = self.certificate_file()
         try:
-            with open(self.path(CERTIFICATE)) as f:
-                text = f.read()
-            Certificate(text)
-            key = self.current_secret(WEB_KEY)
+            key = self.current_secret(WEB_KEY) if text else None
+            if not key:
+                return None
             check_key(text, key)
             return text, key
         except (OSError, InstallError):
@@ -1355,7 +1365,11 @@ class Installer:
                 "  - use HTTP for the web UI, without encryption")
             return
         if self.web_certificate(answers) is None:
-            own = current and not Certificate(current[0]).by_installer
+            on_host = self.certificate_file()
+            own = on_host and not Certificate(on_host).by_installer
+            if own and not current:
+                say("  - The key of your certificate is missing or does not agree with it. To keep your certificate, "
+                    "stop here and give its two files")
             say("  - %s a self-signed certificate for %s" % ("REPLACE your certificate with" if own else "make",
                                                             ", ".join(self.certificate_names(answers))))
         elif answers.certificate:
@@ -1886,7 +1900,7 @@ class Installer:
             current = self.current_certificate()
             info = Certificate(current[0]) if current else None
             say("HTTPS      %s" % ("%s certificate, valid until %s" % ("self-signed" if info.by_installer else "your", info.until())
-                                   if info else "the certificate or its key is missing"))
+                                   if info else "the certificate or its key is missing, or they do not agree"))
             if info:
                 self.show_expiry(info)
         if answers.get("database", "type") == "container":
