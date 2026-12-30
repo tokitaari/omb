@@ -120,12 +120,12 @@ without a key. The identity is the release workflow. Before you use a version, v
 signature of the chart:
 
 ```sh
-cosign verify ghcr.io/tokitaari/charts/omb:0.6.0 \
+cosign verify ghcr.io/tokitaari/charts/omb:0.7.0 \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.6.0`, or in general:
+To verify the image, use the same command with `ghcr.io/tokitaari/omb:0.7.0`, or in general:
 
 ```sh
 cosign verify ghcr.io/tokitaari/omb:<version> \
@@ -180,7 +180,7 @@ kubectl -n omb create secret generic omb-credentials \
 3. Install the chart:
 
 ```sh
-helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.6.0 -n omb \
+helm upgrade --install omb oci://ghcr.io/tokitaari/charts/omb --version 0.7.0 -n omb \
   --set secrets.existingSecret=omb-credentials -f my-values.yaml --wait
 ```
 
@@ -248,7 +248,7 @@ The role uses the same variable names as the RHEL role (`omb_version`, `omb_conf
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.6.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.7.0'
 ```
 
 2. Write the variables into your inventory (example in
@@ -339,7 +339,7 @@ You need these items:
 - An existing PostgreSQL, or the [CloudNativePG operator](#built-in-postgresql-cloudnativepg) in the
   cluster.
 
-1. Unpack `omb-installer-0.6.0.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
+1. Unpack `omb-installer-0.7.0.tar.gz` (refer to [Verify the archive](#verify-the-archive)).
 2. Examine the cluster. This command changes nothing:
 
 ```sh
@@ -381,7 +381,7 @@ For a cluster without internet access, copy the image to your registry with its 
 `[images] bridge` in the answer file:
 
 ```sh
-skopeo copy --all docker://ghcr.io/tokitaari/omb:0.6.0 docker://registry.example.com/omb:0.6.0
+skopeo copy --all docker://ghcr.io/tokitaari/omb:0.7.0 docker://registry.example.com/omb:0.7.0
 ```
 
 ### Update and remove the bridge on Kubernetes
@@ -476,7 +476,7 @@ Do this on a computer with internet access:
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-cosign verify-blob omb-installer-0.6.0.tar.gz --bundle omb-installer-0.6.0.tar.gz.sigstore.json \
+cosign verify-blob omb-installer-0.7.0.tar.gz --bundle omb-installer-0.7.0.tar.gz.sigstore.json \
   --certificate-identity-regexp '^https://github.com/tokitaari/omb/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
@@ -490,8 +490,8 @@ release, also from a mirror.
    with `sudo dnf install tar`, or [install over SSH](#install-from-an-admin-computer-over-ssh):
 
 ```sh
-tar -xzf omb-installer-0.6.0.tar.gz
-cd omb-installer-0.6.0
+tar -xzf omb-installer-0.7.0.tar.gz
+cd omb-installer-0.7.0
 ```
 
 2. Examine the host. This command changes nothing:
@@ -548,11 +548,47 @@ write them to a file on the host.
 | `[rabbitmq]` | `enabled`, `host`, `port`, `virtual-host`, `user`, `password-file` |
 | `[ibmmq]` | `enabled`, `connection`, `queue-manager`, `channel`, `user`, `password-file` |
 | `[web]` | `port`, `management-port`, `management-address`, `open-firewall`, `admin-user`, `admin-password-file` |
+| `[user <name>]` | `role`, `password-file`: one section for each [additional user](#add-more-users) of the web UI |
 | `[branding]` | `folder`: the folder with [your own branding](#use-your-own-branding) of the web UI |
 | `[images]` | `bridge`, `postgres`: image names in a registry mirror, without a tag |
 | `[secrets]` | One variable for each password of a named connection, for example `OMB_SMB_NAS_PASSWORD = passwords/nas` |
 
 A password cannot contain `${` or a line break.
+
+### Add more users
+
+The installer makes the first administrator. For each additional user of the web UI, add a section to the
+answer file. The steps are the same for Linux and Kubernetes.
+
+1. Write the section. The role is `viewer`, `operator` or `admin` (refer to
+   [Manage users and roles](administration-guide.md#manage-users-and-roles)):
+
+```ini
+[user anna]
+role = operator
+password-file = passwords/anna
+```
+
+2. Put the password into the file.
+3. Run `omb-install install`. Without an answer file, the installer asks for the names, the roles and
+   the passwords.
+
+- The installer keeps only a hash of the password. On Linux, the hash is in a Podman secret. On
+  Kubernetes, it is in the Secret of the bridge.
+- `update` keeps the users.
+- To change a role or a password, change the section or the file and run `install` again. This restarts the
+  bridge. Without a password file, the current password stays.
+- An answer file without the section removes the user. In the questions, an empty answer keeps the users,
+  and `none` removes them.
+- A name has letters, digits and the characters `.`, `_`, `@` and `-`. Capital and small letters are not
+  different: `Anna` and `anna` are the same user.
+- In place of a password file, you can set a variable. For `anna`, it is
+  `OMB_INSTALL_WEB_USER_ANNA_PASSWORD`. If a password is missing, the installer shows the name of its
+  variable.
+- The installer writes `/etc/omb/application.yml` again in each run. If you added users to this file by
+  hand, add them to the answer file before the next run.
+- An installer before version 0.7.0 does not know these sections. Remove the users before you go back to
+  such a version with `update --allow-older`.
 
 ### Use your own branding
 
@@ -662,6 +698,7 @@ keeps the current password. Do this for these tasks:
 - Add a variable for the password of a new named connection. Then use it as `${OMB_SMB_NAS_PASSWORD}`
   in the web UI.
 - Change the address of a message system, the port or the password of the administrator.
+- Add or remove users of the web UI.
 
 The routes, the database and its password stay. A run without a change does not restart the bridge.
 The installer does not change the type of the database.
@@ -801,7 +838,7 @@ at the start of the containers.
 1. Install the collection:
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.6.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.7.0'
 ```
 
 2. Write your inventory (example in [deploy/ansible/README.md](../deploy/ansible/README.md#example)).
@@ -823,7 +860,7 @@ When RabbitMQ and IBM MQ are off, the image needs only PostgreSQL.
 2. Set `OMB_VERSION` to a released version and start the containers:
 
 ```sh
-OMB_VERSION=0.6.0
+OMB_VERSION=0.7.0
 docker network create omb-test
 docker run -d --name omb-db --network omb-test -e POSTGRES_DB=omb -e POSTGRES_USER=omb -e POSTGRES_PASSWORD=omb-secret postgres:18.7
 docker run -d --name omb --network omb-test -p 8080:8080 -p 8081:8081 \

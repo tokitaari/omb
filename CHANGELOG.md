@@ -20,6 +20,12 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The answer file of the installer has a section `[user <name>]` for each additional user of the web UI
+  (#96). The section has a role and a password file. The questions of the installer also ask for these users. They stay
+  after `install` and `update`, on Linux and on Kubernetes. Before, the installer made only the first
+  administrator, and each run removed the users that were added by hand.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added

@@ -205,6 +205,23 @@ class KubernetesInstallTest(ClusterTest):
             self.assertNotIn(secret, text)
             self.assertNotIn(base64.b64encode(secret.encode()).decode(), text)
 
+    def test_more_users_of_the_web_ui(self):
+        """T-338"""
+        answers = Answers.parse("[database]\nurl = jdbc:postgresql://db/omb\n[user anna]\nrole = operator\n")
+        given = {"DB_PASSWORD": "d", "ADMIN_PASSWORD": "a", "WEB_USER_ANNA_PASSWORD": "anna-secret"}
+        self.installer().install(answers, given, yes=True)
+        first, before = self.values(), self.cluster.secret()
+        self.assertIn('username: "anna"\n        password: "${OMB_WEB_USER_ANNA_PASSWORD_HASH}"\n        roles: [operator]', first["config"])
+        self.assertEqual(["OMB_ADMIN_PASSWORD_HASH", "OMB_WEB_USER_ANNA_PASSWORD_HASH"], first["secrets"]["extraEnv"])
+        self.assertTrue(before["OMB_WEB_USER_ANNA_PASSWORD_HASH"].startswith("{pbkdf2"))
+        self.assertNotIn("anna-secret", json.dumps([self.cluster.calls, self.cluster.inputs]) + self.terminal.output())
+        self.installer().install(answers, {}, yes=True)
+        self.assertEqual((first, before), (self.values(), self.cluster.secret()))
+        answers.users.clear()
+        self.installer().install(answers, {}, yes=True)
+        self.assertIn("REMOVE these users", self.terminal.output())
+        self.assertNotIn("OMB_WEB_USER_ANNA_PASSWORD_HASH", self.cluster.secret())
+
     def test_a_database_in_the_cluster(self):
         answers = {"database": {"type": "cloudnativepg"}, "kubernetes": {"database-instances": "3", "storage-class": "fast"}}
         with self.assertRaisesRegex(InstallError, "Nothing changed"):
@@ -234,7 +251,7 @@ class KubernetesInstallTest(ClusterTest):
     def test_the_questions(self):
         self.cluster.resources = OPERATOR
         # Database, instances, size, no RabbitMQ, no IBM MQ, variables, administrator, branding, continue.
-        terminal = FakeTerminal(["2", "", "10Gi", "n", "n", "", "", "", "y"], ["a", "a"])
+        terminal = FakeTerminal(["2", "", "10Gi", "n", "n", "", "", "", "", "y"], ["a", "a"])
         self.installer(terminal).install()
         self.assertEqual(([], []), (terminal.lines, terminal.passwords))
         self.assertEqual("10Gi", self.values()["postgresql"]["storage"]["size"])

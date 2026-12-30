@@ -2,7 +2,7 @@
 
 The installer keeps these objects in the namespace of the bridge:
   Helm release <release>             the chart from the folder "chart" next to this file
-  Secret <release>-credentials       the passwords, and the password hash of the administrator
+  Secret <release>-credentials       the passwords, and the password hashes of the web UI users
   ConfigMap <release>-branding       branding.yml of the web UI, only with branding
   ConfigMap <release>-branding-...   one for each logo, font or other branding file
   ConfigMap <release>-installer      the answers and the installed version, without passwords
@@ -15,8 +15,8 @@ import os
 import re
 import time
 
-from omb_install import (ADMIN_HASH, BRANDING_SETTINGS, REMOVED, Answers, InstallError, Installer, bridge_config, confirm_deletion,
-                         ignored_signals, important_lines)
+from omb_install import (BRANDING_SETTINGS, REMOVED, Answers, InstallError, Installer, bridge_config, confirm_deletion,
+                         hash_variable, ignored_signals, important_lines)
 
 DATABASE = "OMB_DB_PASSWORD"
 # The chart reads these keys of the Secret itself. The others are more environment variables.
@@ -201,7 +201,7 @@ class KubernetesInstaller(Installer):
 
     @staticmethod
     def key(variable):
-        return {"ADMIN_PASSWORD": ADMIN_HASH, "DB_PASSWORD": DATABASE}.get(variable, variable)
+        return DATABASE if variable == "DB_PASSWORD" else hash_variable(variable) or variable
 
     def secret_exists(self, variable):
         return self.key(variable) in self.secret_data()

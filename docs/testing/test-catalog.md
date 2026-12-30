@@ -2761,3 +2761,20 @@ The unit tests use a fake bridge host. Run them with
 - Manual checks of the role: Ansible installs Podman, and a second run changes nothing. An image that does not start is rolled back by `podman auto-update`. At a shutdown of the host, the bridge stops first and then the database. After the start of the host, both run again.
 - Result (2026-12-28): T-293 to T-296, T-303 to T-305, T-326 and the manual checks passed on Rocky Linux 8.10. T-297 and T-303 to T-306 passed on AlmaLinux 8.10 (Podman 4.9.4, ansible-core 2.16.3, runc, x86_64). On Rocky Linux 9.9, T-297, T-303 to T-306 and T-326 passed again. SELinux was not enforcing in these containers.
 - Result (2026-12-29): the product owner did the test in a RHEL 8 VM in VMware, and it passed. The test used the offline archive, SELinux in enforcing mode and customer branding. The checks after the installation and after a restart of the VM passed. The removal was not part of this test.
+
+### T-336 More users in the answer file
+- Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods for sections, passwords, variables and questions.
+- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name, an unknown key, and two names that are different only in capital letters. Two different names never have the same variable. The questions keep, change and remove users. The saved answers contain no names of password files.
+
+### T-337 More users on Linux
+- Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods with a run of the installer.
+- Expected: the role gets the names, the roles and only the hashes of the passwords. A new user without a password stops the run before the first change. The next run and an update keep the users and their hashes. A user without a section is removed with the Podman secret, and the plan shows the name. `uninstall` removes all hashes.
+
+### T-338 More users on Kubernetes
+- Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesInstallTest`, method `test_more_users_of_the_web_ui`.
+- Expected: the hash is only in the Secret, and the pod gets it as a variable. A second run changes nothing. A user without a section goes out of the Secret.
+
+### T-339 Live check: more users on a new server
+- Script: `MODE=users e2e/installer-e2e.sh`.
+- Expected: two additional users log in with their roles, and a wrong password is refused. A second run does not restart the bridge. A new role without a password file keeps the password. A user without a section cannot log in any more. No password is in a file of the host.
+- Result: passed on Rocky Linux 9.9 (x86_64 container without SELinux, Podman 5.8.2, 2026-12-30).

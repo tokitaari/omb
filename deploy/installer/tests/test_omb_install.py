@@ -859,8 +859,8 @@ class QuestionsTest(HostTest):
 
     def test_a_first_installation(self):
         # Database, RabbitMQ yes with a wrong and a correct host, port, virtual host, user, no IBM MQ,
-        # variables, port, administrator, branding, continue.
-        lines = ["2", "y", "a b", "rabbit", "", "", "", "n", "omb-x", "OMB_SMB_NAS_PASSWORD", "", "ops", "", "y"]
+        # variables, port, administrator, more users, branding, continue.
+        lines = ["2", "y", "a b", "rabbit", "", "", "", "n", "omb-x", "OMB_SMB_NAS_PASSWORD", "", "ops", "", "", "y"]
         passwords = ["r", "r", "one", "two", "one", "one", "nas", "nas"]
         terminal = FakeTerminal(lines, passwords)
         self.installer(terminal).install()
@@ -874,7 +874,7 @@ class QuestionsTest(HostTest):
     def test_the_second_run_shows_the_current_answers(self):
         self.install({"database": {"type": "container"}, "rabbitmq": {"enabled": "yes", "host": "rabbit"}},
                      {"ADMIN_PASSWORD": "a", "RABBITMQ_PASSWORD": "r"})
-        terminal = FakeTerminal([""] * 10 + ["y"], ["", ""])
+        terminal = FakeTerminal([""] * 11 + ["y"], ["", ""])
         self.installer(terminal).install()
         self.assertEqual([], terminal.lines)
         self.assertIn("Host [rabbit]", terminal.output())
@@ -884,11 +884,148 @@ class QuestionsTest(HostTest):
         self.assertEqual(self.system.roles[0][2], self.system.roles[1][2])
 
     def test_no_to_the_last_question_changes_nothing(self):
-        terminal = FakeTerminal(["2", "n", "n", "", "", "", "", ""], ["a", "a"])
+        terminal = FakeTerminal(["2", "n", "n", "", "", "", "", "", ""], ["a", "a"])
         self.installer(terminal).install()
         self.assertIn("Nothing changed.", terminal.output())
         self.assertEqual([], self.system.roles)
         self.assertFalse(os.path.exists(os.path.join(self.root, "var/lib/omb-installer")))
+
+
+USERS = """[database]
+type = container
+[web]
+admin-user = ops
+[user anna]
+role = operator
+password-file = anna.txt
+[user Eva.Smith]
+role = viewer
+"""
+USER_PASSWORDS = {"ADMIN_PASSWORD": "a", "WEB_USER_ANNA_PASSWORD": "anna-secret", "WEB_USER_EVA_2E_SMITH_PASSWORD": "eva-secret"}
+
+
+class UsersTest(HostTest):
+    """T-336 and T-337: more users of the web UI."""
+
+    def run_with(self, text, given):
+        self.installer().install(Answers.parse(text), given, yes=True)
+        return self.system.roles[-1]
+
+    def test_the_sections_give_names_roles_and_passwords(self):
+        answers = Answers.parse(USERS)
+        answers.complete()
+        self.assertEqual({"anna": {"role": "operator", "password-file": "anna.txt"},
+                          "Eva.Smith": {"role": "viewer", "password-file": ""}}, answers.users)
+        self.assertEqual({"ADMIN_PASSWORD", "WEB_USER_ANNA_PASSWORD", "WEB_USER_EVA_2E_SMITH_PASSWORD"},
+                         set(omb_install.password_names(answers)))
+        text = answers.text()
+        self.assertNotIn("anna.txt", text)
+        self.assertEqual(text, Answers.parse(text).text())
+        self.assertNotIn("[user", Answers(CONTAINER).text())
+
+    def test_password_files_and_variables(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "anna.txt"), "w") as f:
+                f.write("anna-secret\n")
+            found = omb_install.given_passwords(Answers.parse(USERS), folder,
+                                                {"OMB_INSTALL_WEB_USER_EVA_2E_SMITH_PASSWORD": "eva-secret"})
+        self.assertEqual({"WEB_USER_ANNA_PASSWORD": "anna-secret", "WEB_USER_EVA_2E_SMITH_PASSWORD": "eva-secret"}, found)
+
+    def test_wrong_sections(self):
+        for text, message in (
+                ("[user anna]\n", "[user anna] role: use viewer or operator or admin"),
+                ("[user anna]\nrole = root\n", "[user anna] role: use viewer"),
+                ("[user anna]\nrole = viewer\npassword = x\n", "unknown key password in [user anna]"),
+                ("[user]\nrole = viewer\n", "a user name has"),
+                ("[user a b]\nrole = viewer\n", "a user name has"),
+                ('[user a"b]\nrole = viewer\n', "a user name has"),
+                ("[user ${X}]\nrole = viewer\n", "a user name has"),
+                ("[user %s]\nrole = viewer\n" % ("a" * 65), "a user name has"),
+                ("[users]\n", "unknown section [users]"),
+                ("[user anna]\nrole = viewer\n[user anna]\nrole = viewer\n", "answer file"),
+                ("[user anna]\nrole = viewer\n[user Anna]\nrole = viewer\n", "two web UI users have the name anna"),
+                ("[user Admin]\nrole = viewer\n", "two web UI users have the name admin"),
+                ("[secrets]\nWEB_USER_ANNA_PASSWORD =\n", "sets this variable itself"),
+                ("[secrets]\nOMB_WEB_USER_ANNA_PASSWORD_HASH =\n", "sets this variable itself")):
+            with self.subTest(text), self.assertRaises(InstallError) as caught:
+                Answers.parse("[database]\ntype = container\n" + text).complete()
+            self.assertIn(message, str(caught.exception))
+
+    def test_two_names_never_have_the_same_variable(self):
+        names = ["a.b", "a-b", "a_b", "a@b", "ab", "a_2e_b", "a2eb", "a__b", "a._b", "a_.b", "_ab", "ab_"]
+        self.assertEqual(len(names), len({omb_install.user_password(name) for name in names}))
+        for name in names:
+            variable = omb_install.hash_variable(omb_install.user_password(name))
+            self.assertRegex(variable, "^OMB_WEB_USER_[A-Z0-9_]+_PASSWORD_HASH$")
+
+    def test_the_role_gets_the_users_and_only_hashes(self):
+        cmd, _, variables, passwords = self.run_with(USERS, USER_PASSWORDS)
+        self.assertIn("""    users:
+      - username: "ops"
+        password: "${OMB_ADMIN_PASSWORD_HASH}"
+        roles: [admin]
+      - username: "anna"
+        password: "${OMB_WEB_USER_ANNA_PASSWORD_HASH}"
+        roles: [operator]
+      - username: "Eva.Smith"
+        password: "${OMB_WEB_USER_EVA_2E_SMITH_PASSWORD_HASH}"
+        roles: [viewer]
+  routes: []
+""", variables["omb_config"])
+        stored = passwords["secrets"]["OMB_WEB_USER_ANNA_PASSWORD_HASH"]
+        self.assertEqual(stored, omb_install.password_hash("anna-secret", bytes.fromhex(stored.split("}")[1])[:16]))
+        self.assertNotIn("WEB_USER_ANNA_PASSWORD", passwords["secrets"])
+        everything = json.dumps([cmd, variables, passwords]) + self.terminal.output() + self.state_file("answers.ini")
+        self.assertNotIn("anna-secret", everything)
+        self.assertIn("more users of the web UI: anna (operator), Eva.Smith (viewer)", self.terminal.output())
+
+    def test_a_new_user_needs_a_password(self):
+        with self.assertRaisesRegex(InstallError, "missing passwords: WEB_USER_ANNA_PASSWORD.*OMB_INSTALL_WEB_USER_ANNA_PASSWORD"):
+            self.run_with(USERS, {"ADMIN_PASSWORD": "a", "WEB_USER_EVA_2E_SMITH_PASSWORD": "e"})
+        self.assertEqual([], self.system.roles)
+
+    def test_the_next_run_keeps_the_passwords(self):
+        first = self.run_with(USERS, USER_PASSWORDS)[3]
+        self.assertEqual(first, self.run_with(USERS, {})[3])
+        self.assertEqual(first, self.run_with(USERS, USER_PASSWORDS)[3])
+        changed = self.run_with(USERS, {"WEB_USER_ANNA_PASSWORD": "new"})[3]["secrets"]
+        self.assertEqual({"OMB_WEB_USER_ANNA_PASSWORD_HASH"},
+                         {name for name, value in changed.items() if first["secrets"][name] != value})
+
+    def test_an_update_keeps_the_users(self):
+        _, _, before, first = self.run_with(USERS, USER_PASSWORDS)
+        self.write_release("0.4.1")
+        self.installer().update(yes=True)
+        _, _, after, second = self.system.roles[-1]
+        self.assertEqual((before["omb_config"], first), (after["omb_config"], second))
+
+    def test_a_user_without_section_is_removed(self):
+        self.run_with(USERS, USER_PASSWORDS)
+        _, _, variables, _ = self.run_with(USERS.split("[user Eva")[0], {})
+        self.assertNotIn("Eva", variables["omb_config"])
+        self.assertIn("REMOVE these users of the web UI, because the answers do not have them: Eva.Smith", self.terminal.output())
+        self.assertIn("omb-omb-web-user-anna-password-hash", self.system.stored)
+        self.assertNotIn("omb-omb-web-user-eva-2e-smith-password-hash", self.system.stored)
+
+    def test_uninstall_removes_the_passwords(self):
+        self.run_with(USERS, USER_PASSWORDS)
+        self.installer().uninstall(yes=True)
+        self.assertFalse([name for name in self.system.stored if "web-user" in name])
+
+    def test_the_questions(self):
+        self.install()
+        # Type of the database stays. RabbitMQ, IBM MQ, variables, port, administrator, users, roles, branding, continue.
+        terminal = FakeTerminal([""] * 5 + ["Admin", "a$", "anna eva", "boss", "operator", "", "", "y"], ["", "one", "one", "two", "two"])
+        self.installer(terminal).install()
+        self.assertEqual(([], []), (terminal.lines, terminal.passwords))
+        for text in ("two web UI users have the name admin", "a user name has", "use viewer or operator or admin"):
+            self.assertIn(text, terminal.output())
+        self.assertRegex(self.system.roles[-1][2]["omb_config"], r'(?s)"anna".*\[operator\].*"eva".*\[viewer\]')
+        for replies, users in ((["", "", ""], ["anna", "eva"]), (["eva", "admin"], ["eva"]), (["none"], [])):
+            terminal = FakeTerminal([""] * 5 + replies + ["", "y"], [""] * (1 + len(users)))
+            self.installer(terminal).install()
+            self.assertEqual(([], []), (terminal.lines, terminal.passwords))
+            self.assertEqual(users, list(Answers.parse(self.state_file("answers.ini")).users))
 
 
 SETTINGS = """# comment
@@ -995,7 +1132,7 @@ class BrandingTest(HostTest):
         folder = write_branding(os.path.join(self.root, "brand"), **{"logo.svg": "<svg>new</svg>"})
         self.branded()
         for replies, expected in (([""], b"<svg/>"), (["/missing", folder], b"<svg>new</svg>"), (["none"], None)):
-            terminal = FakeTerminal([""] * 5 + replies + ["y"], [""])
+            terminal = FakeTerminal([""] * 6 + replies + ["y"], [""])
             self.installer(terminal).install()
             self.assertEqual([], terminal.lines)
             self.assertEqual(expected, self.system.branding.get("logo.svg"))

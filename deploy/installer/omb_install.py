@@ -50,6 +50,8 @@ UFW_COMMENT = "Open Message Bridge"
 SYSTEMS = {"rhel": "Red Hat Enterprise Linux", "rocky": "Rocky Linux", "almalinux": "AlmaLinux", "ubuntu": "Ubuntu"}
 ARCHITECTURES = {"x86_64": "amd64", "aarch64": "arm64"}
 ADMIN_HASH = "OMB_ADMIN_PASSWORD_HASH"
+# The passwords of the other web UI users have names of this form.
+USER_PASSWORD = r"WEB_USER_[A-Z0-9_]+_PASSWORD"
 # The role writes these variables. A named connection cannot use them.
 RESERVED = {"RABBITMQ_PASSWORD", "IBMMQ_PASSWORD", "OMB_DB_PASSWORD", "DB_PASSWORD", ADMIN_HASH}
 # The files that the role writes. An update saves them first, and "uninstall" removes the units.
@@ -79,6 +81,8 @@ DEFAULTS = {
 HOST = r"[A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]"
 NAME = r"[A-Za-z0-9._@/-]+"
 PORT = r"[0-9]{1,5}"
+USER_NAME = r"[A-Za-z0-9._@-]+"
+ROLES = ("viewer", "operator", "admin")
 CHECKED = {
     ("database", "type"): r"external|container|cloudnativepg",
     ("database", "url"): r"|jdbc:postgresql://[^\s\"'%$\\]+",
@@ -97,7 +101,7 @@ CHECKED = {
     ("web", "management-port"): PORT,
     ("web", "management-address"): r"[0-9.]+",
     ("web", "open-firewall"): r"yes|no",
-    ("web", "admin-user"): r"[A-Za-z0-9._@-]+",
+    ("web", "admin-user"): USER_NAME,
     ("images", "bridge"): r"|[a-z0-9._:/-]+",
     ("images", "postgres"): r"|[a-z0-9._:/-]+",
     ("kubernetes", "image-pull-secret"): r"|[a-z0-9.-]+",
@@ -127,6 +131,8 @@ class Answers:
             self.values[section].update(keys)
         # Password variables of named connections: name -> file with the password (or empty).
         self.variables = dict(variables or {})
+        # More users of the web UI: name -> role and password file (or empty).
+        self.users = {}
         # False: nobody gave these answers, they only stand in for the check of the host.
         self.chosen = True
         # The files of the branding: name -> content. Empty without branding.
@@ -157,8 +163,11 @@ class Answers:
                     check_variable(name)
                     answers.variables[name] = path
                 continue
+            if section.split()[:1] == ["user"]:
+                answers.add_user(section[len("user"):].strip(), parser[section], where)
+                continue
             if section not in DEFAULTS:
-                raise InstallError("%s: unknown section [%s] (sections: %s, secrets)" % (
+                raise InstallError("%s: unknown section [%s] (sections: %s, user <name>, secrets)" % (
                     where, section, ", ".join(DEFAULTS)))
             for key, value in parser[section].items():
                 if key not in DEFAULTS[section]:
@@ -166,6 +175,15 @@ class Answers:
                         where, key, section, ", ".join(DEFAULTS[section])))
                 answers.set(section, key, value)
         return answers
+
+    def add_user(self, name, keys, where="answer file"):
+        check_user_name(name)
+        for key in keys:
+            if key not in ("role", "password-file"):
+                raise InstallError("%s: unknown key %s in [user %s] (keys: role, password-file)" % (where, key, name))
+        if keys.get("role") not in ROLES:
+            raise InstallError("[user %s] role: use %s" % (name, " or ".join(ROLES)))
+        self.users[name] = {"role": keys["role"], "password-file": keys.get("password-file", "")}
 
     def text(self, branding_folder=""):
         """The answer file without the names of password files. The branding files are not on their old path later."""
@@ -179,6 +197,8 @@ class Answers:
                 continue
             lines += ["", "[%s]" % section]
             lines += ["%s = %s" % (k, v) for k, v in keys.items() if v and not k.endswith("password-file")]
+        for name, user in self.users.items():
+            lines += ["", "[user %s]" % name, "role = " + user["role"]]
         lines += ["", "[secrets]"] + ["%s =" % name for name in sorted(self.variables)]
         return "\n".join(lines) + "\n"
 
@@ -198,6 +218,7 @@ class Answers:
             raise InstallError("missing answers: " + ", ".join(missing))
         if self.get("web", "port") == self.get("web", "management-port"):
             raise InstallError("[web] port and management-port must be different")
+        check_different_users([self.get("web", "admin-user")] + list(self.users))
 
 
 def check_value(section, key, value):
@@ -208,10 +229,24 @@ def check_value(section, key, value):
         raise InstallError("[%s] %s: a port is a number from 1 to 65535" % (section, key))
 
 
+def check_user_name(name):
+    if not re.fullmatch(USER_NAME, name) or len(name) > 64:
+        raise InstallError("[user %s]: a user name has a maximum of 64 letters, digits and the characters . _ @ -" % name)
+
+
+def check_different_users(names):
+    """The login of the bridge ignores the difference between capital and small letters."""
+    found = set()
+    for name in names:
+        if name.lower() in found:
+            raise InstallError("two web UI users have the name %s. Capital and small letters are not different" % name.lower())
+        found.add(name.lower())
+
+
 def check_variable(name):
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
         raise InstallError("[secrets] %s: use only capital letters, digits and _" % name)
-    if name in RESERVED:
+    if name in RESERVED or re.fullmatch("(OMB_)?" + USER_PASSWORD + "(_HASH)?", name):
         raise InstallError("[secrets] %s: the installer sets this variable itself" % name)
 
 
@@ -226,6 +261,21 @@ def check_password(name, value):
 
 # Passwords --------------------------------------------------------------------------------------
 
+def user_password(name):
+    """The name of the password of a web UI user. Two different users never get the same name.
+
+    A character that a variable cannot have becomes its hexadecimal code: anna.smith gives WEB_USER_ANNA_2E_SMITH_PASSWORD.
+    """
+    return "WEB_USER_%s_PASSWORD" % re.sub(r"[^a-z0-9]", lambda m: "_%02x_" % ord(m.group()), name.lower()).upper()
+
+
+def hash_variable(name):
+    """The variable with the hash for the password of a web UI user, or None for all other passwords."""
+    if name == "ADMIN_PASSWORD":
+        return ADMIN_HASH
+    return "OMB_%s_HASH" % name if re.fullmatch(USER_PASSWORD, name) else None
+
+
 def password_names(answers):
     """The necessary passwords: variable of the bridge -> (label, password file)."""
     names = {}
@@ -237,6 +287,8 @@ def password_names(answers):
         names["IBMMQ_PASSWORD"] = ("IBM MQ password", answers.get("ibmmq", "password-file"))
     names["ADMIN_PASSWORD"] = ("Password of the web UI user " + answers.get("web", "admin-user"),
                                answers.get("web", "admin-password-file"))
+    for name, user in answers.users.items():
+        names[user_password(name)] = ("Password of the web UI user " + name, user["password-file"])
     for name, path in answers.variables.items():
         names[name] = ("Value of " + name, path)
     return names
@@ -445,7 +497,31 @@ def ask_questions(terminal, answers, installed, kubernetes=False):
     if not kubernetes:
         ask(terminal, answers, "web", "port", "Port")
     ask(terminal, answers, "web", "admin-user", "First administrator")
+    ask_users(terminal, answers)
     ask_branding(terminal, answers)
+
+
+def ask_users(terminal, answers):
+    """Asks for the other users and their roles. An empty line keeps the users, and "none" removes them."""
+    while True:
+        names = terminal.line("  More users, separated by spaces [%s]: " % (" ".join(answers.users) or "none"))
+        try:
+            names = list(answers.users) if not names else [] if names == "none" else names.replace(",", " ").split()
+            for name in names:
+                check_user_name(name)
+            check_different_users([answers.get("web", "admin-user")] + names)
+            break
+        except InstallError as error:
+            terminal.say("    %s" % error)
+    old, answers.users = answers.users, {}
+    for name in names:
+        user = old.get(name, {"role": "viewer", "password-file": ""})
+        while True:
+            role = terminal.line("    Role of %s (%s) [%s]: " % (name, ", ".join(ROLES), user["role"])) or user["role"]
+            if role in ROLES:
+                break
+            terminal.say("    use %s" % " or ".join(ROLES))
+        answers.users[name] = dict(user, role=role)
 
 
 def ask_branding(terminal, answers):
@@ -488,6 +564,8 @@ def ask_passwords(terminal, answers, given, has_current):
 
 def bridge_config(answers):
     """The configuration file of the bridge. The routes are in the database, thus the web UI can change them."""
+    users = [(answers.get("web", "admin-user"), ADMIN_HASH, "admin")]
+    users += [(name, hash_variable(user_password(name)), user["role"]) for name, user in answers.users.items()]
     return "\n".join([
         "# Written by omb-install. Change it with a new run of omb-install install.",
         "omb:",
@@ -495,10 +573,8 @@ def bridge_config(answers):
         "    source: database",
         "    seed-file: file:/config/application.yml",
         "  ui:",
-        "    users:",
-        '      - username: "%s"' % answers.get("web", "admin-user"),
-        '        password: "${%s}"' % ADMIN_HASH,
-        "        roles: [admin]",
+        "    users:"] + [
+        '      - username: "%s"\n        password: "${%s}"\n        roles: [%s]' % user for user in users] + [
         "  routes: []",
         ""])
 
@@ -765,7 +841,7 @@ class Installer:
             "changed": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, indent=2) + "\n")
 
     def secret_exists(self, variable):
-        name = secret_name(ADMIN_HASH if variable == "ADMIN_PASSWORD" else variable)
+        name = secret_name(hash_variable(variable) or variable)
         return self.podman_has("secret", name)
 
     def podman_has(self, kind, name):
@@ -1036,6 +1112,7 @@ class Installer:
         if checks.errors:
             raise InstallError("%d check(s) failed. Nothing changed" % checks.errors)
         self.show_plan(answers, given, new_database)
+        self.show_user_plan(answers, previous)
         if self.confirmed(yes, "install"):
             self.apply(answers, given, new_database)
 
@@ -1077,10 +1154,18 @@ class Installer:
         elif self.saved_branding():
             self.terminal.say("  - REMOVE the branding of the web UI, because the answers have no branding folder")
 
-    def admin_hash(self, password):
+    def show_user_plan(self, answers, previous):
+        roles = {name: user["role"] for name, user in answers.users.items()}
+        if roles:
+            self.terminal.say("  - more users of the web UI: " + ", ".join("%s (%s)" % user for user in roles.items()))
+        removed = [name for name in previous.users if name not in roles] if previous else []
+        if removed:
+            self.terminal.say("  - REMOVE these users of the web UI, because the answers do not have them: " + ", ".join(removed))
+
+    def web_hash(self, variable, password):
         """The current hash if it is the hash of this password. A new salt changes the secret and restarts the bridge."""
         try:
-            current = self.current_secret(ADMIN_HASH)
+            current = self.current_secret(variable)
             salt = bytes.fromhex(current.split("}")[-1])[:16]
         except (InstallError, OSError, ValueError):
             return password_hash(password)
@@ -1090,8 +1175,9 @@ class Installer:
         """All secrets for the role: the given passwords, and the current values of the others."""
         values = {}
         for name in password_names(answers):
-            if name == "ADMIN_PASSWORD":
-                values[ADMIN_HASH] = self.admin_hash(given[name]) if name in given else self.current_secret(ADMIN_HASH)
+            variable = hash_variable(name)
+            if variable:
+                values[variable] = self.web_hash(variable, given[name]) if name in given else self.current_secret(variable)
             else:
                 values[name] = given[name] if name in given else self.current_secret(name)
         if answers.get("database", "type") == "container":
@@ -1133,7 +1219,7 @@ class Installer:
     @staticmethod
     def variables(answers):
         """The variables with a Podman secret, without the database password."""
-        names = [ADMIN_HASH if n == "ADMIN_PASSWORD" else n for n in password_names(answers)]
+        names = [hash_variable(n) or n for n in password_names(answers)]
         return [n for n in names if n != "DB_PASSWORD"]
 
     @staticmethod
