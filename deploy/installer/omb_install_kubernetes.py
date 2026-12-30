@@ -269,6 +269,8 @@ class KubernetesInstaller(Installer):
     def check_answers(self, checks, answers, previous=None):
         """The pod connects to the database and the message systems, not this computer. The start shows the result."""
         self.check_branding(checks, answers)
+        if answers.yes("web", "https"):
+            checks.warn("[web] https has no effect on Kubernetes. Put an ingress with TLS in front of the service")
         for file, content in answers.branding.items():
             if len(content) > CONFIG_MAP_BYTES:
                 checks.error("the branding file %s has more than 1024 KB, the limit of a ConfigMap" % file)

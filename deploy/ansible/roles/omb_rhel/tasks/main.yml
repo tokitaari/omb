@@ -4,7 +4,10 @@
     that:
       - omb_database in ['external', 'container']
       - omb_database_password | length > 0
-    fail_msg: omb_database must be external or container, and omb_database_password must be set (keep it in Ansible Vault).
+      - (omb_web_certificate | length > 0) == (omb_web_certificate_key | length > 0)
+    fail_msg: >-
+      omb_database must be external or container, and omb_database_password must be set (keep it in Ansible Vault).
+      Set omb_web_certificate and omb_web_certificate_key together, or none of them.
     quiet: true
 
 - name: Install Podman 5 or later with Quadlet (RHEL 9.5 or later, or RHEL 10)
@@ -95,6 +98,16 @@
     label: "{{ item.dest }}"
   notify: Restart omb
 
+- name: Write the certificate of the web UI
+  ansible.builtin.copy:
+    content: "{{ omb_web_certificate }}"
+    dest: "{{ omb_config_dir }}/tls/web.crt"
+    owner: root
+    group: root
+    mode: "0644"
+  when: omb_web_certificate | length > 0
+  notify: Restart omb
+
 - name: Create the branding directory
   ansible.builtin.file:
     path: "{{ omb_config_dir }}/branding"
@@ -136,7 +149,8 @@
     data: "{{ item.value }}"
     force: true
     skip_existing: false
-  loop: "{{ omb_secrets | dict2items + [{'key': 'DB_PASSWORD', 'value': omb_database_password}] }}"
+  loop: "{{ omb_secrets | dict2items + [{'key': 'DB_PASSWORD', 'value': omb_database_password}]
+    + ([{'key': 'WEB_TLS_KEY', 'value': omb_web_certificate_key}] if omb_web_certificate_key else []) }}"
   loop_control:
     label: "{{ item.key }}"
   no_log: true
@@ -185,6 +199,19 @@
     - /etc/systemd/system/omb-postgres-backup.service
     - /etc/systemd/system/omb-postgres-backup.timer
   when: omb_database == 'external'
+
+- name: Remove the certificate of the web UI when HTTPS is off
+  ansible.builtin.file:
+    path: "{{ omb_config_dir }}/tls/web.crt"
+    state: absent
+  # A file with this name can also come from omb_tls_files.
+  when: omb_web_certificate | length == 0 and 'web.crt' not in omb_tls_files | map(attribute='dest')
+
+- name: Remove the key of the web UI when HTTPS is off
+  containers.podman.podman_secret:
+    name: omb-web-tls-key
+    state: absent
+  when: omb_web_certificate | length == 0
 
 - name: Load the units
   ansible.builtin.systemd_service:

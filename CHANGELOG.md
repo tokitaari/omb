@@ -20,6 +20,18 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The installer `omb-install` can set up the web UI and the API with only HTTPS on Linux (#97). There is
+  then no HTTP port, and a reverse proxy is not necessary. The installer makes a self-signed certificate, or
+  it uses your own certificate. For a new installation, HTTPS is the default answer of the questions and the
+  value in `answers-example.ini`.
+- The Ansible role `omb_rhel` has the variables `omb_web_certificate` and `omb_web_certificate_key` for
+  HTTPS (#97).
+- The metric `omb_tls_certificate_expiry_seconds` also shows the certificate of the web UI (#97).
+
+### Changed
+- `omb-install status` shows the address of the web UI (#97).
+
 ## [0.6.0] - 2026-12-30
 
 ### Added

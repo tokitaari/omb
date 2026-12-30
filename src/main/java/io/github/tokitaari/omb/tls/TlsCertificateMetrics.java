@@ -17,7 +17,8 @@ import org.slf4j.LoggerFactory;
  * The gauge {@value #NAME} (Prometheus: {@code omb_tls_certificate_expiry_seconds}). It shows the
  * seconds until the first certificate that a connection loaded expires. The labels are
  * {@code system} ({@code rabbitmq}, {@code ibmmq}), {@code connection} and {@code certificate}
- * ({@code ca} or {@code client}). After the expiry, the value is negative. Renewed files apply when
+ * ({@code ca} or {@code client}). The certificate of the web UI has the labels {@code web},
+ * {@code default} and {@code server}. After the expiry, the value is negative. Renewed files apply when
  * the connection opens again (after a restart or a changed configuration). Thus the gauge shows
  * what is in use.
  */
@@ -51,6 +52,14 @@ public class TlsCertificateMetrics {
         gauge(system, connection, "ca", certificates.trusted(), ids);
         gauge(system, connection, "client", certificates.client(), ids);
         meters.put(key(system, connection), ids);
+    }
+
+    /** Shows the certificate of the web UI and the API. */
+    public synchronized void registerWeb(X509Certificate certificate) {
+        remove("web", "default");
+        List<Meter.Id> ids = new java.util.ArrayList<>();
+        gauge("web", "default", "server", List.of(certificate), ids);
+        meters.put(key("web", "default"), ids);
     }
 
     /** Removes the values of a closed connection. */
