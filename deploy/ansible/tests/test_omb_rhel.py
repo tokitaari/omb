@@ -1,7 +1,7 @@
 """Render tests for the Ansible role tokitaari.omb.omb_rhel (Podman Quadlet units for RHEL 9).
 
 Run: python3 -m unittest discover -s deploy/ansible/tests (needs jinja2 and pyyaml; ansible-lint
-is used when installed). See docs/testing/test-catalog.md (T-179 and T-332).
+is used when installed). See docs/testing/test-catalog.md (T-179, T-332 and T-380).
 """
 import os
 import re
@@ -265,10 +265,55 @@ class QuadletUnitTest(unittest.TestCase):
         for expected in ("Requires=omb-postgres.service", "Restart=always", "WantedBy=multi-user.target", "TimeoutStartSec=300"):
             self.assertIn(expected, lines(unit))
 
+    # T-380
+    def test_https_is_off_without_a_certificate(self):
+        for template in ("omb.container.j2", "omb.service.j2"):
+            self.assertNotIn("SSL", render(template))
+            self.assertNotIn("omb-web.tls-key", render(template))
+
+    # T-380
+    def test_https_with_a_certificate(self):
+        unit = render("omb.container.j2", omb_web_certificate="CERT", omb_web_certificate_key="s3cret")
+        self.assertNotIn("s3cret", unit)
+        for expected in ("Environment=SERVER_SSL_BUNDLE=web", "Environment=SERVER_SSL_ENABLEDPROTOCOLS=TLSv1.3,TLSv1.2",
+                         "Environment=SPRING_SSL_BUNDLE_PEM_WEB_KEYSTORE_CERTIFICATE=file:/config/tls/web.crt",
+                         "Environment=SPRING_SSL_BUNDLE_PEM_WEB_KEYSTORE_PRIVATEKEY=file:/run/omb-web-tls-key",
+                         # Without this line, the management port also uses HTTPS and the health check fails.
+                         "Environment=MANAGEMENT_SERVER_SSL_ENABLED=false",
+                         # Only the user of the container can read the key.
+                         "Secret=omb-web.tls-key,type=mount,uid=65532,gid=65532,mode=0400,target=/run/omb-web-tls-key"):
+            self.assertIn(expected, lines(unit))
+
+    # T-380
+    def test_the_key_is_only_a_secret(self):
+        with open(os.path.join(ROLE, "tasks", "main.yml")) as f:
+            tasks = {t["name"]: t for t in yaml.safe_load(f)}
+        env = jinja2.nativetypes.NativeEnvironment()
+        env.filters["dict2items"] = lambda d: [{"key": k, "value": v} for k, v in d.items()]
+        store = tasks["Store passwords as Podman secrets"]
+        self.assertIs(True, store["no_log"])
+        for key, expected in (("", ["DB_PASSWORD"]), ("k", ["DB_PASSWORD", "WEB.TLS_KEY"])):
+            items = env.from_string(store["loop"]).render(omb_secrets={}, omb_database_password="x", omb_web_certificate_key=key)
+            self.assertEqual(expected, [i["key"] for i in items])
+        users = [name for name, task in tasks.items() if "omb_web_certificate_key" in str(task)]
+        self.assertEqual(["Check the variables", "Store passwords as Podman secrets"], users)
+        self.assertEqual("{{ omb_web_certificate }}", tasks["Write the certificate of the web UI"]["ansible.builtin.copy"]["content"])
+        # Without HTTPS, no old certificate or key stays.
+        for name in ("Remove the certificate of the web UI when HTTPS is off", "Remove the key of the web UI when HTTPS is off"):
+            self.assertTrue(tasks[name]["when"].startswith("omb_web_certificate | length == 0"))
+        # Both files cannot have the same name.
+        check = env.compile_expression(tasks["Check the variables"]["ansible.builtin.assert"]["that"][-1])
+        for certificate, name, expected in (("c", "web.crt", False), ("c", "ca.crt", True), ("", "web.crt", True)):
+            self.assertEqual(expected, check(omb_web_certificate=certificate, omb_tls_files=[{"dest": name}]))
+        # The role does not delete a file of the user.
+        remove = env.compile_expression(tasks["Remove the certificate of the web UI when HTTPS is off"]["when"])
+        self.assertTrue(remove(omb_web_certificate="", omb_tls_files=[{"dest": "ca.crt"}]))
+        self.assertFalse(remove(omb_web_certificate="", omb_tls_files=[{"dest": "web.crt"}]))
+
     # T-332
     def test_both_kinds_of_units_have_the_same_settings(self):
         values = {"omb_database": "container", "omb_secrets": {"RABBITMQ_PASSWORD": "x"}, "omb_environment": {"RABBITMQ_HOST": "r"},
-                  "omb_branding_files": [{"src": "x", "dest": "branding.yml"}]}
+                  "omb_branding_files": [{"src": "x", "dest": "branding.yml"}], "omb_web_certificate": "c", "omb_web_certificate_key": "k"}
         options = {"Environment": "env", "Secret": "secret", "PublishPort": "publish", "Volume": "volume", "Tmpfs": "tmpfs",
                    "Network": "network", "HealthInterval": "health-interval", "HealthTimeout": "health-timeout",
                    "HealthRetries": "health-retries", "HealthStartPeriod": "health-start-period", "HealthCmd": "health-cmd",

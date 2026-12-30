@@ -21,6 +21,9 @@ On Kubernetes (a computer with Python 3.9 or later, helm 3.8 or later, kubectl a
 Without questions: copy answers-example.ini, change it, and run
   sudo ./omb-install install --answers my-answers.ini --yes
 
+HTTPS: the installer makes a self-signed certificate, or it uses your own certificate ([web] certificate
+and certificate-key in the answer file).
+
 Your own logo, colors and texts in the web UI: copy the folder branding-example, change it, and set
 [branding] folder in the answer file.
 

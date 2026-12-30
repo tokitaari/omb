@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test of the installer omb-install (deploy/installer). See docs/testing/test-catalog.md
-# (T-293 to T-297, T-303 to T-306, T-326, T-339 and T-347).
+# (T-293 to T-297, T-303 to T-306, T-326, T-339, T-347 and T-385).
 #
 # The script starts new servers as systemd containers (e2e/installer/Dockerfile) and installs the
 # bridge from the archives in ARCHIVES. A RabbitMQ container is the message system.
@@ -11,8 +11,9 @@
 #   MODE=update    T-303 failed update, T-304 interrupted and correct update, T-305 uninstall and install again
 #   MODE=branding  T-326 branding of the web UI: install, repeat, wrong setting, remove
 #   MODE=users     T-339 more users of the web UI: install, new role, remove; T-347 a killed run
+#   MODE=https     T-385 only HTTPS: self-signed certificate, your own certificate, update, and back to HTTP
 #   MODE=all       all of them (default)
-# Prerequisites: docker, python3, curl, ssh; the host image; the archives of dev/build-installer.py with
+# Prerequisites: docker, python3, curl, openssl, ssh; the host image; the archives of dev/build-installer.py with
 # an image in the registry REGISTRY; and the image rabbitmq:4.4.1-management (RABBIT_IMAGE).
 #   docker run -d -p 5000:5000 registry:3
 #   docker build -t localhost:5000/omb:<version> . && docker push localhost:5000/omb:<version>
@@ -59,7 +60,12 @@ eventually() {
     sleep 1
   done
 }
-api() { curl -s --noproxy '*' -u "ops:$ADMIN_PASSWORD" "$@"; }
+# With HTTPS, curl trusts only the certificate in TLS and uses the name of the host.
+TLS=()
+https() { TLS=(--cacert "$1" --resolve "bridge01.example.com:$2:$(address "$HOST")"); }
+base_url() { if [ ${#TLS[@]} -gt 0 ]; then echo "https://bridge01.example.com:$1"; else echo "http://$(address "$HOST"):$1"; fi; }
+web() { curl -sf --noproxy '*' ${TLS[@]+"${TLS[@]}"} "$@"; }
+api() { curl -s --noproxy '*' ${TLS[@]+"${TLS[@]}"} -u "ops:$ADMIN_PASSWORD" "$@"; }
 rabbit() { curl -sf --noproxy '*' -u "omb:$RABBIT_PASSWORD" -H 'content-type: application/json' "$@"; }
 queue_has() { [ "$(rabbit "http://$(address "$RABBIT"):15672/api/queues/%2F/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["messages"])')" -ge "$2" ]; }
 
@@ -81,6 +87,7 @@ start_systemd() {
 # new_host <name> [docker options]: a new server without Podman, and a RabbitMQ in the same network.
 new_host() {
   HOST=$1; shift
+  TLS=()
   RABBIT=$HOST-rabbitmq
   docker rm -f -v "$HOST" "$RABBIT" >/dev/null 2>&1 || true
   docker run -d --name "$RABBIT" "$@" -e RABBITMQ_DEFAULT_USER=omb -e RABBITMQ_DEFAULT_PASS="$RABBIT_PASSWORD" "$RABBIT_IMAGE" >/dev/null
@@ -142,14 +149,14 @@ branding() {
   tar -xzf "$ARCHIVES/omb-installer-$VERSION.tar.gz" -C "$WORK" --strip-components=1 "omb-installer-$VERSION/branding-example"
   printf '[branding]\nfolder = branding-example\n'
 }
-# check_branding: the login page has the title and the logo of the example.
+# check_branding [<port>]: the login page has the title and the logo of the example.
 check_branding() {
   local base page logo
-  base=http://$(address "$HOST"):8080
-  page=$(curl -sf --noproxy '*' "$base/login") || fail "no login page"
+  base=$(base_url "${1:-8080}")
+  page=$(web "$base/login") || fail "no login page"
   grep -q "ACME Message Hub" <<<"$page" || fail "the login page does not have the title of the branding"
   logo=$(grep -o '/branding/assets/logo\.svg[^"]*' <<<"$page" | head -1)
-  curl -sf --noproxy '*' "$base$logo" | cmp - dev/branding-example/logo.svg || fail "the logo is different"
+  web "$base$logo" | cmp - dev/branding-example/logo.svg || fail "the logo is different"
 }
 # user_code <user> <password> <path>: the HTTP status of a request with this login.
 user_code() { curl -s --noproxy '*' -u "$1:$2" -o /dev/null -w '%{http_code}' "http://$(address "$HOST"):8080$3"; }
@@ -159,9 +166,9 @@ installer() { on env HTTPS_PROXY="$PROXY" NO_PROXY="$GATEWAY" "$FOLDER/omb-insta
 # A message goes through a route that the configuration API makes with the password of the installation.
 check_bridge() {
   local port=$1 base
-  base=http://$(address "$HOST"):$port
+  base=$(base_url "$port")
   [ "$(api -o /dev/null -w '%{http_code}' "$base/api/config/mode")" = 200 ] || fail "the administrator cannot log in"
-  [ "$(curl -s --noproxy '*' -u ops:wrong -o /dev/null -w '%{http_code}' "$base/api/config/mode")" = 401 ] || fail "a wrong password works"
+  [ "$(curl -s --noproxy '*' ${TLS[@]+"${TLS[@]}"} -u ops:wrong -o /dev/null -w '%{http_code}' "$base/api/config/mode")" = 401 ] || fail "a wrong password works"
   eventually 60 rabbit "http://$(address "$RABBIT"):15672/api/overview" || fail "RabbitMQ did not start"
   for q in e2e.in e2e.out; do rabbit -X PUT "http://$(address "$RABBIT"):15672/api/queues/%2F/$q" -d '{"durable":true}'; done
   api -f -X PUT -H 'content-type: application/yaml' "$base/api/config?comment=e2e" --data-binary @- >/dev/null <<'EOF' || fail "the route was refused"
@@ -179,6 +186,24 @@ message() {
   rabbit -X POST "http://$(address "$RABBIT"):15672/api/exchanges/%2F/amq.default/publish" \
     -d "{\"properties\":{\"delivery_mode\":2,\"message_id\":\"e2e-$1\"},\"routing_key\":\"e2e.in\",\"payload\":\"hello\",\"payload_encoding\":\"string\"}" >/dev/null
   eventually 60 queue_has e2e.out "$1" || fail "message $1 did not arrive"
+}
+
+# own_certificate <name>: a certificate of an internal CA, as <name>.crt and <name>.key next to the answer file.
+own_certificate() {
+  [ -f "$WORK/ca.key" ] || openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=e2e CA" -keyout "$WORK/ca.key" -out "$WORK/ca.crt" 2>/dev/null
+  openssl req -newkey rsa:2048 -nodes -subj "/CN=$1" -keyout "$WORK/$1.key" -out "$WORK/$1.csr" 2>/dev/null
+  printf 'subjectAltName=DNS:bridge01.example.com\n' > "$WORK/names"
+  openssl x509 -req -in "$WORK/$1.csr" -CA "$WORK/ca.crt" -CAkey "$WORK/ca.key" -CAcreateserial -days 365 -extfile "$WORK/names" -out "$WORK/$1.crt" 2>/dev/null
+  # The certificate of the host first, then its CA.
+  cat "$WORK/ca.crt" >> "$WORK/$1.crt"
+}
+# no_key_on_the_host: the key of the web UI is only in the store of the Podman secrets.
+no_key_on_the_host() {
+  local part
+  part=$(on podman secret inspect --showsecret --format '{{.SecretData}}' omb-web.tls-key | sed -n 2p)
+  [ ${#part} -gt 20 ] || fail "there is no key"
+  # With -q, a folder that is missing does not hide a file with the key.
+  if on grep -rqF -- "$part" /etc /var/lib/omb-installer /var/log /var/tmp /tmp /dev/shm /root/.ansible 2>/dev/null; then fail "the key is in a file of the host"; fi
 }
 
 no_passwords_on_the_host() {
@@ -296,11 +321,15 @@ over_ssh() {
   on sh -c 'echo "admin:sudo-e2e" | chpasswd && echo "Defaults use_pty" > /etc/sudoers.d/e2e'
   eventually 30 on sh -c 'systemctl is-active sshd || systemctl is-active ssh'
   answers 8080 "$(images; branding)"
-  # The last run of this session has questions, and an empty answer keeps the branding.
+  # Your own certificate also goes over SSH.
+  own_certificate own
+  sed -i 's/^port = 8080$/https = yes\nport = 8443\ncertificate = own.crt\ncertificate-key = own.key/' "$WORK/answers.ini"
+  https "$WORK/own.crt" 8443
+  # The last run of this session has questions, and an empty answer keeps the certificate and the branding.
   PATH="$WORK/bin:$PATH" python3 e2e/installer/ssh-session.py "$WORK/omb-installer-$VERSION/omb-install" \
     "$(address "$HOST")" "$WORK/answers.ini" sudo-e2e || fail "the installation over SSH failed"
-  check_bridge 8080
-  check_branding
+  check_bridge 8443
+  check_branding 8443
   no_passwords_on_the_host
   if on sh -c 'ls -d /var/tmp/omb-installer.*' 2>/dev/null; then fail "the copy of the installer is still on the host"; fi
   # Without a sudo password, no terminal is necessary.
@@ -324,14 +353,15 @@ over_ssh() {
 # later_version <version> <migration file>...: an image and an archive of a later version with new tables.
 later_version() {
   local version=$1 image="$PUSH_REGISTRY/omb:$1" digest file; shift
-  mkdir -p "$WORK/$version"
+  file=$WORK/omb-installer-$version
+  # A different test can have the same versions.
+  rm -rf "$WORK/$version" "$file"
+  mkdir "$WORK/$version" "$file"
   cp "$@" "$WORK/$version/"
   printf 'FROM %s\nCOPY *.sql /app/BOOT-INF/classes/db/migration/\n' "$PUSH_REGISTRY/omb:$VERSION" > "$WORK/$version/Dockerfile"
   docker build -q -t "$image" "$WORK/$version" >/dev/null
   docker push -q "$image" >/dev/null
   digest=$(skopeo inspect --tls-verify=false --format '{{.Digest}}' "docker://$image")
-  file=$WORK/omb-installer-$version
-  mkdir "$file"
   tar -xzf "$ARCHIVES/omb-installer-$VERSION.tar.gz" -C "$file" --strip-components=1
   python3 - "$file/release.json" "$version" "$digest" "$OTHER_POSTGRES" "$(skopeo inspect --format '{{.Digest}}' "docker://$POSTGRES_NAME:$OTHER_POSTGRES")" <<'EOF'
 import json, sys
@@ -455,6 +485,76 @@ brand() {
   pass "T-326 title and logo, no restart without a change, clear errors, and the removal"
 }
 
+https_only() {
+  step "T-385 Only HTTPS, with a self-signed certificate"
+  new_host "$NAME-https"
+  unpack "$ARCHIVES/omb-installer-$VERSION.tar.gz"
+  answers 8080 "$(images)"
+  # Without a port, HTTPS has the port 8443.
+  sed -i 's/^port = 8080$/https = yes/' "$WORK/answers.ini"
+  docker cp -q "$WORK" "$HOST:/root/answers"
+  installer install --answers /root/answers/answers.ini --yes | tee "$WORK/install.log" || fail "the installation failed"
+  grep -q "Web UI: https://bridge01.example.com:8443 (user ops)" "$WORK/install.log" || fail "no web UI address"
+  if grep "does not show the certificate" "$WORK/install.log"; then fail "the certificate is different"; fi
+  on cat /etc/omb/tls/web.crt > "$WORK/self.crt"
+  grep -q "$(openssl x509 -in "$WORK/self.crt" -noout -fingerprint -sha256 | cut -d= -f2)" "$WORK/install.log" || fail "no fingerprint"
+  https "$WORK/self.crt" 8443
+  check_bridge 8443
+  port_open 8443 || fail "port 8443 is not open in the firewall"
+  local host; host=$(address "$HOST")
+  if curl -s -m 5 --noproxy '*' -o /dev/null "http://$host:8080/"; then fail "there is an HTTP port"; fi
+  [ "$(curl -s -m 5 --noproxy '*' -o /dev/null -w '%{http_code}' "http://$host:8443/login")" = 400 ] || fail "HTTP on the HTTPS port gives a page"
+  web -D - -o /dev/null "$(base_url 8443)/login" | grep -i '^set-cookie:.*; Secure' || fail "the session cookie is not Secure"
+  web -k "https://$host:8443/login" -o /dev/null || fail "the address does not work"
+  on curl -sf http://127.0.0.1:8081/actuator/prometheus | grep '^omb_tls_certificate_expiry_seconds{.*system="web"' || fail "no metric for the certificate"
+  no_passwords_on_the_host
+  no_key_on_the_host
+  on "$FOLDER/omb-install" status | tee "$WORK/status.log" || fail "the status is not good"
+  grep -q "HTTPS      self-signed certificate, valid until" "$WORK/status.log" || fail "the status does not show the certificate"
+  local id; id=$(on podman inspect --format '{{.Id}}' omb)
+  installer install --answers /root/answers/answers.ini --yes > "$WORK/same.log" || fail "the second run failed"
+  [ "$(on podman inspect --format '{{.Id}}' omb)" = "$id" ] || fail "a run without a change restarted the bridge"
+
+  step "T-385 An update keeps the certificate, also after a failure"
+  echo 'CREATE TABLE E2E_NEW (ID INT);' > "$WORK/V9001__e2e.sql"
+  echo 'THIS IS NOT SQL;' > "$WORK/V9002__e2e.sql"
+  later_version 99.1.0 "$WORK/V9001__e2e.sql"
+  later_version 99.2.0 "$WORK/V9001__e2e.sql" "$WORK/V9002__e2e.sql"
+  if later 99.2.0 update --yes > "$WORK/failed.log" 2>&1; then fail "the update did not fail"; fi
+  grep -q "Version $VERSION runs again" "$WORK/failed.log" || { cat "$WORK/failed.log"; fail "the update did not go back"; }
+  message 2
+  web -o /dev/null "$(base_url 8443)/login" || fail "HTTPS does not work after the failed update"
+  later 99.1.0 update --yes || fail "the update failed"
+  message 3
+  web -o /dev/null "$(base_url 8443)/login" || fail "the update changed the certificate"
+
+  step "T-385 Your own certificate, and back to HTTP"
+  own_certificate own; own_certificate other
+  cp "$WORK/other.key" "$WORK/wrong.key"
+  sed -i 's/^https = yes$/https = yes\ncertificate = own.crt\ncertificate-key = wrong.key/' "$WORK/answers.ini"
+  on rm -rf /root/answers; docker cp -q "$WORK" "$HOST:/root/answers"
+  if later 99.1.0 install --answers /root/answers/answers.ini --yes > "$WORK/wrong.log" 2>&1; then fail "a wrong key is accepted"; fi
+  grep "ERROR: the key does not agree with the certificate" "$WORK/wrong.log" || fail "no clear error for a wrong key"
+  web -o /dev/null "$(base_url 8443)/login" || fail "the failed run changed the certificate"
+  on sed -i 's/wrong.key/own.key/' /root/answers/answers.ini
+  later 99.1.0 install --answers /root/answers/answers.ini --yes | tee "$WORK/own.log" || fail "the run with your certificate failed"
+  # curl knows only the CA. Thus the bridge also gives the certificate of the host.
+  https "$WORK/ca.crt" 8443
+  web -o /dev/null "$(base_url 8443)/login" || fail "the bridge does not use your certificate"
+  on rm -rf /root/answers
+  no_key_on_the_host
+  sed -i '/^https = \|^certificate/d' "$WORK/answers.ini"
+  docker cp -q "$WORK/answers.ini" "$HOST:/root/answers.ini"
+  sed -i '/password-file/d' "$WORK/answers.ini"; docker cp -q "$WORK/answers.ini" "$HOST:/root/answers.ini"
+  later 99.1.0 install --answers /root/answers.ini --yes | grep "REMOVE HTTPS" || fail "the plan does not show the removal of HTTPS"
+  TLS=()
+  web -o /dev/null "$(base_url 8080)/login" || fail "HTTP does not work"
+  if on podman secret exists omb-web.tls-key || on test -e /etc/omb/tls/web.crt; then fail "the certificate or its key stays"; fi
+  if ! ubuntu && port_open 8443; then fail "port 8443 is still open"; fi
+  message 4
+  pass "T-385 self-signed certificate, no HTTP port, update and return, your own certificate, and back to HTTP"
+}
+
 more_users() {
   step "T-339 More users of the web UI"
   new_host "$NAME-users"
@@ -507,14 +607,15 @@ more_users() {
 }
 
 case $MODE in
+  https) https_only ;;
   users) more_users ;;
   branding) brand ;;
   update) update ;;
   online) online ;;
   offline) offline ;;
   ssh) over_ssh ;;
-  all) online; offline; over_ssh; update; brand; more_users ;;
-  *) fail "MODE is online, offline, ssh, update, branding, users or all" ;;
+  all) online; offline; over_ssh; update; brand; more_users; https_only ;;
+  *) fail "MODE is online, offline, ssh, update, branding, users, https or all" ;;
 esac
 echo
 echo "All $PASSED end-to-end checks of the installer passed."

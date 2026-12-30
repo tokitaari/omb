@@ -49,6 +49,13 @@ omb_branding_files: []
 omb_http_port: 8080
 omb_management_port: 8081
 omb_management_address: 127.0.0.1
+# HTTPS for the web UI and the API: the certificate and its private key as PEM text. The certificate of
+# the host is the first, and the intermediate certificates come after it. The key has no password. Keep
+# it in Ansible Vault. The role stores it as a Podman secret. With both values, omb_http_port is an
+# HTTPS port and there is no HTTP port. The management port stays HTTP. Example:
+#   omb_web_certificate: "{{ lookup('ansible.builtin.file', 'files/omb.crt') }}"
+omb_web_certificate: ""
+omb_web_certificate_key: ""
 # Open omb_http_port (and the management port when not local) in firewalld or ufw, if it is active.
 omb_firewall: true
 

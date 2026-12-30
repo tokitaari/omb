@@ -440,9 +440,11 @@ flowchart LR
 - A package source for `podman`, `container-selinux` and `ansible-core`, for example the AppStream
   repository, Red Hat Satellite or a local mirror. On version 8, also `podman-plugins`. On Ubuntu, the packages are `podman`,
   `aardvark-dns` and `ansible-core` from the Ubuntu archive or a mirror. The installer installs the
-  missing packages. The offline archive does not contain them.
+  missing packages. The offline archive does not contain them. For a self-signed certificate, the
+  installer also needs the package `openssl`.
 - 3 GB of free space in `/var/lib/containers`, and 2 GB of memory or more.
-- The ports 8080 (web UI) and 8081 (management). You can select other ports.
+- The ports 8443 (web UI with HTTPS) or 8080 (web UI with HTTP), and 8081 (management). You can select
+  other ports.
 
 ### Version 8 of RHEL, Rocky Linux and AlmaLinux
 
@@ -511,7 +513,8 @@ sudo ./omb-install install
 5. Add the routes under *Configuration* (refer to the
    [administration guide](administration-guide.md#change-the-configuration-in-the-web-ui)).
 
-The web UI uses HTTP. For production, put a reverse proxy with TLS in front of it.
+For a new installation, the installer suggests [HTTPS only](#use-https-only). Without HTTPS, the web UI
+uses HTTP. Then put a reverse proxy with TLS in front of it for production.
 
 ### Install from an admin computer over SSH
 
@@ -547,13 +550,109 @@ write them to a file on the host.
 | `[database]` | `type` (`external` or `container`), `url`, `user`, `password-file` |
 | `[rabbitmq]` | `enabled`, `host`, `port`, `virtual-host`, `user`, `password-file` |
 | `[ibmmq]` | `enabled`, `connection`, `queue-manager`, `channel`, `user`, `password-file` |
-| `[web]` | `port`, `management-port`, `management-address`, `open-firewall`, `admin-user`, `admin-password-file` |
+| `[web]` | `https`, `certificate`, `certificate-key`, `certificate-names` (refer to [HTTPS only](#use-https-only)), `port`, `management-port`, `management-address`, `open-firewall`, `admin-user`, `admin-password-file` |
 | `[user <name>]` | `role`, `password-file`: one section for each [additional user](#add-more-users) of the web UI |
 | `[branding]` | `folder`: the folder with [your own branding](#use-your-own-branding) of the web UI |
 | `[images]` | `bridge`, `postgres`: image names in a registry mirror, without a tag |
 | `[secrets]` | One variable for each password of a named connection, for example `OMB_SMB_NAS_PASSWORD = passwords/nas` |
 
 A password cannot contain `${` or a line break.
+
+### Use HTTPS only
+
+This is for Linux. On Kubernetes, use an ingress with TLS.
+
+With HTTPS, the bridge itself encrypts the web UI and the API. There is no HTTP port and you do not need a
+reverse proxy. In the answer file, write:
+
+```ini
+[web]
+https = yes
+```
+
+Without an answer file, the installer asks for HTTPS. The default port is 8443. You can also select 443.
+
+#### Self-signed certificate
+
+Without your own certificate, the installer makes a self-signed certificate:
+
+- It is for the host name and the main address of the host. To add more names or addresses, use
+  `certificate-names = omb.example.com, 10.1.2.3`.
+- It is valid for 825 days. `status` shows the last day.
+- `install` keeps the certificate. It makes a new one when fewer than 90 days remain, or when a name is
+  missing. `update` always keeps the certificate.
+
+A browser shows a warning until you import the certificate:
+
+1. Copy `/etc/omb/tls/web.crt` from the host to your computer.
+2. Compare the SHA-256 fingerprint with the fingerprint that the installer shows:
+
+```sh
+openssl x509 -in web.crt -noout -fingerprint -sha256
+```
+
+3. Import the file as a trusted certificate into your browser or your operating system.
+
+#### Your own certificate
+
+1. Get a certificate for the host name from your certificate authority.
+2. Put the certificate and the key into two PEM files. The certificate of the host is the first in its
+   file. The certificates of the intermediate authorities come after it. The key has no password.
+3. Write the paths into the answer file. A relative path starts at the answer file:
+
+```ini
+[web]
+https = yes
+certificate = tls/omb.crt
+certificate-key = tls/omb.key
+```
+
+4. Run `omb-install install --answers answers.ini`, with the path of your answer file.
+
+- The installer stops before the first change when the key does not agree with the certificate or has a
+  password. It also stops when the certificate is expired.
+- One PEM file can have the certificate and the key. Then write the same path two times.
+- To renew the certificate, replace the two files and run `install` again. The bridge then restarts. The
+  messages wait in the message systems.
+- An answer file without `certificate` changes to a self-signed certificate. In the questions, an empty
+  answer keeps your certificate, and `self-signed` replaces it.
+- With `--host` and an answer file, the two files are on the admin computer. The key goes through the
+  encrypted SSH connection. With `--host` and questions, the files must be on the bridge host.
+
+If you have a PKCS12 file (`.p12` or `.pfx`), make the two PEM files from it:
+
+```sh
+openssl pkcs12 -in omb.p12 -nokeys -out omb.crt
+openssl pkcs12 -in omb.p12 -nocerts -nodes -out omb.key
+```
+
+#### Change an installation from HTTP to HTTPS
+
+`update` does not change HTTP to HTTPS, and an answer file without `https` also keeps HTTP.
+
+1. If you use OIDC, add the new redirect address to your identity provider. Example:
+   `https://bridge01.example.com:8443/login/oauth2/code/sso`.
+2. Run `omb-install install` and select HTTPS. The questions suggest port 8443 in the place of 8080. The
+   installer closes the old port in the firewall.
+3. Change the address in your scripts. They must also trust the certificate. Example:
+
+```sh
+curl --cacert web.crt -u admin https://bridge01.example.com:8443/api/config
+```
+
+#### Notes for HTTPS
+
+- The management port (health and metrics) stays HTTP, because the health check of the container uses it.
+  By default, only the host itself can connect to it (`management-address = 127.0.0.1`).
+- The bridge sends the header HSTS. A browser that trusts the certificate then uses only HTTPS for this
+  host name, for one year and for all ports. If the host has other pages with HTTP, give the bridge its
+  own host name. This is also important before you change back to HTTP.
+- The key is only in the Podman secret `omb-web.tls-key`. `uninstall` removes it, thus the next
+  `install` makes a new self-signed certificate.
+- The metric `omb_tls_certificate_expiry_seconds` with the label `system="web"` shows the time that
+  remains.
+- An installer before version 0.7.0 does not know HTTPS. Change to HTTP before you go back to such a
+  version with `update --allow-older`.
 
 ### Add more users
 
@@ -700,6 +799,7 @@ keeps the current password. Do this for these tasks:
 
 - Add a variable for the password of a new named connection. Then use it as `${OMB_SMB_NAS_PASSWORD}`
   in the web UI.
+- Change to HTTPS, or renew the certificate of the web UI.
 - Change the address of a message system, the port or the password of the administrator.
 - Add or remove users of the web UI.
 
@@ -778,11 +878,12 @@ the host.
 | Path | Content |
 |---|---|
 | `/etc/omb/application.yml` | Settings of the bridge. The installer writes this file again in each run |
+| `/etc/omb/tls/web.crt` | The certificate of the web UI, only with HTTPS |
 | `/etc/omb/branding/` | The files of your own branding |
 | `/var/lib/omb-installer/` | The answers, the installed version and the files of the version before, only for `root`. No passwords |
 | `/var/lib/omb/backup/` | The daily dumps of the database container, and one dump before each update |
 | `/var/log/omb-installer.log` | Output of the Ansible role, only for `root`. No passwords |
-| Podman secrets `omb-*` | Passwords, and the password hash of the administrator |
+| Podman secrets `omb-*` | Passwords, the key of the web UI certificate, and the password hash of the administrator |
 
 ### Notes
 

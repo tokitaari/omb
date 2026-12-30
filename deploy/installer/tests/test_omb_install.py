@@ -1,4 +1,4 @@
-"""Unit tests of the installer omb-install (T-282 to T-290, T-299 to T-301, T-322, T-323, T-333 and T-334 in docs/testing/test-catalog.md).
+"""Unit tests of the installer omb-install (T-282 to T-290, T-299 to T-301, T-322, T-323, T-333, T-334 and T-381 to T-384 in docs/testing/test-catalog.md).
 
 The tests use a fake bridge host. The code of the installer runs with Python 3.6. The tests need Python 3.9 or later, but no SSH, Podman or Ansible.
 Run with: python3 -m unittest discover -s deploy/installer/tests
@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -80,10 +81,14 @@ class FakeSystem:
         self.role_code, self.calls, self.roles = 0, [], []
         # None: the program is not installed. False: ufw is not active.
         self.ufw, self.ufw_rules = None, []
+        self.address, self.served, self.ports = ["10.1.2.3", "2001:db8::7"], "", set()
 
     def run(self, cmd, input=None, env=None):
         self.calls.append(cmd)
         text = " ".join(cmd)
+        if cmd[0] == "openssl":
+            # The real program makes the certificate.
+            return subprocess.run(cmd, input=input, universal_newlines=True, capture_output=True)
         if cmd[:2] == ["rpm", "-q"]:
             return Result(0 if cmd[2] in self.packages else 1)
         if cmd[0] in ("dnf", "apt-cache"):
@@ -113,6 +118,7 @@ class FakeSystem:
             return Result(0 if self.active else 3, "active\n" if self.active else "activating\n" if self.looping else "inactive\n")
         if cmd[:2] == ["systemctl", "stop"] and cmd[2] == "omb.service":
             self.active = self.looping = False
+            self.busy -= self.ports
         if cmd[:2] == ["systemctl", "start"]:
             unit = "etc/systemd/system/omb.service" if self.version_8() else "etc/containers/systemd/omb.container"
             image = re.search("Image=(.*)", self.read(unit)).group(1)
@@ -176,10 +182,15 @@ class FakeSystem:
         if self.role_code == 0:
             for name, value in dict(passwords["secrets"], DB_PASSWORD=passwords["database_password"]).items():
                 self.stored[omb_install.secret_name(name)] = value
+            if passwords["web_certificate_key"]:
+                self.stored["omb-web.tls-key"] = passwords["web_certificate_key"]
+            else:
+                self.stored.pop("omb-web.tls-key", None)
             if variables["omb_database"] == "container":
                 self.volumes.add("omb-postgres")
             self.active = True
-            self.busy |= {variables["omb_http_port"], variables["omb_management_port"]}
+            self.busy = self.busy - self.ports | {variables["omb_http_port"], variables["omb_management_port"]}
+            self.ports = {variables["omb_http_port"], variables["omb_management_port"]}
         return self.role_code
 
     def write_units(self, variables):
@@ -196,6 +207,10 @@ class FakeSystem:
             files = {re.sub(r"^etc/containers/systemd/(.*)\.container$", r"etc/systemd/system/\1.service", name): text
                      for name, text in files.items() if not name.endswith((".network", ".volume"))}
         shutil.rmtree(os.path.join(self.folder, "etc/omb/branding"), ignore_errors=True)
+        shutil.rmtree(os.path.join(self.folder, "etc/omb/tls"), ignore_errors=True)
+        self.served = variables["omb_web_certificate"]
+        if self.served:
+            files["etc/omb/tls/web.crt"] = self.served
         files.update({"etc/omb/branding/" + name: content.decode() for name, content in self.branding.items()})
         for name, text in files.items():
             os.makedirs(os.path.dirname(os.path.join(self.folder, name)), exist_ok=True)
@@ -227,6 +242,12 @@ class FakeSystem:
 
     def host_name(self):
         return "bridge01.example.com"
+
+    def addresses(self):
+        return self.address
+
+    def served_certificate(self, port):
+        return self.served or None
 
 
 class HostTest(unittest.TestCase):
@@ -858,9 +879,9 @@ class QuestionsTest(HostTest):
     """T-287: the questions."""
 
     def test_a_first_installation(self):
-        # Database, RabbitMQ yes with a wrong and a correct host, port, virtual host, user, no IBM MQ,
-        # variables, port, administrator, more users, branding, continue.
-        lines = ["2", "y", "a b", "rabbit", "", "", "", "n", "omb-x", "OMB_SMB_NAS_PASSWORD", "", "ops", "", "", "y"]
+        # Database, RabbitMQ yes with a wrong and a correct host, port, virtual host, user, no IBM MQ, variables.
+        # Then HTTPS, port, certificate, more names, administrator, more users, branding, continue.
+        lines = ["2", "y", "a b", "rabbit", "", "", "", "n", "omb-x", "OMB_SMB_NAS_PASSWORD", "", "", "", "", "ops", "", "", "y"]
         passwords = ["r", "r", "one", "two", "one", "one", "nas", "nas"]
         terminal = FakeTerminal(lines, passwords)
         self.installer(terminal).install()
@@ -874,7 +895,7 @@ class QuestionsTest(HostTest):
     def test_the_second_run_shows_the_current_answers(self):
         self.install({"database": {"type": "container"}, "rabbitmq": {"enabled": "yes", "host": "rabbit"}},
                      {"ADMIN_PASSWORD": "a", "RABBITMQ_PASSWORD": "r"})
-        terminal = FakeTerminal([""] * 11 + ["y"], ["", ""])
+        terminal = FakeTerminal([""] * 12 + ["y"], ["", ""])
         self.installer(terminal).install()
         self.assertEqual([], terminal.lines)
         self.assertIn("Host [rabbit]", terminal.output())
@@ -884,7 +905,7 @@ class QuestionsTest(HostTest):
         self.assertEqual(self.system.roles[0][2], self.system.roles[1][2])
 
     def test_no_to_the_last_question_changes_nothing(self):
-        terminal = FakeTerminal(["2", "n", "n", "", "", "", "", "", ""], ["a", "a"])
+        terminal = FakeTerminal(["2", "n", "n", "", "", "", "", "", "", "", "", ""], ["a", "a"])
         self.installer(terminal).install()
         self.assertIn("Nothing changed.", terminal.output())
         self.assertEqual([], self.system.roles)
@@ -1080,21 +1101,21 @@ class UsersTest(HostTest):
     def test_the_questions(self):
         self.install()
         # Type of the database stays. RabbitMQ, IBM MQ, variables, port, administrator, users, roles, branding, continue.
-        terminal = FakeTerminal([""] * 5 + ["Admin", "a$", "anna eva", "boss", "operator", "", "", "y"], ["", "one", "one", "two", "two"])
+        terminal = FakeTerminal([""] * 6 + ["Admin", "a$", "anna eva", "boss", "operator", "", "", "y"], ["", "one", "one", "two", "two"])
         self.installer(terminal).install()
         self.assertEqual(([], []), (terminal.lines, terminal.passwords))
         for text in ("two web UI users have the name admin", "a user name has", "use viewer or operator or admin"):
             self.assertIn(text, terminal.output())
         self.assertRegex(self.system.roles[-1][2]["omb_config"], r'(?s)"anna".*\[operator\].*"eva".*\[viewer\]')
         for replies, users in ((["", "", ""], ["anna", "eva"]), (["eva", "admin"], ["eva"]), (["none"], [])):
-            terminal = FakeTerminal([""] * 5 + replies + ["", "y"], [""] * (1 + len(users)))
+            terminal = FakeTerminal([""] * 6 + replies + ["", "y"], [""] * (1 + len(users)))
             self.installer(terminal).install()
             self.assertEqual(([], []), (terminal.lines, terminal.passwords))
             self.assertEqual(users, list(Answers.parse(self.state_file("answers.ini")).users))
 
     def test_the_questions_find_a_user_with_other_capital_letters(self):
         self.run_with(USERS, USER_PASSWORDS)
-        terminal = FakeTerminal([""] * 5 + ["Anna Eva.Smith", "", "", "", "y"], ["", "", ""])
+        terminal = FakeTerminal([""] * 6 + ["Anna Eva.Smith", "", "", "", "y"], ["", "", ""])
         self.installer(terminal).install()
         self.assertEqual("operator", Answers.parse(self.state_file("answers.ini")).users["Anna"]["role"])
         self.assertNotIn("REMOVE these users", terminal.output())
@@ -1130,6 +1151,308 @@ def write_branding(folder, settings="omb:\n  branding:\n    logo: logo.svg\n", *
         with open(os.path.join(folder, name), "w") as f:
             f.write(content)
     return folder
+
+
+def make_certificate(folder, name="own", days=365, names="DNS:bridge01.example.com", options=("-nodes",)):
+    """Writes a certificate and its key, as an administrator gets them. Gives the two paths."""
+    paths = [os.path.join(folder, name + ending) for ending in (".crt", ".key")]
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-days", str(days), "-subj", "/CN=" + name, "-addext",
+                    "subjectAltName=" + names, "-out", paths[0], "-keyout", paths[1], *options], check=True, capture_output=True)
+    return paths
+
+
+def text_of(path):
+    with open(path) as f:
+        return f.read().strip()
+
+
+HTTPS = {"database": {"type": "container"}, "web": {"https": "yes", "port": "8443"}}
+
+
+class CertificateTest(HostTest):
+    """T-381: the certificate and the answers for HTTPS."""
+
+    def answer_file(self, text):
+        path = os.path.join(self.root, "answers.ini")
+        with open(path, "w") as f:
+            f.write("[database]\ntype = container\n[web]\n" + text)
+        return omb_install.read_answers(path)
+
+    def test_http_stays_without_the_new_line(self):
+        answers = self.answer_file("")
+        self.assertEqual(("no", "8080"), (answers.get("web", "https"), answers.get("web", "port")))
+        # Version 0.6 stops at a key that it does not know.
+        self.assertNotIn("http", answers.text())
+        self.assertNotIn("certificate", Answers({"web": {"certificate-names": "a"}}).text())
+
+    def test_https_has_its_own_default_port(self):
+        self.assertEqual("8443", self.answer_file("https = yes\n").get("web", "port"))
+        self.assertEqual("443", self.answer_file("https = yes\nport = 443\n").get("web", "port"))
+
+    def test_wrong_answers(self):
+        make_certificate(self.root)
+        for text, message in (("https = on\n", "'on' is not correct"),
+                              ("https = yes\ncertificate-names = a b\n", "'a b' is not correct"),
+                              ("https = yes\ncertificate-names = a\\nb;x\n", "is not correct"),
+                              ("https = yes\ncertificate = own.crt\n", r"missing answers: \[web\] certificate-key"),
+                              ("https = yes\ncertificate-key = own.key\n", r"missing answers: \[web\] certificate"),
+                              ("certificate = own.crt\ncertificate-key = own.key\n", "needs https = yes"),
+                              ("https = yes\ncertificate = no.crt\ncertificate-key = own.key\n", "certificate: cannot read .*no.crt")):
+            with self.subTest(text), self.assertRaisesRegex(InstallError, message):
+                self.answer_file(text).complete()
+
+    def test_your_own_certificate(self):
+        certificate, key = make_certificate(self.root)
+        answers = self.answer_file("https = yes\ncertificate = own.crt\ncertificate-key = own.key\n")
+        self.assertEqual((text_of(certificate), text_of(key)), (answers.certificate, answers.certificate_key))
+        self.assertNotIn("own", answers.text())
+
+    def test_a_file_with_the_certificate_and_the_key(self):
+        certificate, key = make_certificate(self.root)
+        # A PKCS12 file that openssl changed to PEM has more lines before each block.
+        self.write_root("both.pem", "Bag Attributes\n" + text_of(key) + "\nsubject=CN = own\n" + text_of(certificate) + "\n")
+        answers = self.answer_file("https = yes\ncertificate = both.pem\ncertificate-key = both.pem\n")
+        self.assertEqual((text_of(certificate), text_of(key)), (answers.certificate, answers.certificate_key))
+
+    def test_a_certificate_that_the_bridge_cannot_use_is_refused(self):
+        make_certificate(self.root)
+        make_certificate(self.root, "other")
+        make_certificate(self.root, "locked", options=("-passout", "pass:secret"))
+        make_certificate(self.root, "short", options=("-passout", "pass:x"))
+        self.write_root("text.crt", "no certificate")
+        self.write_root("text.key", "no key")
+        for certificate, key, message in (("own", "other", "does not agree"), ("locked", "locked", "has a password"),
+                                          ("short", "short", "has a password"),
+                                          ("text", "own", "text.crt is not a PEM file with a certificate"), ("own", "text", "text.key is not a PEM file with a private key")):
+            with self.subTest(message), self.assertRaisesRegex(InstallError, message):
+                self.answer_file("https = yes\ncertificate = %s.crt\ncertificate-key = %s.key\n" % (certificate, key))
+        now = time.time()
+        for moment, message in ((now + 400 * 86400, "expired on"), (now - 86400, "not valid yet")):
+            with mock.patch("omb_install.time.time", return_value=moment), self.assertRaisesRegex(InstallError, message):
+                omb_install.check_certificate(text_of(os.path.join(self.root, "own.crt")), "")
+
+    def test_the_names_of_a_certificate(self):
+        path, _ = make_certificate(self.root, names="DNS:*.Example.com,IP:10.0.0.1,IP:2001:db8::1")
+        info = omb_install.Certificate(text_of(path))
+        for name, expected in (("a.example.com", True), ("a.b.example.com", False), ("10.0.0.1", True),
+                               ("2001:0DB8:0::1", True), ("10.0.0.2", False), ("example.com", False)):
+            self.assertIs(expected, info.has_name(name), name)
+
+    def test_the_self_signed_certificate(self):
+        certificate, key = self.installer().new_certificate(["bridge01.example.com", "10.1.2.3", "2001:db8::7", "*.example.org"])
+        info = omb_install.Certificate(certificate)
+        self.assertEqual(["bridge01.example.com", "10.1.2.3", "2001:db8::7", "*.example.org"], info.names)
+        self.assertTrue(info.by_installer)
+        self.assertIn(info.days(), (824, 825))
+        text = subprocess.run(["openssl", "x509", "-noout", "-text"], input=certificate, capture_output=True, text=True).stdout
+        self.assertIn("CA:FALSE", text)
+        self.assertEqual(1, text.count("Basic Constraints"))
+        self.assertIn("TLS Web Server Authentication", text)
+        shown = subprocess.run(["openssl", "x509", "-noout", "-fingerprint", "-sha256"], input=certificate, capture_output=True, text=True).stdout
+        self.assertEqual(shown.strip().split("=")[1], info.fingerprint())
+        self.assertTrue(key.startswith("-----BEGIN PRIVATE KEY-----"))
+
+    def test_a_long_host_name(self):
+        name = "a" * 60 + ".example.com"
+        self.assertEqual([name], omb_install.Certificate(self.installer().new_certificate([name])[0]).names)
+
+
+class HttpsTest(HostTest):
+    """T-382: HTTPS on the bridge host."""
+
+    def own(self, **options):
+        certificate, key = make_certificate(self.root, **options)
+        answers = Answers(HTTPS)
+        omb_install.read_certificate(answers, "", certificate, key)
+        return answers
+
+    def run_install(self, answers, given=None):
+        self.installer().install(answers, given or {}, yes=True)
+        return self.system.roles[-1]
+
+    def questions(self, *lines):
+        """A run with questions. The lines are the answers from HTTPS to the administrator."""
+        terminal = FakeTerminal(["", "", ""] + list(lines) + ["", "", "", "y"], [""])
+        self.installer(terminal).install()
+        self.assertEqual([], terminal.lines)
+        return self.system.roles[-1]
+
+    def test_a_self_signed_certificate(self):
+        self.system.address.append("bad address")
+        cmd, env, variables, passwords = self.install(HTTPS)
+        info = omb_install.Certificate(variables["omb_web_certificate"])
+        self.assertEqual(["bridge01.example.com", "10.1.2.3", "2001:db8::7"], info.names)
+        self.assertEqual(8443, variables["omb_http_port"])
+        self.assertIn("PRIVATE KEY", passwords["web_certificate_key"])
+        self.assertNotIn("PRIVATE KEY", json.dumps(variables) + " ".join(cmd) + self.state_file("answers.ini"))
+        output = self.terminal.output()
+        for text in ("https://bridge01.example.com:8443 (user admin)", info.fingerprint(), "/etc/omb/tls/web.crt",
+                     "make a self-signed certificate for bridge01.example.com", "with no HTTP port"):
+            self.assertIn(text, output)
+        self.assertNotIn("WARN", output)
+
+    def test_openssl_is_installed_only_when_it_is_necessary(self):
+        self.install()
+        self.assertNotIn("openssl", self.system.packages)
+        self.install(HTTPS)
+        self.assertIn("openssl", self.system.packages)
+        self.system.packages.remove("openssl")
+        self.install(HTTPS)
+        self.assertNotIn("openssl", self.system.packages)
+
+    def test_a_host_without_openssl_in_its_package_source(self):
+        self.system.available = False
+        with self.assertRaisesRegex(InstallError, "Nothing changed"):
+            self.install(HTTPS)
+        self.assertIn("package openssl is not installed", self.terminal.output())
+        self.assertEqual([], self.system.roles)
+
+    def test_the_certificate_stays_until_its_last_days_or_a_new_name(self):
+        first = self.install(HTTPS)
+        self.assertEqual(first[2:], self.install(HTTPS, {})[2:])
+        web = dict(HTTPS["web"], **{"certificate-names": "omb.example.com, 10.9.9.9"})
+        second = self.install({"database": {"type": "container"}, "web": web}, {})
+        names = omb_install.Certificate(second[2]["omb_web_certificate"]).names
+        self.assertEqual({"omb.example.com", "10.9.9.9"}, set(names) - {"bridge01.example.com", "10.1.2.3", "2001:db8::7"})
+        # A certificate with too many names is also correct.
+        self.assertEqual(second[2]["omb_web_certificate"], self.install(HTTPS, {})[2]["omb_web_certificate"])
+        now = time.time()
+        with mock.patch("omb_install.time.time", return_value=now + (825 - 60) * 86400):
+            self.assertFalse(self.installer().status() is None)
+            self.assertIn("To renew it, run: omb-install install", self.terminal.output())
+            self.assertIsNone(self.installer().web_certificate(Answers(HTTPS)))
+
+    def test_your_own_certificate(self):
+        answers = self.own()
+        _, _, variables, passwords = self.run_install(answers, {"ADMIN_PASSWORD": "a"})
+        self.assertEqual((answers.certificate, answers.certificate_key), (variables["omb_web_certificate"], passwords["web_certificate_key"]))
+        self.assertIn("use your certificate", self.terminal.output())
+        self.assertNotIn("WARN", self.terminal.output())
+        self.assertNotIn("self-signed", self.terminal.output())
+        self.assertNotIn("openssl", self.system.packages)
+        self.system.active = True
+        self.assertTrue(self.installer().status())
+        self.assertRegex(self.terminal.output(), r"HTTPS      your certificate, valid until 20")
+
+    def test_warnings_for_your_own_certificate(self):
+        self.run_install(self.own(days=20, names="DNS:other.example.com"), {"ADMIN_PASSWORD": "a"})
+        self.assertRegex(self.terminal.output(), "valid for only (19|20) more days")
+        self.assertIn("not for the name bridge01.example.com, but for other.example.com", self.terminal.output())
+
+    def test_an_answer_file_without_a_certificate_replaces_yours(self):
+        own = self.run_install(self.own(), {"ADMIN_PASSWORD": "a"})[2]["omb_web_certificate"]
+        self.assertNotEqual(own, self.install(HTTPS, {})[2]["omb_web_certificate"])
+        self.assertIn("REPLACE your certificate with a self-signed certificate", self.terminal.output())
+
+    def test_the_way_from_http_to_https_and_back(self):
+        self.install()
+        self.assertIn("without encryption", self.terminal.output())
+        self.install(HTTPS, {})
+        self.assertIn(["firewall-cmd", "--permanent", "--remove-port=8080/tcp"], self.system.calls)
+        _, _, variables, passwords = self.install(CONTAINER, {})
+        self.assertEqual(("", ""), (variables["omb_web_certificate"], passwords["web_certificate_key"]))
+        self.assertIn("REMOVE HTTPS", self.terminal.output())
+        self.assertIn("http://bridge01.example.com:8080", self.terminal.output())
+
+    def test_a_web_ui_with_a_different_certificate_gives_a_warning(self):
+        self.system.on_role = lambda: setattr(self.system, "served", "")
+        self.install(HTTPS)
+        self.assertIn("does not show the certificate", self.terminal.output())
+
+    def test_the_questions(self):
+        # A new installation has HTTPS as the default.
+        terminal = FakeTerminal(["2", "n", "n", "", "", "", "", "omb.example.com", "", "", "", "y"], ["a", "a"])
+        self.installer(terminal).install()
+        self.assertIn("HTTPS only (recommended)? [Y/n]", terminal.output())
+        first = self.system.roles[-1]
+        self.assertEqual(8443, first[2]["omb_http_port"])
+        self.assertTrue(omb_install.Certificate(first[2]["omb_web_certificate"]).has_name("omb.example.com"))
+        self.assertEqual(first[2:], self.questions("", "", "", "")[2:])
+        # Your own certificate, after a wrong path.
+        certificate, key = make_certificate(self.root)
+        own = self.questions("", "", "/no/file", key, certificate, key)
+        self.assertEqual(text_of(certificate), own[2]["omb_web_certificate"])
+        self.assertEqual(own[2:], self.questions("", "", "")[2:])
+        self.assertIn("keep your certificate", self.terminal.output())
+        back = self.questions("", "", "self-signed", "none")
+        self.assertFalse(omb_install.Certificate(back[2]["omb_web_certificate"]).has_name("omb.example.com"))
+        self.assertEqual(8080, self.questions("n", "")[2]["omb_http_port"])
+        self.assertIn("Port [8080]", self.terminal.output())
+
+    def test_an_installation_with_http_keeps_it_as_the_default(self):
+        self.install()
+        self.assertEqual("", self.questions("", "")[2]["omb_web_certificate"])
+        self.assertIn("HTTPS only (recommended)? [y/N]", self.terminal.output())
+
+    def test_an_update_keeps_the_certificate(self):
+        for answers in (Answers(HTTPS), self.own()):
+            with self.subTest(own=bool(answers.certificate)):
+                self.write_release("0.4.0")
+                self.system.busy, self.system.active = set(), False
+                shutil.rmtree(os.path.join(self.root, "var/lib/omb-installer"), ignore_errors=True)
+                shutil.rmtree(os.path.join(self.root, "etc/containers"), ignore_errors=True)
+                shutil.rmtree(os.path.join(self.root, "etc/omb"), ignore_errors=True)
+                first = self.run_install(answers, {"ADMIN_PASSWORD": "a"})
+                self.write_release("0.5.0")
+                self.installer().check()
+                self.assertIn("HTTPS with %s certificate" % ("your" if answers.certificate else "the self-signed"), self.terminal.output())
+                # Also with a new address and in its last days.
+                self.system.address = ["10.7.7.7"]
+                with mock.patch("omb_install.time.time", return_value=time.time() + 340 * 86400):
+                    self.installer().update(yes=True)
+                self.assertNotIn("new self-signed", self.terminal.output())
+                self.assertEqual(first[2]["omb_web_certificate"], self.system.roles[-1][2]["omb_web_certificate"])
+                self.assertEqual(first[3], self.system.roles[-1][3])
+
+    def test_an_update_without_the_key_changes_nothing(self):
+        self.install(HTTPS)
+        del self.system.stored["omb-web.tls-key"]
+        self.write_release("0.5.0")
+        with self.assertRaisesRegex(InstallError, "Nothing changed"):
+            self.installer().update(yes=True)
+        self.assertIn("certificate of the web UI or its key is missing", self.terminal.output())
+        self.assertEqual(1, len(self.system.roles))
+
+    def test_a_certificate_with_the_key_of_a_different_one_is_not_kept(self):
+        # A run that stopped after the new certificate and before its key.
+        first = self.install(HTTPS)
+        key = text_of(make_certificate(self.root)[1])
+        self.system.stored["omb-web.tls-key"] = key
+        second = self.install(HTTPS, {})
+        self.assertNotEqual(first[2]["omb_web_certificate"], second[2]["omb_web_certificate"])
+        omb_install.check_certificate(second[2]["omb_web_certificate"], second[3]["web_certificate_key"])
+        self.system.stored["omb-web.tls-key"] = key
+        self.write_release("0.5.0")
+        with self.assertRaisesRegex(InstallError, "Nothing changed"):
+            self.installer().update(yes=True)
+        self.assertIn("is missing, or they do not agree", self.terminal.output())
+        self.assertEqual(2, len(self.system.roles))
+
+    def test_the_plan_names_your_certificate_without_its_key(self):
+        self.run_install(self.own(), {"ADMIN_PASSWORD": "a"})
+        self.system.stored["omb-web.tls-key"] = text_of(make_certificate(self.root)[1])
+        self.installer().status()
+        self.assertIn("its key is missing, or they do not agree", self.terminal.output())
+        self.questions("", "", "", "")
+        self.assertIn("The key of your certificate is missing or does not agree with it", self.terminal.output())
+        self.assertIn("REPLACE your certificate with a self-signed certificate", self.terminal.output())
+
+    def test_a_variable_of_version_0_6_does_not_replace_the_key(self):
+        _, env, _, passwords = self.install(dict(HTTPS), {"ADMIN_PASSWORD": "a", "WEB_TLS_KEY": "old"}, {"WEB_TLS_KEY": ""})
+        self.assertEqual("old", passwords["secrets"]["WEB_TLS_KEY"])
+        self.assertEqual("old", self.system.stored["omb-web-tls-key"])
+        self.assertIn("PRIVATE KEY", self.system.stored["omb-web.tls-key"])
+        # Without it, Ansible writes the passwords and the key to a temporary file for each module.
+        self.assertEqual("True", env["ANSIBLE_PIPELINING"])
+        self.installer().uninstall(yes=True)
+        self.assertEqual({"omb-db-password"}, set(self.system.stored))
+
+    def test_uninstall_removes_the_key(self):
+        first = self.install(HTTPS)
+        self.installer().uninstall(yes=True)
+        self.assertEqual({"omb-db-password"}, set(self.system.stored))
+        self.assertTrue(os.path.exists(os.path.join(self.root, "etc/omb/tls/web.crt")))
+        self.assertNotEqual(first[2]["omb_web_certificate"], self.install(HTTPS)[2]["omb_web_certificate"])
 
 
 class BrandingFilesTest(unittest.TestCase):
@@ -1204,7 +1527,7 @@ class BrandingTest(HostTest):
         folder = write_branding(os.path.join(self.root, "brand"), **{"logo.svg": "<svg>new</svg>"})
         self.branded()
         for replies, expected in (([""], b"<svg/>"), (["/missing", folder], b"<svg>new</svg>"), (["none"], None)):
-            terminal = FakeTerminal([""] * 6 + replies + ["y"], [""])
+            terminal = FakeTerminal([""] * 7 + replies + ["y"], [""])
             self.installer(terminal).install()
             self.assertEqual([], terminal.lines)
             self.assertEqual(expected, self.system.branding.get("logo.svg"))
@@ -1613,6 +1936,38 @@ class RemoteTest(HostTest):
         self.assertEqual(0, self.execute(ssh, "install", answers, {}, True))
         self.assertLess({"branding/branding.yml", "branding/logo.svg"}, {f[0] for f in ssh.files})
         self.assertIn("[branding]\nfolder = branding\n", dict(ssh.inputs)[ssh.remote("answers.ini")[0][-1]])
+
+    # T-383
+    def test_your_certificate_goes_to_the_host_and_the_key_only_through_the_input(self):
+        certificate, key = make_certificate(self.root)
+        answers = Answers(HTTPS)
+        omb_install.read_certificate(answers, "", certificate, key)
+        # The files of the user can be in the folder of the installer.
+        for name in ("own.key", "tls/own.key", "passwords/admin", "answers.ini"):
+            path = os.path.join(self.release_folder, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            shutil.copy(key, path)
+        ssh = FakeSsh()
+        self.assertEqual(0, self.execute(ssh, "install", answers, {"ADMIN_PASSWORD": "a"}, True))
+        names = {f[0] for f in ssh.files}
+        self.assertIn("certificate/web.crt", names)
+        self.assertEqual([], [n for n in names if n.endswith(".key") or n.startswith("passwords") or n == "answers.ini"])
+        sent = dict(ssh.inputs)
+        text = sent[ssh.remote("answers.ini")[0][-1]]
+        self.assertIn("certificate = certificate/web.crt\ncertificate-key = -\n", text)
+        self.assertNotIn("PRIVATE KEY", text)
+        self.assertNotIn("PRIVATE KEY", " ".join(sum(ssh.commands, [])))
+        self.assertIn(json.dumps(answers.certificate_key), sent[ssh.remote("--passwords-stdin")[0][-1]])
+        # The host reads these answers.
+        os.makedirs(os.path.join(self.root, "certificate"))
+        shutil.copy(certificate, os.path.join(self.root, "certificate/web.crt"))
+        self.write_root("answers.ini", text)
+        on_host = omb_install.read_answers(os.path.join(self.root, "answers.ini"))
+        on_host.complete()
+        self.assertEqual((answers.certificate, ""), (on_host.certificate, on_host.certificate_key))
+        with contextlib.redirect_stderr(io.StringIO()) as error, mock.patch("omb_install.Release"):
+            self.assertEqual(1, omb_install.main(["install", "--answers", os.path.join(self.root, "answers.ini"), "--yes"]))
+        self.assertIn("give the path of a file", error.getvalue())
 
     def copy_command(self):
         ssh = FakeSsh()

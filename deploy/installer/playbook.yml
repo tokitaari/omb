@@ -9,5 +9,6 @@
     omb_installer_passwords: "{{ lookup('ansible.builtin.env', 'OMB_INSTALLER_PASSWORDS') | from_json }}"
     omb_secrets: "{{ omb_installer_passwords.secrets }}"
     omb_database_password: "{{ omb_installer_passwords.database_password }}"
+    omb_web_certificate_key: "{{ omb_installer_passwords.web_certificate_key }}"
   roles:
     - role: tokitaari.omb.omb_rhel
