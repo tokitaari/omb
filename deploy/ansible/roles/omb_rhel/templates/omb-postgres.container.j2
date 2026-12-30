@@ -27,6 +27,8 @@ Notify=healthy
 
 [Service]
 Restart=always
+# systemd stops after five quick failures. With this delay, it tries again until the start is correct.
+RestartSec=5
 TimeoutStartSec=300
 
 [Install]

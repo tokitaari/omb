@@ -72,6 +72,11 @@ change.
   killed run was able to leave this file on the host. The passwords now stay in the memory.
 - With `--host`, the installer also copied your own files to the host when they were in its folder, for example
   password files (#97). It now copies only its own files. The copy on the host was only there during the run.
+- On Linux with the database container, the bridge stayed off when the first start of the database failed
+  (#101). This can occur at the start of the host. systemd started the database again, but not the bridge. Now
+  the bridge also starts.
+- On Linux, systemd stopped after five quick failed starts of the bridge or the database (#101). It now waits
+  5 seconds between two starts and does not stop.
 
 ## [0.6.0] - 2026-12-30
 

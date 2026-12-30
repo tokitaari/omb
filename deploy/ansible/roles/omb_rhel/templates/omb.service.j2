@@ -3,11 +3,14 @@
 {% macro arg(text) %}"{{ text | string | replace('\\', '\\\\') | replace('"', '\\"') | replace('%', '%%') | replace('$', '$$') }}"{% endmacro %}
 [Unit]
 Description=Open Message Bridge
-Wants=network-online.target
 {% if omb_database == 'container' %}
-Requires=omb-postgres.service
+# Not Requires=: if the first start of the database fails, systemd then never starts the bridge.
+# With PartOf=, a stop or a restart of the database includes the bridge.
+Wants=network-online.target omb-postgres.service
+PartOf=omb-postgres.service
 After=network-online.target omb-postgres.service
 {% else %}
+Wants=network-online.target
 After=network-online.target
 {% endif %}
 
@@ -66,6 +69,8 @@ ExecStartPost=/bin/sh -c 'until podman exec omb java -cp /app/BOOT-INF/classes i
 ExecStop=/usr/bin/podman stop --ignore --cidfile=%t/%n.ctr-id
 ExecStopPost=/usr/bin/podman rm --force --ignore --cidfile=%t/%n.ctr-id
 Restart=always
+# systemd stops after five quick failures. With this delay, it tries again until the start is correct.
+RestartSec=5
 TimeoutStartSec=300
 # Time for in-flight messages to finish.
 TimeoutStopSec=70

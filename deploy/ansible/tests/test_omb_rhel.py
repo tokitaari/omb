@@ -114,7 +114,7 @@ class QuadletUnitTest(unittest.TestCase):
     def test_database_container_with_volume_health_check_and_shared_password(self):
         bridge = lines(render("omb.container.j2", omb_database="container"))
         self.assertIn("Environment=OMB_DB_URL=jdbc:postgresql://omb-postgres:5432/omb", bridge)
-        self.assertIn("Requires=omb-postgres.service", bridge)
+        self.assertIn("Wants=network-online.target omb-postgres.service", bridge)
         self.assertIn("After=network-online.target omb-postgres.service", bridge)
         self.assertIn("Network=omb.network", bridge)
         db = lines(render("omb-postgres.container.j2", omb_database="container"))
@@ -262,7 +262,7 @@ class QuadletUnitTest(unittest.TestCase):
         self.assertEqual("ghcr.io/tokitaari/omb:" + pom_version(), arguments[-1])
         # The installer reads the image from this line, as in the Quadlet unit.
         self.assertIn("Image=" + arguments[-1], lines(unit))
-        for expected in ("Requires=omb-postgres.service", "Restart=always", "WantedBy=multi-user.target", "TimeoutStartSec=300"):
+        for expected in ("Wants=network-online.target omb-postgres.service", "Restart=always", "WantedBy=multi-user.target", "TimeoutStartSec=300"):
             self.assertIn(expected, lines(unit))
 
     # T-380
@@ -347,6 +347,20 @@ class QuadletUnitTest(unittest.TestCase):
         for name in ("omb", "omb-postgres"):
             self.assertEqual(["/usr/bin/podman", "--cgroup-manager=cgroupfs", "run"], podman_run(render(name + ".service.j2"))[:3])
         self.assertIn("After=network-online.target omb-postgres.service", lines(render("omb.service.j2", omb_database="container")))
+
+    # T-386
+    def test_a_failed_first_start_of_the_database_does_not_keep_the_bridge_off(self):
+        for template in ("omb.container.j2", "omb.service.j2"):
+            unit = lines(render(template, omb_database="container"))
+            # With Requires=, systemd cancels the start of the bridge and does not repeat it.
+            self.assertFalse([line for line in unit if line.startswith(("Requires=", "BindsTo="))])
+            self.assertIn("Wants=network-online.target omb-postgres.service", unit)
+            # A stop or a restart of the database still includes the bridge.
+            self.assertIn("PartOf=omb-postgres.service", unit)
+            self.assertFalse([line for line in lines(render(template, omb_database="external")) if "omb-postgres" in line])
+        # Five starts in ten seconds are the limit of systemd. With this delay, it never stops the retries.
+        for template in ("omb.container.j2", "omb.service.j2", "omb-postgres.container.j2", "omb-postgres.service.j2"):
+            self.assertIn("RestartSec=5", lines(render(template)))
 
     # T-332
     def test_the_role_selects_the_units(self):
