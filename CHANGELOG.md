@@ -25,6 +25,18 @@ change.
   (#96). The section has a role and a password file. The questions of the installer also ask for these
   users. They stay after `install` and `update`, on Linux and on Kubernetes. Before, the installer made
   only the first administrator, and each run removed the users that were added by hand.
+- The Ansible role `omb_rhel` has the variable `omb_restart` (#96). It restarts the bridge also when the run
+  changes nothing.
+
+### Fixed
+- On Linux, a run of the installer that stopped before the restart of the bridge left the old configuration
+  active (#96). The next run saw no change and reported success. It now restarts the bridge.
+- After a failed run, the installer on Linux left the password of a removed connection on the host (#96).
+  The next run or `uninstall` now removes it.
+- On Kubernetes, the installer removed the passwords of removed connections before the new pod was ready
+  (#96). After a killed run, the old pod was not able to start again. The passwords now go away at the end.
+- On Kubernetes, the run after a killed run does not wait for the old settings any more (#96). Before, it
+  stopped when the old settings did not agree with the new passwords.
 
 ## [0.6.0] - 2026-12-30
 

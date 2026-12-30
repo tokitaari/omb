@@ -2764,7 +2764,7 @@ The unit tests use a fake bridge host. Run them with
 
 ### T-336 More users in the answer file
 - Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods for sections, passwords, variables and questions.
-- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name and an unknown key. It also refuses two sections with the same name, and two names that are different only in capital letters. A name that is too long for the Secret of Kubernetes is also refused. Two different names never have the same variable. The questions keep, change and remove users. They find a user also with other capital letters. The saved answers contain no names of password files.
+- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name and an unknown key. It also refuses two sections with the same name, and two names that are different only in capital letters. A name that is too long for the Secret of Kubernetes is also refused. Two different names never have the same variable. A variable of version 0.6 whose name looks like that of a user stays, also in an update. Only the same name as that of a real user is refused. The questions keep, change and remove users. They find a user also with other capital letters. The saved answers contain no names of password files.
 
 ### T-337 More users on Linux
 - Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods with a run of the installer.
@@ -2778,4 +2778,14 @@ The unit tests use a fake bridge host. Run them with
 ### T-339 Live check: more users on a new server
 - Script: `MODE=users e2e/installer-e2e.sh`.
 - Expected: two additional users log in with their roles, and a wrong password is refused. A second run does not restart the bridge. A new role without a password file keeps the password. A user without a section cannot log in any more. No password is in a file of the host.
+- Result: passed on Rocky Linux 9.9 (x86_64 container without SELinux, Podman 5.8.2, 2026-12-30).
+
+### T-346 A killed run on Kubernetes keeps the passwords of the old pod
+- Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesFailureTest`, method `test_a_killed_run_keeps_the_passwords_of_the_old_pod`.
+- Expected: during the change, the Secret has the new passwords and also those that only the old pod needs. The next run goes back without a wait, installs the new settings, and then removes the old passwords.
+- Manual check: passed in a kind cluster (Kubernetes 1.36, Helm 3.22, x86_64, 2026-12-30). The first run removed a user and was killed before Helm started. A new pod with the old settings became ready. A second run with a wrong database password was killed during the Helm upgrade. The next run with the correct password was successful, and the login of the removed user was refused.
+
+### T-347 Live check: a run on Linux that is killed before the restart
+- Script: `MODE=users e2e/installer-e2e.sh`. The unit test is `UsersTest.test_the_run_after_a_failure_restarts_the_bridge`.
+- Expected: the run writes a lower role of a user and is killed before the restart, thus the user still has the old role. The next run restarts the bridge, and the user has the new role. After a successful run, a run without a change does not restart the bridge.
 - Result: passed on Rocky Linux 9.9 (x86_64 container without SELinux, Podman 5.8.2, 2026-12-30).

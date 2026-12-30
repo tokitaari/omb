@@ -320,6 +320,37 @@ class KubernetesFailureTest(ClusterTest):
         self.install(given={})
         self.assertEqual(1, len(self.cluster.commands("uninstall omb")))
 
+    def test_a_killed_run_keeps_the_passwords_of_the_old_pod(self):
+        """T-346: no pod starts without a key that its revision needs, also when nothing goes back."""
+        class Killed(BaseException):
+            """The process ends, thus no code of the installer runs after it."""
+
+        def helm(namespace, args, rest, input):
+            if args[0] not in ("upgrade", "rollback"):
+                return helm_of_the_cluster(namespace, args, rest, input)
+            seen.append((args[0], self.cluster.secret()))
+            if killed and args[0] == "upgrade":
+                self.cluster.revisions.append({"revision": 2, "status": "pending-upgrade", "image": "0.4.0"})
+                raise Killed
+            self.assertEqual(args[0] == "upgrade", "--wait" in args)
+            return helm_of_the_cluster(namespace, args, rest, input)
+        answers = Answers.parse("[database]\nurl = jdbc:postgresql://db/omb\n[user anna]\nrole = operator\n")
+        self.installer().install(answers, {"DB_PASSWORD": "d", "ADMIN_PASSWORD": "a", "WEB_USER_ANNA_PASSWORD": "x"}, yes=True)
+        old, seen, killed = self.cluster.secret(), [], True
+        helm_of_the_cluster, self.cluster.helm = self.cluster.helm, helm
+        answers.users.clear()
+        with self.assertRaises(Killed):
+            self.installer().install(answers, {"ADMIN_PASSWORD": "new"}, yes=True)
+        killed = False
+        self.installer().install(answers, {}, yes=True)
+        self.assertEqual(["upgrade", "rollback", "upgrade"], [verb for verb, _ in seen])
+        for _, secret in seen:
+            self.assertEqual(set(old), set(secret))
+            self.assertNotEqual(old["OMB_ADMIN_PASSWORD_HASH"], secret["OMB_ADMIN_PASSWORD_HASH"])
+        self.assertEqual({"OMB_ADMIN_PASSWORD_HASH"}, set(old) - {"OMB_WEB_USER_ANNA_PASSWORD_HASH"} - {k8s.DATABASE})
+        self.assertNotIn("OMB_WEB_USER_ANNA_PASSWORD_HASH", self.cluster.secret())
+        self.assertEqual("installed", self.state()["status"])
+
 
 class KubernetesBrandingTest(ClusterTest):
     """T-324 and T-328: each branding file is in its own ConfigMap, and it goes back together with the Helm release."""

@@ -347,7 +347,8 @@ class KubernetesInstaller(Installer):
         self.save(answers, status)
         try:
             say("  ...   Store the passwords")
-            self.put("Secret", self.credentials_name, data)
+            # The old pod can start again at any time, also after a run that was killed. Thus its passwords stay for now.
+            self.put("Secret", self.credentials_name, dict(old_data, **data))
             if new_branding:
                 say("  ...   Store the branding")
                 self.write_branding_maps(new_branding)
@@ -355,6 +356,8 @@ class KubernetesInstaller(Installer):
             values = helm_values(answers, self.release.references(answers)["bridge"], self.credentials_name, data, self.branding_name)
             self.need(self.helm("upgrade", self.name, os.path.join(self.release.folder, "chart"), "--install", "--wait",
                                 "--timeout", "%dm" % self.minutes, "--values", "-", input=json.dumps(values)), "helm reports")
+            if set(old_data) - set(data):
+                self.put("Secret", self.credentials_name, data)
             self.save(answers, "installed")
             self.keep_branding_maps(new_branding)
         except (InstallError, KeyboardInterrupt, OSError) as error:
@@ -372,8 +375,9 @@ class KubernetesInstaller(Installer):
         if history and history[-1]["status"].startswith("pending"):
             self.terminal.say("  ...   Remove the revision of a run that did not end")
             if good:
-                self.need(self.helm("rollback", self.name, str(good[-1]), "--wait", "--timeout", "%dm" % self.minutes),
-                          "helm cannot go back")
+                # Do not wait: the Secret can have new passwords that do not agree with the old settings. The next
+                # upgrade replaces this revision, and it waits.
+                self.need(self.helm("rollback", self.name, str(good[-1])), "helm cannot go back")
                 return self.history()[-1]["revision"]
             self.need(self.helm("uninstall", self.name, "--wait"), "helm cannot remove the release")
             return None

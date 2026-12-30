@@ -50,8 +50,6 @@ UFW_COMMENT = "Open Message Bridge"
 SYSTEMS = {"rhel": "Red Hat Enterprise Linux", "rocky": "Rocky Linux", "almalinux": "AlmaLinux", "ubuntu": "Ubuntu"}
 ARCHITECTURES = {"x86_64": "amd64", "aarch64": "arm64"}
 ADMIN_HASH = "OMB_ADMIN_PASSWORD_HASH"
-# The passwords of the other web UI users have names of this form.
-USER_PASSWORD = r"WEB_USER_[A-Z0-9_]+_PASSWORD"
 # The role writes these variables. A named connection cannot use them.
 RESERVED = {"RABBITMQ_PASSWORD", "IBMMQ_PASSWORD", "OMB_DB_PASSWORD", "DB_PASSWORD", ADMIN_HASH}
 # The files that the role writes. An update saves them first, and "uninstall" removes the units.
@@ -221,6 +219,11 @@ class Answers:
         if self.get("web", "port") == self.get("web", "management-port"):
             raise InstallError("[web] port and management-port must be different")
         check_different_users([self.get("web", "admin-user")] + list(self.users))
+        for name in map(user_password, self.users):
+            for variable in (name, hash_variable(name)):
+                if variable in self.variables:
+                    raise InstallError("[secrets] %s: use a different name. For a web UI user, the installer sets the "
+                                       "variable %s itself" % (variable, variable))
 
 
 def check_value(section, key, value):
@@ -251,7 +254,7 @@ def check_different_users(names):
 def check_variable(name):
     if not re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
         raise InstallError("[secrets] %s: use only capital letters, digits and _" % name)
-    if name in RESERVED or re.fullmatch("(OMB_)?" + USER_PASSWORD + "(_HASH)?", name):
+    if name in RESERVED:
         raise InstallError("[secrets] %s: the installer sets this variable itself" % name)
 
 
@@ -266,19 +269,24 @@ def check_password(name, value):
 
 # Passwords --------------------------------------------------------------------------------------
 
+class UserPassword(str):
+    """The name of the password of a web UI user. A variable in [secrets] can look the same, but it gets no hash."""
+
+
 def user_password(name):
     """The name of the password of a web UI user. Two different users never get the same name.
 
     A character that a variable cannot have becomes its hexadecimal code: anna.smith gives WEB_USER_ANNA_2E_SMITH_PASSWORD.
     """
-    return "WEB_USER_%s_PASSWORD" % re.sub(r"[^a-z0-9]", lambda m: "_%02x_" % ord(m.group()), name.lower()).upper()
+    return UserPassword("WEB_USER_%s_PASSWORD" % re.sub(
+        r"[^a-z0-9]", lambda m: "_%02x_" % ord(m.group()), name.lower()).upper())
 
 
 def hash_variable(name):
     """The variable with the hash for the password of a web UI user, or None for all other passwords."""
     if name == "ADMIN_PASSWORD":
         return ADMIN_HASH
-    return "OMB_%s_HASH" % name if re.fullmatch(USER_PASSWORD, name) else None
+    return "OMB_%s_HASH" % name if isinstance(name, UserPassword) else None
 
 
 def password_names(answers):
@@ -1208,8 +1216,11 @@ class Installer:
         previous = self.saved_answers()
         obsolete = set(self.state().get("obsolete", [])) | set(self.variables(previous) if previous else [])
         obsolete -= set(self.variables(answers))
+        variables = role_variables(answers, images)
+        # An earlier run possibly wrote the files, but did not restart the bridge. Then the role sees no change.
+        variables["omb_restart"] = self.state().get("status") in ("installing", "updating")
         self.save(answers, "installing", obsolete=obsolete)
-        self.run_role(role_variables(answers, images), passwords, answers.branding)
+        self.run_role(variables, passwords, answers.branding)
         if previous:
             self.close_ports(self.open_ports(previous) - self.open_ports(answers))
             self.delete_ufw_rules(self.container_ports(previous) - self.container_ports(answers))

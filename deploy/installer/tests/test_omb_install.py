@@ -947,8 +947,8 @@ class UsersTest(HostTest):
                 ("[user anna]\nrole = viewer\n[user anna ]\nrole = admin\n", "two sections [user anna]"),
                 ("[user %s]\nrole = viewer\n" % ("a" + "." * 57), "too many of the characters . _ @ -"),
                 ("[user Admin]\nrole = viewer\n", "two web UI users have the name admin"),
-                ("[secrets]\nWEB_USER_ANNA_PASSWORD =\n", "sets this variable itself"),
-                ("[secrets]\nOMB_WEB_USER_ANNA_PASSWORD_HASH =\n", "sets this variable itself")):
+                ("[user anna]\nrole = viewer\n[secrets]\nWEB_USER_ANNA_PASSWORD =\n", "sets the variable WEB_USER_ANNA_PASSWORD itself"),
+                ("[user anna]\nrole = viewer\n[secrets]\nOMB_WEB_USER_ANNA_PASSWORD_HASH =\n", "sets the variable OMB_WEB_USER_ANNA_PASSWORD_HASH itself")):
             with self.subTest(text), self.assertRaises(InstallError) as caught:
                 Answers.parse("[database]\ntype = container\n" + text).complete()
             self.assertIn(message, str(caught.exception))
@@ -958,6 +958,18 @@ class UsersTest(HostTest):
             answers = Answers.parse("[user %s]\nrole = viewer\n" % name)
             self.assertLessEqual(len(omb_install.hash_variable(omb_install.user_password(name))), 253)
             self.assertEqual([name], list(answers.users))
+
+    def test_a_variable_of_an_earlier_version_with_such_a_name_stays(self):
+        # Version 0.6 permitted these names for the passwords of connections.
+        text = USERS + "[secrets]\nWEB_USER_MQ_PASSWORD =\nOMB_WEB_USER_MQ_PASSWORD_HASH =\n"
+        given = dict(USER_PASSWORDS, WEB_USER_MQ_PASSWORD="mq", OMB_WEB_USER_MQ_PASSWORD_HASH="x")
+        secrets = self.run_with(text, given)[3]["secrets"]
+        self.assertEqual(("mq", "x"), (secrets["WEB_USER_MQ_PASSWORD"], secrets["OMB_WEB_USER_MQ_PASSWORD_HASH"]))
+        self.assertTrue(secrets["OMB_WEB_USER_ANNA_PASSWORD_HASH"].startswith("{pbkdf2"))
+        self.assertEqual(secrets, self.run_with(text, {})[3]["secrets"])
+        self.write_release("0.4.1")
+        self.installer().update(yes=True)
+        self.assertEqual(secrets, self.system.roles[-1][3]["secrets"])
 
     def test_two_names_never_have_the_same_variable(self):
         names = ["a.b", "a-b", "a_b", "a@b", "ab", "a_2e_b", "a2eb", "a__b", "a._b", "a_.b", "_ab", "ab_"]
@@ -1030,6 +1042,18 @@ class UsersTest(HostTest):
         self.assertNotIn("obsolete", json.loads(self.state_file("state.json")))
         with self.assertRaisesRegex(InstallError, "missing passwords: WEB_USER_EVA"):
             self.run_with(USERS, {})
+
+    def test_the_run_after_a_failure_restarts_the_bridge(self):
+        """The role can write a new role of a user and then stop before the restart. The next run sees no change."""
+        self.assertFalse(self.run_with(USERS, USER_PASSWORDS)[2]["omb_restart"])
+        self.assertFalse(self.run_with(USERS, {})[2]["omb_restart"])
+        self.system.role_code = 2
+        for _ in range(2):
+            with self.assertRaises(InstallError):
+                self.run_with(USERS.replace("operator", "viewer"), {})
+        self.system.role_code = 0
+        self.assertTrue(self.run_with(USERS.replace("operator", "viewer"), {})[2]["omb_restart"])
+        self.assertFalse(self.run_with(USERS.replace("operator", "viewer"), {})[2]["omb_restart"])
 
     def test_a_removed_user_can_come_back_after_a_failure(self):
         self.remove_eva_in_a_run_that_fails()
