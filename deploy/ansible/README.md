@@ -128,7 +128,7 @@ their defaults and explanations. The most important variables:
 | `omb_image`, `omb_version` | `ghcr.io/tokitaari/omb`, collection version | Image of the bridge |
 | `omb_install_packages` | `true` | Install `podman` and `container-selinux` with dnf, or `podman` and `aardvark-dns` with apt. Set it to `false` when the packages are installed and the host has no package source |
 | `omb_config` | no routes | Bridge configuration, written to `/etc/omb/application.yml`; reference passwords as `${NAME}` |
-| `omb_environment` | `{}` | Environment variables that are not secret (`RABBITMQ_HOST`, `IBMMQ_CONN_NAME`, ...) |
+| `omb_environment` | `{}` | Environment variables that are not secret (`RABBITMQ_HOST`, `IBMMQ_CONN_NAME`, ...). For example, `OMB_MESSAGEHISTORY_RETENTION: 365d` keeps the message history for one year |
 | `omb_secrets` | `{}` | Passwords as Podman secrets, passed as environment variables of the same name |
 | `omb_database` | `external` | `external` (`omb_database_url`, `omb_database_user`) or `container` |
 | `omb_database_password` | necessary | Password of the database user |

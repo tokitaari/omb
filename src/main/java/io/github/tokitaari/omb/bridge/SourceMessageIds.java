@@ -25,6 +25,13 @@ final class SourceMessageIds {
      * its exchange. Thus a retry of the same exchange has the same key, but a new message never does.
      */
     static String key(Exchange exchange) {
+        String id = fullId(exchange);
+        // The bridge stores long ids (for example file paths) as a hash.
+        return id.length() <= MAX_LENGTH ? id : "sha256:" + sha256(id);
+    }
+
+    /** The id as in {@link #key}, but a long id stays as it is. Thus a user can search for a file name. */
+    static String fullId(Exchange exchange) {
         Message message = exchange.getMessage();
         String id = message.getHeader("JMSMessageID", String.class);
         if (id == null) {
@@ -44,11 +51,7 @@ final class SourceMessageIds {
                     + message.getHeader(Exchange.FILE_LAST_MODIFIED, Long.class) + ":"
                     + message.getHeader(Exchange.FILE_LENGTH, Long.class);
         }
-        if (id == null) {
-            return "no-id:" + exchange.getExchangeId();
-        }
-        // The bridge stores long ids (for example file paths) as a hash.
-        return id.length() <= MAX_LENGTH ? id : "sha256:" + sha256(id);
+        return id == null ? "no-id:" + exchange.getExchangeId() : id;
     }
 
     private static String sha256(String value) {

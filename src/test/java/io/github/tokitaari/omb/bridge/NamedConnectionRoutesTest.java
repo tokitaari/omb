@@ -56,7 +56,7 @@ class NamedConnectionRoutesTest {
 
     @Test
     void endpointsWithoutConnectionKeepTheDefaultComponents() {
-        BridgeRoutes routes = new BridgeRoutes(config(PARTNER, CENTRAL), connections, null, null, null, null, null);
+        BridgeRoutes routes = new BridgeRoutes(config(PARTNER, CENTRAL), connections, null, null, null, null, null, null);
         assertThat(routes.sourceUri(endpoint(EndpointType.IBMMQ, null)))
                 .isEqualTo("ibmmq:queue:Q?concurrentConsumers=1&maxConcurrentConsumers=1");
         assertThat(routes.sourceUri(endpoint(EndpointType.RABBITMQ, "default")))
@@ -66,7 +66,7 @@ class NamedConnectionRoutesTest {
 
     @Test
     void namedConnectionsGetTheirOwnComponentConfiguredLikeTheDefault() {
-        BridgeRoutes routes = new BridgeRoutes(config(PARTNER, CENTRAL), connections, null, null, null, null, null);
+        BridgeRoutes routes = new BridgeRoutes(config(PARTNER, CENTRAL), connections, null, null, null, null, null, null);
         assertThat(routes.sourceUri(endpoint(EndpointType.IBMMQ, "central")))
                 .isEqualTo("ibmmq-central-1:queue:Q?concurrentConsumers=1&maxConcurrentConsumers=1");
         assertThat(routes.sourceUri(endpoint(EndpointType.RABBITMQ, "partner")))
@@ -92,14 +92,14 @@ class NamedConnectionRoutesTest {
     void changedSettingsGetANewComponentAndUnusedConnectionsAreClosed() {
         OmbProperties before = withRoute(config(PARTNER, CENTRAL), endpoint(EndpointType.IBMMQ, "central"),
                 endpoint(EndpointType.RABBITMQ, "partner"));
-        BridgeRoutes old = new BridgeRoutes(before, connections, null, null, null, null, null);
+        BridgeRoutes old = new BridgeRoutes(before, connections, null, null, null, null, null, null);
         assertThat(old.sourceUri(endpoint(EndpointType.IBMMQ, "central"))).startsWith("ibmmq-central-1:");
         connections.rabbit(endpoint(EndpointType.RABBITMQ, "partner"), before);
 
         IbmMqConnection moved = new IbmMqConnection("QM3", "DEV.APP.SVRCONN", "mq3(1414)", "app", "secret");
         OmbProperties after = withRoute(config(PARTNER, moved), endpoint(EndpointType.IBMMQ, "central"),
                 endpoint(EndpointType.RABBITMQ, "partner"));
-        BridgeRoutes changed = new BridgeRoutes(after, connections, null, null, null, null, null);
+        BridgeRoutes changed = new BridgeRoutes(after, connections, null, null, null, null, null, null);
         assertThat(changed.sourceUri(endpoint(EndpointType.IBMMQ, "central"))).startsWith("ibmmq-central-3:");
         // The old component is still there for routes that have not been stopped yet.
         assertThat(camel.hasComponent("ibmmq-central-1")).isNotNull();

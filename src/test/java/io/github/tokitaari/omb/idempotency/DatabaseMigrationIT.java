@@ -23,7 +23,7 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 /**
  * The database tables come from versioned Flyway migrations. A new database gets them. A database
  * that the earlier schema.sql created becomes version 1. With a separate migration user, the own
- * user of the bridge cannot change the audit log. See docs/testing/test-catalog.md (T-168).
+ * user of the bridge cannot change the audit log. See docs/testing/test-catalog.md (T-168, T-369).
  */
 class DatabaseMigrationIT {
 
@@ -76,7 +76,7 @@ class DatabaseMigrationIT {
         assertThat(jdbc("omb_new", user, password).queryForList(
                 "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", String.class))
                 .contains("camel_messageprocessed", "omb_route_state", "omb_audit_log", "omb_config_version",
-                        "flyway_schema_history");
+                        "omb_message_event", "flyway_schema_history");
     }
 
     @Test
@@ -92,7 +92,7 @@ class DatabaseMigrationIT {
 
         assertThat(old.queryForObject("SELECT COUNT(*) FROM OMB_AUDIT_LOG", Integer.class)).isEqualTo(1);
         assertThat(old.queryForList("SELECT version || ' ' || type FROM flyway_schema_history ORDER BY installed_rank",
-                String.class)).containsExactly("0 BASELINE", "1 SQL");
+                String.class)).containsExactly("0 BASELINE", "1 SQL", "2 SQL");
     }
 
     @Test
@@ -130,6 +130,12 @@ class DatabaseMigrationIT {
         app.update("DELETE FROM CAMEL_MESSAGEPROCESSED WHERE processorName = 'r'");
         app.update("INSERT INTO OMB_CONFIG_VERSION (created_at, created_by, content, active) VALUES (now(), 'a', 'x', false)");
         app.update("UPDATE OMB_CONFIG_VERSION SET active = true");
+
+        // T-369 The bridge deletes old rows of the message history, but it cannot change a row.
+        app.update("INSERT INTO OMB_MESSAGE_EVENT (at, processing_id, route_id, event) VALUES (now(), 'p', 'r', 'received')");
+        assertThatThrownBy(() -> app.update("UPDATE OMB_MESSAGE_EVENT SET event = 'delivered'"))
+                .rootCause().hasMessageContaining("permission denied");
+        app.update("DELETE FROM OMB_MESSAGE_EVENT");
 
         assertThatThrownBy(() -> app.update("DELETE FROM OMB_AUDIT_LOG")).rootCause().hasMessageContaining("permission denied");
         assertThatThrownBy(() -> app.update("UPDATE OMB_AUDIT_LOG SET username = 'eve'"))

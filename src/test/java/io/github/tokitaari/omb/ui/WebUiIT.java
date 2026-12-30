@@ -195,7 +195,7 @@ class WebUiIT {
     @Test
     void operatorReviewsResendsAndDeletesDeadLettersAndAdminSeesTheAuditLog() throws Exception {
         brokers.deleteRabbitQueue("omb.ui.out");
-        deadLetters.list("ui-rabbit", 100).forEach(d -> deadLetters.delete("ui-rabbit", d.id()));
+        deadLetters.list("ui-rabbit", 100).forEach(d -> deadLetters.delete("ui-rabbit", d.id(), "test"));
         RouteOverview.RouteView before = route();
         brokers.publishToRabbit("omb.ui.in", "keep me");
         brokers.publishToRabbit("omb.ui.in", "drop me");
@@ -246,6 +246,6 @@ class WebUiIT {
         String page = mvc.perform(get("/routes/ui-rabbit/dead-letters").with(user("olga").roles("OPERATOR")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(page).doesNotContain("<script>alert(1)</script>").contains("&lt;script&gt;");
-        deadLetters.list("ui-rabbit", 10).forEach(d -> deadLetters.delete("ui-rabbit", d.id()));
+        deadLetters.list("ui-rabbit", 10).forEach(d -> deadLetters.delete("ui-rabbit", d.id(), "test"));
     }
 }

@@ -7,18 +7,7 @@ metadata:
     {{- include "omb.labels" . | nindent 4 }}
     {{- with .Values.metrics.prometheusRule.labels }}
     {{- toYaml . | nindent 4 }}
-        - name: {{ include "omb.fullname" . }}.smb-clocks
-      rules:
-        - alert: OmbSmbClockOffset
-          # The bridge or the file server does not use NTP. Times in logs and .done folders are wrong.
-          expr: abs(omb_smb_clock_offset_seconds) > {{ int .Values.metrics.prometheusRule.smbClockOffsetSeconds }}
-          for: 15m
-          labels:
-            severity: {{ .Values.metrics.prometheusRule.severity }}
-          annotations:
-            summary: "{{`The clock of SMB file server {{ $labels.connection }} differs from the bridge clock`}}"
-            description: "{{`The clock of the file server of SMB connection {{ $labels.connection }} differs by {{ printf \"%.0f\" $value }} s from the clock of the bridge. Use NTP on the bridge host and on the file server.`}}"
-{{- end }}
+    {{- end }}
 spec:
   groups:
     - name: {{ include "omb.fullname" . }}.dead-letters
@@ -31,6 +20,16 @@ spec:
           annotations:
             summary: "{{`Route {{ $labels.route }} moved messages to its dead-letter endpoint`}}"
             description: "{{`About {{ printf \"%.0f\" $value }} message(s) of route {{ $labels.route }} were dead-lettered. The headers ombDeadLetterReason, ombDeadLetterSource and ombDeadLetterFailedAt on each message say why.`}}"
+    - name: {{ include "omb.fullname" . }}.message-history
+      rules:
+        - alert: OmbMessageHistoryGap
+          # The delivery continues without the record, so a later search does not find it.
+          expr: increase(omb_message_history_failed_total[{{ .Values.metrics.prometheusRule.window }}]) > 0
+          labels:
+            severity: {{ .Values.metrics.prometheusRule.severity }}
+          annotations:
+            summary: "Records are missing in the message history"
+            description: "{{`About {{ printf \"%.0f\" $value }} record(s) are missing in the message history. This does not stop the messages. The log of the bridge contains the records. Check the database.`}}"
     - name: {{ include "omb.fullname" . }}.tls-certificates
       rules:
         - alert: OmbTlsCertificateExpiresSoon
