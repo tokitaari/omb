@@ -29,7 +29,7 @@ spec:
             severity: {{ .Values.metrics.prometheusRule.severity }}
           annotations:
             summary: "Records are missing in the message history"
-            description: "{{`About {{ printf \"%.0f\" $value }} record(s) are missing in the message history. The bridge delivered the messages. The log of the bridge contains the records. Check the database.`}}"
+            description: "{{`About {{ printf \"%.0f\" $value }} record(s) are missing in the message history. This does not stop the messages. The log of the bridge contains the records. Check the database.`}}"
     - name: {{ include "omb.fullname" . }}.tls-certificates
       rules:
         - alert: OmbTlsCertificateExpiresSoon

@@ -8,6 +8,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.github.tokitaari.omb.deadletter.DeadLetterService;
 import io.github.tokitaari.omb.support.BrokerClient;
 import io.github.tokitaari.omb.support.TestInfrastructure;
@@ -15,6 +18,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -27,6 +31,7 @@ import org.springframework.test.context.DynamicPropertySource;
  * target. The records contain no part of the message. See docs/testing/test-catalog.md (T-362 to T-366).
  */
 @SpringBootTest(properties = {
+        "omb.message-history.log=true",
         "omb.routes[0].id=hist-mq",
         "omb.routes[0].source.type=ibmmq",
         "omb.routes[0].source.queue=DEV.OMB.HI.IN",
@@ -76,13 +81,32 @@ import org.springframework.test.context.DynamicPropertySource;
         "omb.routes[6].target.type=rabbitmq",
         "omb.routes[6].target.queue=omb.hist.late",
         "omb.routes[6].redelivery.initial-delay=100ms",
-        "omb.routes[6].redelivery.max-delay=200ms"
+        "omb.routes[6].redelivery.max-delay=200ms",
+        // Each dead letter overwrites the file of the one before.
+        "omb.routes[7].id=hist-smb-dlq",
+        "omb.routes[7].source.type=rabbitmq",
+        "omb.routes[7].source.queue=omb.hist.bad-smb",
+        "omb.routes[7].target.type=rabbitmq",
+        "omb.routes[7].target.queue=omb.hist.missing",
+        "omb.routes[7].redelivery.max-redeliveries=0",
+        "omb.routes[7].dead-letter.type=smb",
+        "omb.routes[7].dead-letter.connection=test",
+        "omb.routes[7].dead-letter.directory=hist-dlq",
+        "omb.routes[7].dead-letter.file-name=parked.txt",
+        "omb.routes[8].id=hist-expired",
+        "omb.routes[8].source.type=rabbitmq",
+        "omb.routes[8].source.queue=omb.hist.expired",
+        "omb.routes[8].target.type=rabbitmq",
+        "omb.routes[8].target.queue=omb.hist.out",
+        "omb.routes[8].dead-letter.type=rabbitmq",
+        "omb.routes[8].dead-letter.queue=omb.hist.expired-dlq"
 })
 @DirtiesContext
 class MessageHistoryIT {
 
     private static final List<String> QUEUES = List.of("omb.hist.out", "omb.hist.to-mq", "omb.hist.to-smb",
-            "omb.hist.bad", "omb.hist.dlq", "omb.hist.secret", "omb.hist.secret-dlq", "omb.hist.waiting");
+            "omb.hist.bad", "omb.hist.dlq", "omb.hist.secret", "omb.hist.secret-dlq", "omb.hist.waiting",
+            "omb.hist.bad-smb", "omb.hist.expired", "omb.hist.expired-dlq");
 
     private static BrokerClient brokers;
 
@@ -211,6 +235,37 @@ class MessageHistoryIT {
                 .containsEntry("message_id", secondRead.get("message_id"));
     }
 
+    // T-363 A dead letter on an SMB share: its file name connects the action to the newest message with this name
+    @Test
+    void deadLetterOnAnSmbShare() {
+        ListAppender<ILoggingEvent> log = new ListAppender<>();
+        Logger history = (Logger) LoggerFactory.getLogger("omb.history");
+        log.start();
+        history.addAppender(log);
+        try {
+            brokers.publishBytesToRabbit("omb.hist.bad-smb", "first", "hist-id-5");
+            awaitEvents("hist-smb-dlq", "received", "dead-lettered");
+            brokers.publishBytesToRabbit("omb.hist.bad-smb", "second", "hist-id-6");
+            List<Map<String, Object>> events = awaitEvents("hist-smb-dlq", "received", "dead-lettered", "received",
+                    "dead-lettered");
+            assertThat(events.get(3)).containsEntry("dead_letter_id", "parked.txt")
+                    .containsEntry("target", "smb:test:hist-dlq");
+            assertThat(deadLetters.list("hist-smb-dlq", 10)).extracting(d -> d.id()).containsExactly("parked.txt");
+
+            deadLetters.delete("hist-smb-dlq", "parked.txt", "ada");
+
+            assertThat(events("hist-smb-dlq").get(4)).containsEntry("event", "deleted")
+                    .containsEntry("username", "ada").containsEntry("message_id", "hist-id-6")
+                    .containsEntry("processing_id", events.get(2).get("processing_id"))
+                    .containsEntry("source", "rabbitmq:omb.hist.bad-smb");
+            // The log gets the same record as the database.
+            assertThat(log.list).filteredOn(e -> e.getFormattedMessage().startsWith("deleted route=hist-smb-dlq "))
+                    .singleElement().satisfies(e -> assertThat(e.getFormattedMessage()).contains("message=hist-id-6"));
+        } finally {
+            history.detachAppender(log);
+        }
+    }
+
     // T-364 No body, header value or error text is in the history
     @Test
     void theHistoryHasNoMessageContent() {
@@ -242,10 +297,10 @@ class MessageHistoryIT {
     // T-366 Expired dead letters are in the history, and no write failed
     @Test
     void expiredDeadLettersAreRecorded() {
-        // This route has its own dead letter, so the test does not depend on the other tests.
-        brokers.publishToRabbitWithHeaders("omb.hist.secret-dlq", "old", Map.of("ombDeadLetterId", "expired-1",
-                "ombDeadLetterRoute", "hist-secret", "ombDeadLetterFailedAt", "2026-01-01T00:00:00Z"));
-        await().until(() -> deadLetters.expire("hist-secret", Instant.parse("2026-02-01T00:00:00Z")) == 1);
+        // No other test uses this route and its queues.
+        brokers.publishToRabbitWithHeaders("omb.hist.expired-dlq", "old", Map.of("ombDeadLetterId", "expired-1",
+                "ombDeadLetterRoute", "hist-expired", "ombDeadLetterFailedAt", "2026-01-01T00:00:00Z"));
+        await().until(() -> deadLetters.expire("hist-expired", Instant.parse("2026-02-01T00:00:00Z")) == 1);
 
         Map<String, Object> expired = jdbc.queryForMap(
                 "SELECT * FROM OMB_MESSAGE_EVENT WHERE dead_letter_id = 'expired-1'");

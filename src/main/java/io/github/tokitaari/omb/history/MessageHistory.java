@@ -11,6 +11,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -74,7 +76,7 @@ public class MessageHistory implements AutoCloseable {
 
     /** Writes one record. It never causes an exception and waits not longer than the write timeout. */
     public void record(MessageEvent event) {
-        write(event, () -> insert(event));
+        write(event, UnaryOperator.identity());
     }
 
     /**
@@ -87,13 +89,14 @@ public class MessageHistory implements AutoCloseable {
             String newMessageId) {
         MessageEvent event = new MessageEvent(now(), "dead-letter:" + deadLetterId, routeId, type, null, newMessageId,
                 null, null, null, null, null, null, deadLetterId, username);
-        write(event, () -> insert(withOriginal(event)));
+        write(event, this::withOriginal);
     }
 
+    /** The newest record is the correct one: on an SMB share, a dead letter can overwrite a file with the same name. */
     private MessageEvent withOriginal(MessageEvent event) {
         List<MessageEvent> original = jdbc.query("SELECT processing_id, message_id, correlation_id, source, size_bytes"
                         + " FROM OMB_MESSAGE_EVENT WHERE dead_letter_id = ? AND route_id = ? AND event = ?"
-                        + " ORDER BY id LIMIT 1",
+                        + " ORDER BY id DESC LIMIT 1",
                 (rs, row) -> new MessageEvent(event.at(), rs.getString("processing_id"), event.routeId(), event.type(),
                         rs.getString("message_id"), event.targetMessageId(), rs.getString("correlation_id"),
                         rs.getString("source"), null, rs.getObject("size_bytes", Long.class), null, null,
@@ -102,29 +105,38 @@ public class MessageHistory implements AutoCloseable {
         return original.isEmpty() ? event : original.get(0);
     }
 
-    private void write(MessageEvent event, Runnable insert) {
+    /** Completes the record and writes it to the database and to the log, also if the database does not answer. */
+    private void write(MessageEvent event, UnaryOperator<MessageEvent> complete) {
         if (!properties.enabled()) {
             return;
         }
+        AtomicReference<MessageEvent> completed = new AtomicReference<>(event);
+        insert(completed, complete);
+        if (properties.log()) {
+            log(completed.get());
+        }
+    }
+
+    private void insert(AtomicReference<MessageEvent> event, UnaryOperator<MessageEvent> complete) {
         try {
-            if (properties.log()) {
-                log(event);
-            }
-            Future<?> written = writers.submit(insert);
+            Future<?> written = writers.submit(() -> {
+                event.set(complete.apply(event.get()));
+                insert(event.get());
+            });
             try {
                 written.get(properties.writeTimeout().toMillis(), TimeUnit.MILLISECONDS);
             } catch (TimeoutException e) {
                 written.cancel(true);
-                failed(event, "no answer from the database within " + properties.writeTimeout());
+                failed(event.get(), "no answer from the database within " + properties.writeTimeout());
             } catch (ExecutionException e) {
-                failed(event, String.valueOf(e.getCause()));
+                failed(event.get(), String.valueOf(e.getCause()));
             } catch (InterruptedException e) {
                 // The bridge stops. The write can still succeed, but nobody waits for it.
                 Thread.currentThread().interrupt();
-                failed(event, "interrupted");
+                failed(event.get(), "interrupted");
             }
         } catch (RuntimeException e) {
-            failed(event, e.toString());
+            failed(event.get(), e.toString());
         }
     }
 

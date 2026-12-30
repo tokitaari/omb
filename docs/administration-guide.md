@@ -431,7 +431,8 @@ default.
    sudo podman exec -it omb-postgres psql -U omb -d omb
    ```
 
-3. Look for the message. Replace the route and the text:
+3. Look for the message. Replace the route, the text and the time range, for example with
+   `at BETWEEN '2026-12-01' AND '2026-12-03'`:
 
    ```sql
    SELECT at, event, message_id, target_message_id, source, target, attempts, error, username
@@ -443,14 +444,23 @@ default.
 
 4. If the message went through more than one route, look for its `target_message_id` in the column
    `message_id` of all routes.
-5. To save the result as a CSV file, write the statement of step 3 on one line into `\copy`:
+5. To save the result as a CSV file on the host, close the database with `\q`. Then use the
+   statement of step 3 without the semicolon:
 
-   ```sql
-   \copy (SELECT at, event, message_id FROM omb_message_event WHERE route_id = 'my-route') TO '/tmp/history.csv' CSV HEADER
+   ```sh
+   sudo podman exec omb-postgres psql -U omb -d omb -c "COPY (
+     SELECT at, event, message_id, target_message_id, source, target, attempts, error, username
+     FROM omb_message_event
+     WHERE route_id = 'my-route' AND at > now() - interval '7 days'
+       AND (message_id LIKE '%order-4711%' OR correlation_id LIKE '%order-4711%')
+     ORDER BY id
+   ) TO STDOUT WITH (FORMAT csv, HEADER)" > history.csv
    ```
 
-6. Before you answer, examine the alert `OmbMessageHistoryGap` for that time. If records are
-   missing, look for them in the log of the bridge.
+6. Before you answer, make sure that no records are missing. Look in the log of the bridge for
+   `Cannot write to the message history` at that time. The log contains each missing record. On
+   Kubernetes, the alert `OmbMessageHistoryGap` also shows this, if
+   `metrics.prometheusRule.enabled` was `true` at that time.
 
 `delivered` tells that the target accepted the message. It does not tell what the application did
 with it.

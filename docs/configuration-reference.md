@@ -681,6 +681,8 @@ A `received` record without a result has one of these causes:
 - The bridge still tries to deliver the message.
 - The bridge stopped during the delivery. The source then gives the message to the bridge again,
   and a second pair of records follows. The first delivery possibly reached the target.
+- The bridge failed to write the result. The delivery is possibly complete. Look for the record in
+  the log of the bridge, and examine the counter `omb_message_history_failed_total`.
 
 The other columns:
 

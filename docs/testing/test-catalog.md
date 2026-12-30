@@ -2778,8 +2778,10 @@ The unit tests use a fake bridge host. Run them with
 - First run: failed without the records in the routes.
 
 ### T-363 Records of a dead letter
-- Class: `history.MessageHistoryIT`, method `deadLetterResendAndDelete`.
+- Class: `history.MessageHistoryIT`, methods `deadLetterResendAndDelete` and `deadLetterOnAnSmbShare`.
 - Expected: `dead-lettered` has 3 attempts and the id of the dead letter. `resent` and `deleted` have the user name and the ids of the message. The record of the resend has the new id, and the bridge reads the message with this id.
+- Method `deadLetterOnAnSmbShare`: the file name is the id of the dead letter. If two dead letters have the same file name, the record of the deletion has the ids of the newer message. The log gets the same record as the database.
+- First run of this method: failed. The record had an id that the share does not know.
 
 ### T-364 No message content in the history
 - Classes: `history.MessageHistoryIT`, method `theHistoryHasNoMessageContent`, and `bridge.RouteHistoryTest`, method `theErrorTypeHasNoText`.
