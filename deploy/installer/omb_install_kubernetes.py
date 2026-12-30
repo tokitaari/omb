@@ -204,7 +204,7 @@ class KubernetesInstaller(Installer):
         return DATABASE if variable == "DB_PASSWORD" else hash_variable(variable) or variable
 
     def secret_exists(self, variable):
-        return self.key(variable) in self.secret_data()
+        return self.key(variable) in self.secret_data() and self.is_usable(variable)
 
     def current_secret(self, variable):
         data = self.secret_data()

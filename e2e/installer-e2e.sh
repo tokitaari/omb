@@ -492,7 +492,12 @@ more_users() {
   docker cp -q "$WORK/answers.ini" "$HOST:/root/answers/answers.ini"
   installer install --answers /root/answers/answers.ini --yes > "$WORK/killed.log" 2>&1 &
   local run=$!
-  on sh -c 'until grep -q "roles: \[viewer\]" /etc/omb/application.yml; do sleep 0.1; done; pkill -9 -f "omb-install|ansible"' || true
+  local code=0
+  on sh -c 'for _ in $(seq 1200); do
+      if grep -q "roles: \[viewer\]" /etc/omb/application.yml; then pkill -9 -f "omb-install|ansible"; exit 0; fi
+      sleep 0.1
+    done; exit 3' || code=$?
+  if [ "$code" = 3 ]; then cat "$WORK/killed.log"; fail "the installer did not write the new role"; fi
   wait "$run" && fail "the run was not killed"
   [ "$(user_code anna "$anna" /audit)" = 200 ] || fail "the bridge already restarted, thus the check shows nothing"
   installer install --answers /root/answers/answers.ini --yes > "$WORK/retry.log" || fail "the next run failed"

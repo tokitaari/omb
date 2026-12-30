@@ -222,6 +222,13 @@ class KubernetesInstallTest(ClusterTest):
         self.assertIn("REMOVE these users", self.terminal.output())
         self.assertNotIn("OMB_WEB_USER_ANNA_PASSWORD_HASH", self.cluster.secret())
 
+    def test_the_password_of_a_removed_connection_is_not_the_hash_of_a_user(self):
+        variable = "OMB_WEB_USER_ANNA_PASSWORD_HASH"
+        self.install(given=dict(PASSWORDS, **{variable: "plain"}), variables={variable: ""})
+        answers = Answers.parse("[database]\nurl = jdbc:postgresql://db/omb\n[user anna]\nrole = operator\n")
+        with self.assertRaisesRegex(InstallError, "missing passwords: WEB_USER_ANNA_PASSWORD"):
+            self.installer().install(answers, {}, yes=True)
+
     def test_a_database_in_the_cluster(self):
         answers = {"database": {"type": "cloudnativepg"}, "kubernetes": {"database-instances": "3", "storage-class": "fast"}}
         with self.assertRaisesRegex(InstallError, "Nothing changed"):

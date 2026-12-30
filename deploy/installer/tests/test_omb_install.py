@@ -971,6 +971,12 @@ class UsersTest(HostTest):
         self.installer().update(yes=True)
         self.assertEqual(secrets, self.system.roles[-1][3]["secrets"])
 
+    def test_the_password_of_a_removed_connection_is_not_the_hash_of_a_user(self):
+        variable = "OMB_WEB_USER_ANNA_PASSWORD_HASH"
+        self.run_with("[database]\ntype = container\n[secrets]\n%s =\n" % variable, {"ADMIN_PASSWORD": "a", variable: "{x}plain"})
+        with self.assertRaisesRegex(InstallError, "missing passwords: WEB_USER_ANNA_PASSWORD"):
+            self.run_with("[database]\ntype = container\n[user anna]\nrole = viewer\n", {})
+
     def test_two_names_never_have_the_same_variable(self):
         names = ["a.b", "a-b", "a_b", "a@b", "ab", "a_2e_b", "a2eb", "a__b", "a._b", "a_.b", "_ab", "ab_"]
         self.assertEqual(len(names), len({omb_install.user_password(name) for name in names}))

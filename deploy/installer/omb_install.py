@@ -859,7 +859,12 @@ class Installer:
 
     def secret_exists(self, variable):
         name = secret_name(hash_variable(variable) or variable)
-        return self.podman_has("secret", name)
+        return self.podman_has("secret", name) and self.is_usable(variable)
+
+    def is_usable(self, variable):
+        """False when the secret of a web UI user is not a hash, but the password of a removed connection."""
+        return (not isinstance(variable, UserPassword)
+                or bool(re.fullmatch(r"\{pbkdf2@SpringSecurity_v5_8\}[0-9a-f]+", self.current_secret(hash_variable(variable)))))
 
     def podman_has(self, kind, name):
         try:

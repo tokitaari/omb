@@ -2764,7 +2764,7 @@ The unit tests use a fake bridge host. Run them with
 
 ### T-336 More users in the answer file
 - Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods for sections, passwords, variables and questions.
-- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name and an unknown key. It also refuses two sections with the same name, and two names that are different only in capital letters. A name that is too long for the Secret of Kubernetes is also refused. Two different names never have the same variable. A variable of version 0.6 whose name looks like that of a user stays, also in an update. Only the same name as that of a real user is refused. The questions keep, change and remove users. They find a user also with other capital letters. The saved answers contain no names of password files.
+- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name and an unknown key. It also refuses two sections with the same name, and two names that are different only in capital letters. A name that is too long for the Secret of Kubernetes is also refused. Two different names never have the same variable. A variable of version 0.6 whose name looks like that of a user stays, also in an update. Only the same name as that of a real user is refused. The installer never uses the password of a removed connection as the hash of a user. The questions keep, change and remove users. They find a user also with other capital letters. The saved answers contain no names of password files.
 
 ### T-337 More users on Linux
 - Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods with a run of the installer.
