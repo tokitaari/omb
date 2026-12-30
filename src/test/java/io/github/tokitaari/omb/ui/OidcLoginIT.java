@@ -72,6 +72,9 @@ class OidcLoginIT {
     @Autowired
     MockMvc mvc;
 
+    @Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     @LocalServerPort
     int port;
 
@@ -124,6 +127,8 @@ class OidcLoginIT {
     /** T-344 */
     @Test
     void adminsSeeTheGroupsOfTheLastLoginAndCanTestGroups() throws Exception {
+        // Other test classes use this database with their own Keycloak, where "pat" has a different subject.
+        jdbc.update("DELETE FROM OMB_EXTERNAL_LOGIN");
         logIn(browser(), "gus", "gus-pass");
         logIn(browser(), "pat", "pat-pass");
         logIn(browser(), "pat", "pat-pass");
