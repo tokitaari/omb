@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" th:attr="data-theme=${branding.dataTheme}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Message history')}"></head>
+<body>
+<header th:replace="~{layout :: nav}"></header>
+<main class="wide">
+  <h2>Message history</h2>
+  <p class="hint">What the bridge did with each message, without the message content. The bridge keeps the records for
+    <span th:text="${retention}">90d</span>. The audit log records each search.</p>
+  <p class="flash warning" th:unless="${enabled}">The message history is off (<code>omb.message-history.enabled: false</code>).
+    The bridge writes no new records.</p>
+  <form class="card" th:action="@{/history}" method="get">
+    <div class="form-grid">
+      <label>Route
+        <select name="route">
+          <option value="">All routes</option>
+          <option th:each="r : ${routes}" th:value="${r}" th:text="${r}" th:selected="${r == form.route}">route</option>
+        </select></label>
+      <label>From (UTC) <input type="datetime-local" step="1" name="from" th:value="${form.from}"></label>
+      <label>To (UTC), empty for now <input type="datetime-local" step="1" name="to" th:value="${form.to}"></label>
+      <label>Message ID, correlation ID or file name
+        <input name="text" maxlength="500" placeholder="All or a part of it" th:value="${form.text}"></label>
+    </div>
+    <fieldset class="choices">
+      <legend>Result, none selected for all</legend>
+      <label th:each="r : ${results}"><input type="checkbox" name="result" th:value="${r.value}"
+        th:checked="${form.results.contains(r)}"> <span th:replace="~{:: resultName(${r.value})}">Delivered</span></label>
+    </fieldset>
+    <div class="actions">
+      <button class="button">Search</button>
+      <button class="button secondary" th:formaction="@{/history/export}">Export as CSV</button>
+    </div>
+  </form>
+  <p class="flash error" th:if="${error}" th:text="${error}"></p>
+  <th:block th:if="${messages != null}">
+    <p class="flash warning" th:if="${count > exportLimit}">There are more than
+      <span th:text="${#numbers.formatInteger(exportLimit, 1, 'COMMA')}">100,000</span> messages. The CSV file contains only the newest ones.
+      For all messages, export shorter time ranges.</p>
+    <p class="hint" th:if="${count > 0 and count <= exportLimit}"><span th:text="${#numbers.formatInteger(count, 1, 'COMMA')}">2</span>
+      <span th:text="${count == 1} ? 'message' : 'messages'">messages</span>, newest first.</p>
+    <p class="empty" th:if="${messages.isEmpty()}">No messages.</p>
+    <table class="history" th:unless="${messages.isEmpty()}">
+      <thead><tr><th>Time (UTC)</th><th>Route</th><th>Message ID</th><th>Source</th><th>Target</th><th>Result</th></tr></thead>
+      <tbody th:fragment="rows(messages)" th:remove="none">
+      <tr th:each="m : ${messages}">
+        <td class="time" th:text="${#temporals.format(m.received.at, 'yyyy-MM-dd HH:mm:ss', 'UTC')}">time</td>
+        <td th:text="${m.received.routeId}">route</td>
+        <td><a th:href="@{/history/message(id=${m.received.processingId})}"><code th:text="${m.received.messageId ?: 'unknown'}">id</code></a>
+          <span class="sub" th:if="${m.received.correlationId}">Correlation ID <code th:text="${m.received.correlationId}">id</code></span></td>
+        <td><code th:text="${m.received.source}">source</code></td>
+        <td><code th:text="${m.outcome?.target}">target</code></td>
+        <td><span class="status" th:classappend="${m.result.value == 'delivered'} ? 'up' : (${m.result.value == 'dead-lettered'} ? 'down' : 'neutral')"
+              th:insert="~{history :: resultName(${m.result.value})}">Delivered</span>
+          <span class="sub" th:if="${m.outcome?.attempts}"
+                th:text="${m.outcome.attempts} + (${m.outcome.attempts == 1} ? ' attempt' : ' attempts')">1 attempt</span>
+          <span class="sub" th:if="${m.action}"
+                th:text="${m.action.type.value == 'resent'} ? 'then resent' : (${m.action.type.value == 'deleted'} ? 'then deleted' : 'then expired')">then resent</span></td>
+      </tr>
+      </tbody>
+    </table>
+    <p class="actions pages" th:if="${next != null or later}">
+      <a class="button secondary" th:if="${later}" th:href="@{/history(route=${form.route},from=${form.from},to=${form.to},text=${form.text},result=${#lists.toList(form.results.![value])})}">Newest</a>
+      <a class="button secondary" th:if="${next}" th:href="@{/history(route=${form.route},from=${form.from},to=${form.to},text=${form.text},result=${#lists.toList(form.results.![value])},before=${next})}">Older</a>
+    </p>
+  </th:block>
+  <th:block th:if="false"><th:block th:fragment="resultName(value)" th:switch="${value}"><th:block th:case="'delivered'">Delivered</th:block><th:block th:case="'filtered'">Filtered</th:block><th:block th:case="'duplicate'">Duplicate</th:block><th:block th:case="'dead-lettered'">Dead letter</th:block><th:block th:case="'none'">No result</th:block></th:block></th:block>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+</body>
+</html>

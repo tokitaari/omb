@@ -115,3 +115,14 @@ pre.diff .file { color:var(--muted); }
 .login .logo { display:inline-block; max-height:48px; max-width:240px; vertical-align:middle; }
 main a:not(.button) { color:var(--primary); }
 .welcome { white-space:pre-line; color:var(--muted); }
+main.wide { max-width: 1500px; }
+.history td { overflow-wrap:anywhere; }
+.history .time { white-space:nowrap; }
+.history .sub { display:block; font-size:13px; color:var(--muted); margin-top:3px; }
+.status.neutral { background:var(--secondary-bg); color:var(--fg); }
+.history .status { white-space:nowrap; }
+.choices { border:none; padding:0; margin:10px 0 14px; display:flex; flex-wrap:wrap; gap:6px 18px; }
+.choices legend { font-size:13px; color:var(--muted); padding:0; margin-bottom:4px; }
+.choices label { display:flex; gap:6px; align-items:center; }
+.facts { width:auto; }
+.facts td { overflow-wrap:anywhere; }

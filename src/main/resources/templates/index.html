@@ -39,6 +39,7 @@
              th:href="@{/routes/{id}/dead-letters(id=${r.id})}">show</a>
         </td>
         <td class="actions" sec:authorize="hasRole('OPERATOR')">
+          <a class="button secondary" th:href="@{/history(route=${r.id})}">History</a>
           <form th:if="${r.running}" th:action="@{/routes/{id}/stop(id=${r.id})}" method="post"
                 th:data-confirm="'Stop route ' + ${r.id} + '? It stays stopped until you start it again, also after a restart of the bridge.'">
             <button class="button danger">Stop</button>

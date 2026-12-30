@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en" th:attr="data-theme=${branding.dataTheme}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('Message')}"></head>
+<body>
+<header th:replace="~{layout :: nav}"></header>
+<main class="wide">
+  <h2>History of one message</h2>
+  <table class="headers facts">
+    <tr><td>Route</td><td th:text="${first.routeId}">route</td></tr>
+    <tr><td>Message ID</td><td th:text="${first.messageId ?: 'unknown'}">id</td></tr>
+    <tr th:if="${first.correlationId}"><td>Correlation ID</td><td th:text="${first.correlationId}">id</td></tr>
+    <tr><td>Source</td><td th:text="${first.source ?: 'unknown'}">source</td></tr>
+    <tr th:if="${first.sizeBytes != null}"><td>Size</td><td th:text="${first.sizeBytes} + ' bytes'">5 bytes</td></tr>
+  </table>
+  <h3>Records</h3>
+  <table class="history">
+    <thead><tr><th>Time (UTC)</th><th>Event</th><th>Target</th><th>ID at the target</th><th>Attempts</th><th>Error</th><th>Dead letter</th><th>User</th></tr></thead>
+    <tbody>
+    <tr th:each="e : ${events}">
+      <td class="time" th:text="${#temporals.format(e.at, 'yyyy-MM-dd HH:mm:ss.SSS', 'UTC')}">time</td>
+      <td th:text="${e.type.value}">received</td>
+      <td><code th:text="${e.target}">target</code></td>
+      <td><code th:text="${e.targetMessageId}">id</code></td>
+      <td th:text="${e.attempts}">1</td>
+      <td th:text="${e.error}">error</td>
+      <td><code th:text="${e.deadLetterId}">id</code></td>
+      <td th:text="${e.username}">user</td>
+    </tr>
+    </tbody>
+  </table>
+  <p class="hint" th:if="${events.size() == 1 and events[0].type.value == 'received'}">There is no record of a result.
+    The bridge still tries to deliver the message, it stopped during the delivery, or it failed to write the record.</p>
+  <th:block th:unless="${related.isEmpty()}">
+    <h3>Messages with the same ID</h3>
+    <p class="hint">For example the next route, a resent dead letter or a duplicate. Oldest first.</p>
+    <table class="history">
+      <thead><tr><th>Time (UTC)</th><th>Route</th><th>Message ID</th><th>Source</th><th>Target</th><th>Result</th></tr></thead>
+      <tbody th:replace="~{history :: rows(${related})}"></tbody>
+    </table>
+  </th:block>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+</body>
+</html>
