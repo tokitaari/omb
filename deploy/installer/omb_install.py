@@ -422,8 +422,12 @@ def check_certificate(certificate, key):
         raise InstallError("the certificate expired on %s" % info.until())
     if info.start > time.time():
         raise InstallError("the certificate is not valid yet")
-    if not key:
-        return
+    if key:
+        check_key(certificate, key)
+
+
+def check_key(certificate, key):
+    """Stops when the key does not agree with the certificate. An expired certificate is correct here."""
     asked = []
 
     def password():
@@ -922,12 +926,17 @@ class Installer:
         return files
 
     def current_certificate(self):
-        """(certificate, key) of the installation, or None."""
+        """(certificate, key) of the installation, or None.
+
+        A run that stopped after the certificate and before its key leaves two parts that do not agree.
+        """
         try:
             with open(self.path(CERTIFICATE)) as f:
                 text = f.read()
             Certificate(text)
-            return text, self.current_secret(WEB_KEY)
+            key = self.current_secret(WEB_KEY)
+            check_key(text, key)
+            return text, key
         except (OSError, InstallError):
             return None
 
@@ -1199,7 +1208,7 @@ class Installer:
             return
         found = self.web_certificate(answers)
         if not found and answers.keep_certificate:
-            checks.error("the certificate of the web UI or its key is missing. Run omb-install install of the installed version")
+            checks.error("the certificate of the web UI or its key is missing, or they do not agree. Run omb-install install of the installed version")
             return
         if not found:
             checks.ok("HTTPS with a new self-signed certificate for " + ", ".join(self.certificate_names(answers)))

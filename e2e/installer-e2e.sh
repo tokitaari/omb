@@ -86,6 +86,7 @@ start_systemd() {
 # new_host <name> [docker options]: a new server without Podman, and a RabbitMQ in the same network.
 new_host() {
   HOST=$1; shift
+  TLS=()
   RABBIT=$HOST-rabbitmq
   docker rm -f -v "$HOST" "$RABBIT" >/dev/null 2>&1 || true
   docker run -d --name "$RABBIT" "$@" -e RABBITMQ_DEFAULT_USER=omb -e RABBITMQ_DEFAULT_PASS="$RABBIT_PASSWORD" "$RABBIT_IMAGE" >/dev/null
@@ -348,14 +349,15 @@ over_ssh() {
 # later_version <version> <migration file>...: an image and an archive of a later version with new tables.
 later_version() {
   local version=$1 image="$PUSH_REGISTRY/omb:$1" digest file; shift
-  mkdir -p "$WORK/$version"
+  file=$WORK/omb-installer-$version
+  # A different test can have the same versions.
+  rm -rf "$WORK/$version" "$file"
+  mkdir "$WORK/$version" "$file"
   cp "$@" "$WORK/$version/"
   printf 'FROM %s\nCOPY *.sql /app/BOOT-INF/classes/db/migration/\n' "$PUSH_REGISTRY/omb:$VERSION" > "$WORK/$version/Dockerfile"
   docker build -q -t "$image" "$WORK/$version" >/dev/null
   docker push -q "$image" >/dev/null
   digest=$(skopeo inspect --tls-verify=false --format '{{.Digest}}' "docker://$image")
-  file=$WORK/omb-installer-$version
-  mkdir "$file"
   tar -xzf "$ARCHIVES/omb-installer-$VERSION.tar.gz" -C "$file" --strip-components=1
   python3 - "$file/release.json" "$version" "$digest" "$OTHER_POSTGRES" "$(skopeo inspect --format '{{.Digest}}' "docker://$POSTGRES_NAME:$OTHER_POSTGRES")" <<'EOF'
 import json, sys

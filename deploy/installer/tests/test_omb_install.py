@@ -1202,6 +1202,21 @@ class HttpsTest(HostTest):
         self.assertIn("certificate of the web UI or its key is missing", self.terminal.output())
         self.assertEqual(1, len(self.system.roles))
 
+    def test_a_certificate_with_the_key_of_a_different_one_is_not_kept(self):
+        # A run that stopped after the new certificate and before its key.
+        first = self.install(HTTPS)
+        key = text_of(make_certificate(self.root)[1])
+        self.system.stored["omb-web-tls-key"] = key
+        second = self.install(HTTPS, {})
+        self.assertNotEqual(first[2]["omb_web_certificate"], second[2]["omb_web_certificate"])
+        omb_install.check_certificate(second[2]["omb_web_certificate"], second[3]["web_certificate_key"])
+        self.system.stored["omb-web-tls-key"] = key
+        self.write_release("0.5.0")
+        with self.assertRaisesRegex(InstallError, "Nothing changed"):
+            self.installer().update(yes=True)
+        self.assertIn("is missing, or they do not agree", self.terminal.output())
+        self.assertEqual(2, len(self.system.roles))
+
     def test_uninstall_removes_the_key(self):
         first = self.install(HTTPS)
         self.installer().uninstall(yes=True)

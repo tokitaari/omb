@@ -2773,7 +2773,7 @@ The unit tests use a fake bridge host. Run them with
 
 ### T-382 HTTPS on the bridge host
 - Class: `deploy/installer/tests/test_omb_install.HttpsTest`.
-- Expected: `install` keeps the self-signed certificate until fewer than 90 days remain or a name is missing. The installer installs `openssl` only when it makes a certificate. The questions suggest HTTPS only for a new installation. The plan shows when a run replaces your certificate or removes HTTPS. `update` always keeps the certificate, and stops before the first change when the key is missing. `status` shows the last day. `uninstall` removes the key.
+- Expected: `install` keeps the self-signed certificate until fewer than 90 days remain or a name is missing. The installer installs `openssl` only when it makes a certificate. The questions suggest HTTPS only for a new installation. The plan shows when a run replaces your certificate or removes HTTPS. `update` always keeps the certificate, and stops before the first change when the key is missing or does not agree with the certificate. `install` then makes a new certificate. `status` shows the last day. `uninstall` removes the key.
 
 ### T-383 Your own certificate over SSH
 - Class: `deploy/installer/tests/test_omb_install.RemoteTest`, method `test_your_certificate_goes_to_the_host_and_the_key_only_through_the_input`.

@@ -606,7 +606,7 @@ certificate = tls/omb.crt
 certificate-key = tls/omb.key
 ```
 
-4. Run `omb-install install`.
+4. Run `omb-install install --answers answers.ini`, with the path of your answer file.
 
 - The installer stops before the first change when the key does not agree with the certificate or has a
   password. It also stops when the certificate is expired.
