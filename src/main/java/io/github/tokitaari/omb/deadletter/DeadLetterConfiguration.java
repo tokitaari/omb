@@ -12,8 +12,8 @@ public class DeadLetterConfiguration {
 
     @Bean
     DeadLetterService deadLetterService(ActiveConfiguration properties, ProducerTemplate producerTemplate,
-            MessagingConnections messagingConnections) {
-        return new DeadLetterService(properties, producerTemplate, messagingConnections);
+            MessagingConnections messagingConnections, io.github.tokitaari.omb.history.MessageHistory messageHistory) {
+        return new DeadLetterService(properties, producerTemplate, messagingConnections, messageHistory);
     }
 
     @Bean

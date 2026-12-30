@@ -67,9 +67,10 @@ public class BridgeConfiguration {
 
     @Bean
     BridgeRoutesFactory bridgeRoutesFactory(MessagingConnections messagingConnections, ServiceBusSender serviceBusSender,
-            DataSource dataSource, MeterRegistry meterRegistry, RouteStateRepository routeStateRepository) {
+            DataSource dataSource, MeterRegistry meterRegistry, RouteStateRepository routeStateRepository,
+            io.github.tokitaari.omb.history.MessageHistory messageHistory) {
         return new BridgeRoutesFactory(messagingConnections, serviceBusSender, dataSource, meterRegistry, Clock.systemUTC(),
-                routeStateRepository);
+                routeStateRepository, messageHistory);
     }
 
     /** The routes of the configuration that is active at start-up; later changes go through the RouteManager. */

@@ -147,13 +147,13 @@ public class UiController {
     @PostMapping("/routes/{routeId}/dead-letters/{id}/resend")
     String resend(@PathVariable String routeId, @PathVariable String id, Principal user, RedirectAttributes flash) {
         return change(user, "dead-letter.resend", routeId, id, flash, "/routes/" + routeId + "/dead-letters",
-                () -> deadLetters.resend(routeId, id), "Dead letter " + id + " sent back to the source.");
+                () -> deadLetters.resend(routeId, id, user.getName()), "Dead letter " + id + " sent back to the source.");
     }
 
     @PostMapping("/routes/{routeId}/dead-letters/{id}/delete")
     String delete(@PathVariable String routeId, @PathVariable String id, Principal user, RedirectAttributes flash) {
         return change(user, "dead-letter.delete", routeId, id, flash, "/routes/" + routeId + "/dead-letters",
-                () -> deadLetters.delete(routeId, id), "Dead letter " + id + " deleted.");
+                () -> deadLetters.delete(routeId, id, user.getName()), "Dead letter " + id + " deleted.");
     }
 
     @GetMapping("/audit")

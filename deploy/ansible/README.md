@@ -17,8 +17,8 @@ For a comparison of all installation methods, refer to the
 The two roles read the same variables (`omb_version`, `omb_config`, `omb_secrets`,
 `omb_database_*`). Thus one inventory can describe a bridge on RHEL and on Kubernetes.
 
-The version of the collection is the version of the bridge. By default, collection 0.6.0 installs
-image 0.6.0.
+The version of the collection is the version of the bridge. By default, collection 0.7.0 installs
+image 0.7.0.
 
 ## Why Podman Quadlet
 
@@ -73,7 +73,7 @@ For one host, the installer `omb-install` runs this role for you (refer to the
 [installation guide](../../docs/installation-guide.md#install-on-linux-with-the-installer)).
 
 ```sh
-ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.6.0'
+ansible-galaxy collection install 'git+https://github.com/tokitaari/omb.git#/deploy/ansible,0.7.0'
 ```
 
 You can also build the collection from a clone: `ansible-galaxy collection build deploy/ansible`.
@@ -86,7 +86,7 @@ You can also build the collection from a clone: `ansible-galaxy collection build
 omb:
   hosts:
     bridge01.example.com:
-      omb_version: "0.6.0"
+      omb_version: "0.7.0"
       omb_database: container
       omb_database_password: "{{ vault_omb_db_password }}"
       omb_environment:
@@ -128,7 +128,7 @@ their defaults and explanations. The most important variables:
 | `omb_image`, `omb_version` | `ghcr.io/tokitaari/omb`, collection version | Image of the bridge |
 | `omb_install_packages` | `true` | Install `podman` and `container-selinux` with dnf, or `podman` and `aardvark-dns` with apt. Set it to `false` when the packages are installed and the host has no package source |
 | `omb_config` | no routes | Bridge configuration, written to `/etc/omb/application.yml`; reference passwords as `${NAME}` |
-| `omb_environment` | `{}` | Environment variables that are not secret (`RABBITMQ_HOST`, `IBMMQ_CONN_NAME`, ...) |
+| `omb_environment` | `{}` | Environment variables that are not secret (`RABBITMQ_HOST`, `IBMMQ_CONN_NAME`, ...). For example, `OMB_MESSAGEHISTORY_RETENTION: 365d` keeps the message history for one year |
 | `omb_secrets` | `{}` | Passwords as Podman secrets, passed as environment variables of the same name |
 | `omb_database` | `external` | `external` (`omb_database_url`, `omb_database_user`) or `container` |
 | `omb_database_password` | necessary | Password of the database user |
@@ -176,7 +176,7 @@ which also compares the role with GitOps.
 
 ```yaml
 # vars, e.g. group_vars/all.yml (passwords from Ansible Vault)
-omb_version: "0.6.0"
+omb_version: "0.7.0"
 omb_kubernetes_namespace: omb
 omb_database_url: jdbc:postgresql://postgres.example.com:5432/omb
 omb_database_password: "{{ vault_omb_db_password }}"

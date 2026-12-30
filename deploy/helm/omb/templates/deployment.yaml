@@ -111,6 +111,14 @@ spec:
               value: {{ .Values.ui.login.maxAddressFailures | quote }}
             - name: OMB_UI_LOGIN_LOCKDURATION
               value: {{ .Values.ui.login.lockDuration | quote }}
+            {{- if eq (toString .Values.messageHistory.enabled) "false" }}
+            - name: OMB_MESSAGEHISTORY_ENABLED
+              value: "false"
+            {{- end }}
+            {{- with .Values.messageHistory.retention }}
+            - name: OMB_MESSAGEHISTORY_RETENTION
+              value: {{ . | quote }}
+            {{- end }}
             - name: OMB_API_BASIC_AUTH
               value: {{ ne (toString .Values.api.basicAuth) "false" | quote }}
             {{- with .Values.api.jwt.issuerUri }}

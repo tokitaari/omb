@@ -304,6 +304,13 @@ metrics:
     # than this many seconds for 15 minutes.
     smbClockOffsetSeconds: 60
 
+# The bridge records what occurs to each message, without its content (table OMB_MESSAGE_EVENT).
+# 10,000 messages each day need approximately 1 GB in 90 days, and 3.5 GB in one year.
+messageHistory:
+  enabled: true
+  # How long the bridge keeps the records, for example 365d. Empty: 90 days.
+  retention: ""
+
 podAnnotations: {}
 nodeSelector: {}
 tolerations: []
