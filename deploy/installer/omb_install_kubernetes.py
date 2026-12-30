@@ -2,7 +2,7 @@
 
 The installer keeps these objects in the namespace of the bridge:
   Helm release <release>             the chart from the folder "chart" next to this file
-  Secret <release>-credentials       the passwords, and the password hash of the administrator
+  Secret <release>-credentials       the passwords, and the password hashes of the web UI users
   ConfigMap <release>-branding       branding.yml of the web UI, only with branding
   ConfigMap <release>-branding-...   one for each logo, font or other branding file
   ConfigMap <release>-installer      the answers and the installed version, without passwords
@@ -15,8 +15,8 @@ import os
 import re
 import time
 
-from omb_install import (ADMIN_HASH, BRANDING_SETTINGS, REMOVED, Answers, InstallError, Installer, bridge_config, confirm_deletion,
-                         ignored_signals, important_lines)
+from omb_install import (BRANDING_SETTINGS, REMOVED, Answers, InstallError, Installer, bridge_config, confirm_deletion,
+                         hash_variable, ignored_signals, important_lines)
 
 DATABASE = "OMB_DB_PASSWORD"
 # The chart reads these keys of the Secret itself. The others are more environment variables.
@@ -201,7 +201,7 @@ class KubernetesInstaller(Installer):
 
     @staticmethod
     def key(variable):
-        return {"ADMIN_PASSWORD": ADMIN_HASH, "DB_PASSWORD": DATABASE}.get(variable, variable)
+        return DATABASE if variable == "DB_PASSWORD" else hash_variable(variable) or variable
 
     def secret_exists(self, variable):
         return self.key(variable) in self.secret_data()
@@ -347,7 +347,8 @@ class KubernetesInstaller(Installer):
         self.save(answers, status)
         try:
             say("  ...   Store the passwords")
-            self.put("Secret", self.credentials_name, data)
+            # The old pod can start again at any time, also after a run that was killed. Thus its passwords stay for now.
+            self.put("Secret", self.credentials_name, dict(old_data, **data))
             if new_branding:
                 say("  ...   Store the branding")
                 self.write_branding_maps(new_branding)
@@ -355,6 +356,8 @@ class KubernetesInstaller(Installer):
             values = helm_values(answers, self.release.references(answers)["bridge"], self.credentials_name, data, self.branding_name)
             self.need(self.helm("upgrade", self.name, os.path.join(self.release.folder, "chart"), "--install", "--wait",
                                 "--timeout", "%dm" % self.minutes, "--values", "-", input=json.dumps(values)), "helm reports")
+            if set(old_data) - set(data):
+                self.put("Secret", self.credentials_name, data)
             self.save(answers, "installed")
             self.keep_branding_maps(new_branding)
         except (InstallError, KeyboardInterrupt, OSError) as error:
@@ -372,8 +375,9 @@ class KubernetesInstaller(Installer):
         if history and history[-1]["status"].startswith("pending"):
             self.terminal.say("  ...   Remove the revision of a run that did not end")
             if good:
-                self.need(self.helm("rollback", self.name, str(good[-1]), "--wait", "--timeout", "%dm" % self.minutes),
-                          "helm cannot go back")
+                # Do not wait: the Secret can have new passwords that do not agree with the old settings. The next
+                # upgrade replaces this revision, and it waits.
+                self.need(self.helm("rollback", self.name, str(good[-1])), "helm cannot go back")
                 return self.history()[-1]["revision"]
             self.need(self.helm("uninstall", self.name, "--wait"), "helm cannot remove the release")
             return None

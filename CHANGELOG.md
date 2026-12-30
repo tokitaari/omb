@@ -21,20 +21,34 @@ change.
 ## [Unreleased]
 
 ### Added
+- The answer file of the installer has a section `[user <name>]` for each additional user of the web UI
+  (#96). The section has a role and a password file. The questions of the installer also ask for these
+  users. They stay after `install` and `update`, on Linux and on Kubernetes. Before, the installer made
+  only the first administrator, and each run removed the users that were added by hand.
+- The Ansible role `omb_rhel` has the variable `omb_restart` (#96). It restarts the bridge also when the run
+  changes nothing.
 - The bridge records what occurs to each message in the new table `OMB_MESSAGE_EVENT` (#98). A record
   has the time, the route, the message IDs, the source, the target and the result, but no message
   content. The bridge keeps the records for 90 days (`omb.message-history.retention`). An operator can
   use them to answer a forensic request. A failed write never stops a delivery.
-- The web UI has the page *Message history* for the role `operator` (#99). It searches the records for a
+- The web UI has the page *Message history* for the role `operator` (#100). It searches the records for a
   route, a time range, an ID or file name, and a result. It shows all records of one message, and it
   exports the list as a CSV file. The audit log records each search, view and export.
-- The overview has the link *History* for each route (#99).
-- The administration guide has a procedure to answer a forensic request in the web UI (#99).
+- The overview has the link *History* for each route (#100).
+- The administration guide has a procedure to answer a forensic request in the web UI (#100).
 - The counter `omb_message_history_failed_total` and the alert `OmbMessageHistoryGap` show that records
   are missing (#98).
 - The Helm chart has the values `messageHistory.enabled` and `messageHistory.retention` (#98).
 
 ### Fixed
+- On Linux, a run of the installer that stopped before the restart of the bridge left the old configuration
+  active (#96). The next run saw no change and reported success. It now restarts the bridge.
+- After a failed run, the installer on Linux left the password of a removed connection on the host (#96).
+  The next run or `uninstall` now removes it.
+- On Kubernetes, the installer removed the passwords of removed connections before the new pod was ready
+  (#96). After a killed run, the old pod was not able to start again. The passwords now go away at the end.
+- On Kubernetes, the run after a killed run does not wait for the old settings any more (#96). Before, it
+  stopped when the old settings did not agree with the new passwords.
 - The Helm chart gave an error when `metrics.prometheusRule.labels` had a value (#98).
 
 ## [0.6.0] - 2026-12-30

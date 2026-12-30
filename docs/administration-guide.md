@@ -357,6 +357,9 @@ The bridge has three roles. A role includes the lower roles.
 
 Use local users for scripts and emergency access. Use OIDC for persons.
 
+If you installed the bridge with `omb-install`, add the users to its answer file (refer to
+[Add more users](installation-guide.md#add-more-users)). If you use the Helm chart directly:
+
 1. Make a password hash, for example with `htpasswd -bnBC 10 "" 'secret' | tr -d ':\n'`.
 2. Write the user list into a file `users.yml` (refer to the
    [configuration reference](configuration-reference.md#local-users)).

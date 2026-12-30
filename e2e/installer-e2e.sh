@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test of the installer omb-install (deploy/installer). See docs/testing/test-catalog.md
-# (T-293 to T-297, T-303 to T-306 and T-326).
+# (T-293 to T-297, T-303 to T-306, T-326, T-339 and T-347).
 #
 # The script starts new servers as systemd containers (e2e/installer/Dockerfile) and installs the
 # bridge from the archives in ARCHIVES. A RabbitMQ container is the message system.
@@ -10,6 +10,7 @@
 #                  T-306 remove the bridge and its data over SSH
 #   MODE=update    T-303 failed update, T-304 interrupted and correct update, T-305 uninstall and install again
 #   MODE=branding  T-326 branding of the web UI: install, repeat, wrong setting, remove
+#   MODE=users     T-339 more users of the web UI: install, new role, remove; T-347 a killed run
 #   MODE=all       all of them (default)
 # Prerequisites: docker, python3, curl, ssh; the host image; the archives of dev/build-installer.py with
 # an image in the registry REGISTRY; and the image rabbitmq:4.4.1-management (RABBIT_IMAGE).
@@ -150,6 +151,8 @@ check_branding() {
   logo=$(grep -o '/branding/assets/logo\.svg[^"]*' <<<"$page" | head -1)
   curl -sf --noproxy '*' "$base$logo" | cmp - dev/branding-example/logo.svg || fail "the logo is different"
 }
+# user_code <user> <password> <path>: the HTTP status of a request with this login.
+user_code() { curl -s --noproxy '*' -u "$1:$2" -o /dev/null -w '%{http_code}' "http://$(address "$HOST"):8080$3"; }
 images() { printf '[images]\nbridge = %s/omb\npostgres = %s\n' "$REGISTRY" "$POSTGRES_NAME"; }
 installer() { on env HTTPS_PROXY="$PROXY" NO_PROXY="$GATEWAY" "$FOLDER/omb-install" "$@"; }
 
@@ -452,14 +455,61 @@ brand() {
   pass "T-326 title and logo, no restart without a change, clear errors, and the removal"
 }
 
+more_users() {
+  step "T-339 More users of the web UI"
+  new_host "$NAME-users"
+  unpack "$ARCHIVES/omb-installer-$VERSION.tar.gz"
+  # shellcheck disable=SC2016
+  local anna='anna {{ 1 }} $HOME' eva=eva-secret id
+  printf '%s\n' "$anna" > "$WORK/anna"
+  printf '%s\n' "$eva" > "$WORK/eva"
+  answers 8080 "$(images; printf '[user anna]\nrole = viewer\npassword-file = anna\n[user Eva.Smith]\nrole = operator\npassword-file = eva\n')"
+  docker cp -q "$WORK" "$HOST:/root/answers"
+  installer install --answers /root/answers/answers.ini --yes | tee "$WORK/install.log" || fail "the installation failed"
+  [ "$(user_code ops "$ADMIN_PASSWORD" /audit)" = 200 ] || fail "the administrator cannot log in"
+  [ "$(user_code anna "$anna" /)" = 200 ] || fail "anna cannot log in"
+  [ "$(user_code anna wrong /)" = 401 ] || fail "a wrong password works"
+  [ "$(user_code anna "$anna" /audit)" = 403 ] || fail "a viewer reads the audit log"
+  [ "$(user_code eva.smith "$eva" /)" = 200 ] || fail "Eva.Smith cannot log in"
+  if on grep -rqF -e "$anna" -e "$eva" /etc/containers /etc/systemd /etc/omb /var/lib/omb-installer /var/log /var/tmp 2>/dev/null; then
+    fail "a password is in a file of the host"
+  fi
+  id=$(on podman inspect --format '{{.Id}}' omb)
+  installer install --answers /root/answers/answers.ini --yes > "$WORK/same.log" || fail "the second run failed"
+  [ "$(on podman inspect --format '{{.Id}}' omb)" = "$id" ] || fail "a run without a change restarted the bridge"
+  # A new role without a password file: the password stays. The other user has no section any more.
+  sed -i -e '/^password-file = \(anna\|eva\)$/d' -e 's/^role = viewer$/role = admin/' -e '/Eva.Smith/,$d' "$WORK/answers.ini"
+  docker cp -q "$WORK/answers.ini" "$HOST:/root/answers/answers.ini"
+  installer install --answers /root/answers/answers.ini --yes | tee "$WORK/change.log" || fail "the change failed"
+  grep -q "REMOVE these users of the web UI.*: Eva.Smith" "$WORK/change.log" || fail "the plan does not show the removal"
+  [ "$(user_code anna "$anna" /audit)" = 200 ] || fail "anna is not an administrator"
+  [ "$(user_code eva.smith "$eva" /)" = 401 ] || fail "a removed user can log in"
+  if on podman secret ls --format '{{.Name}}' | grep eva; then fail "the hash of a removed user stays"; fi
+  pass "T-339 two users with their roles, no restart without a change, a new role with the old password, and the removal"
+
+  step "T-347 A run that is killed before the restart of the bridge"
+  sed -i '/^\[user anna\]$/,$s/^role = admin$/role = viewer/' "$WORK/answers.ini"
+  docker cp -q "$WORK/answers.ini" "$HOST:/root/answers/answers.ini"
+  installer install --answers /root/answers/answers.ini --yes > "$WORK/killed.log" 2>&1 &
+  local run=$!
+  on sh -c 'until grep -q "roles: \[viewer\]" /etc/omb/application.yml; do sleep 0.1; done; pkill -9 -f "omb-install|ansible"' || true
+  wait "$run" && fail "the run was not killed"
+  [ "$(user_code anna "$anna" /audit)" = 200 ] || fail "the bridge already restarted, thus the check shows nothing"
+  installer install --answers /root/answers/answers.ini --yes > "$WORK/retry.log" || fail "the next run failed"
+  [ "$(user_code anna "$anna" /audit)" = 403 ] || fail "anna keeps the old role after the next run"
+  [ "$(user_code anna "$anna" /)" = 200 ] || fail "anna cannot log in"
+  pass "T-347 the next run restarts the bridge, and the user has the new role"
+}
+
 case $MODE in
+  users) more_users ;;
   branding) brand ;;
   update) update ;;
   online) online ;;
   offline) offline ;;
   ssh) over_ssh ;;
-  all) online; offline; over_ssh; update; brand ;;
-  *) fail "MODE is online, offline, ssh, update, branding or all" ;;
+  all) online; offline; over_ssh; update; brand; more_users ;;
+  *) fail "MODE is online, offline, ssh, update, branding, users or all" ;;
 esac
 echo
 echo "All $PASSED end-to-end checks of the installer passed."

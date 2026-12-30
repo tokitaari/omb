@@ -2762,6 +2762,34 @@ The unit tests use a fake bridge host. Run them with
 - Result (2026-12-28): T-293 to T-296, T-303 to T-305, T-326 and the manual checks passed on Rocky Linux 8.10. T-297 and T-303 to T-306 passed on AlmaLinux 8.10 (Podman 4.9.4, ansible-core 2.16.3, runc, x86_64). On Rocky Linux 9.9, T-297, T-303 to T-306 and T-326 passed again. SELinux was not enforcing in these containers.
 - Result (2026-12-29): the product owner did the test in a RHEL 8 VM in VMware, and it passed. The test used the offline archive, SELinux in enforcing mode and customer branding. The checks after the installation and after a restart of the VM passed. The removal was not part of this test.
 
+### T-336 More users in the answer file
+- Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods for sections, passwords, variables and questions.
+- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name and an unknown key. It also refuses two sections with the same name, and two names that are different only in capital letters. A name that is too long for the Secret of Kubernetes is also refused. Two different names never have the same variable. A variable of version 0.6 whose name looks like that of a user stays, also in an update. Only the same name as that of a real user is refused. The questions keep, change and remove users. They find a user also with other capital letters. The saved answers contain no names of password files.
+
+### T-337 More users on Linux
+- Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods with a run of the installer.
+- Expected: the role gets the names, the roles and only the hashes of the passwords. A new user without a password stops the run before the first change. The next run and an update keep the users and their hashes. A user without a section is removed with the Podman secret, and the plan shows the name. After a failed run, the next run or `uninstall` removes this secret. `uninstall` removes all hashes.
+
+### T-338 More users on Kubernetes
+- Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesInstallTest`, method `test_more_users_of_the_web_ui`.
+- Expected: the hash is only in the Secret, and the pod gets it as a variable. A second run changes nothing. A user without a section goes out of the Secret.
+- Manual check: in a kind cluster, a user logged in as viewer, became an administrator with the old password, and then lost the access. A run without a change did not restart the pod (Kubernetes 1.36, Helm 3.22, x86_64, 2026-12-30).
+
+### T-339 Live check: more users on a new server
+- Script: `MODE=users e2e/installer-e2e.sh`.
+- Expected: two additional users log in with their roles, and a wrong password is refused. A second run does not restart the bridge. A new role without a password file keeps the password. A user without a section cannot log in any more. No password is in a file of the host.
+- Result: passed on Rocky Linux 9.9 (x86_64 container without SELinux, Podman 5.8.2, 2026-12-30).
+
+### T-346 A killed run on Kubernetes keeps the passwords of the old pod
+- Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesFailureTest`, method `test_a_killed_run_keeps_the_passwords_of_the_old_pod`.
+- Expected: during the change, the Secret has the new passwords and also those that only the old pod needs. The next run goes back without a wait, installs the new settings, and then removes the old passwords.
+- Manual check: passed in a kind cluster (Kubernetes 1.36, Helm 3.22, x86_64, 2026-12-30). The first run removed a user and was killed before Helm started. A new pod with the old settings became ready. A second run with a wrong database password was killed during the Helm upgrade. The next run with the correct password was successful, and the login of the removed user was refused.
+
+### T-347 Live check: a run on Linux that is killed before the restart
+- Script: `MODE=users e2e/installer-e2e.sh`. The unit test is `UsersTest.test_the_run_after_a_failure_restarts_the_bridge`.
+- Expected: the run writes a lower role of a user and is killed before the restart, thus the user still has the old role. The next run restarts the bridge, and the user has the new role. After a successful run, a run without a change does not restart the bridge.
+- Result: passed on Rocky Linux 9.9 (x86_64 container without SELinux, Podman 5.8.2, 2026-12-30).
+
 ## Message history
 
 ### T-360 A failed history write does not stop a delivery
