@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en" th:attr="data-theme=${branding.dataTheme}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{layout :: head('User')}"></head>
+<body>
+<header th:replace="~{layout :: nav}"></header>
+<main>
+  <p><a th:href="@{/users}">← Users</a></p>
+  <div class="dl-head">
+    <h2 th:text="'User ' + ${user.username}">User anna</h2>
+    <span class="status down" th:if="${user.blocked}">blocked</span>
+  </div>
+  <p class="hint">Each change ends the sessions of the user. The user must then log in again.</p>
+  <p class="flash warning" th:if="${self}">This is your user. You can change only your password here.</p>
+  <div class="card" th:unless="${self}">
+    <h3>Role</h3>
+    <form class="form-grid" th:action="@{/users/role}" method="post">
+      <input type="hidden" name="username" th:value="${user.username}">
+      <label>Role <select name="role"><option th:each="r : ${roles}" th:value="${r}" th:selected="${r == user.role}"
+             th:text="${#strings.toLowerCase(r)}">viewer</option></select></label>
+      <button class="button">Save role</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>Password</h3>
+    <form class="form-grid" th:action="@{/users/password}" method="post">
+      <input type="hidden" name="username" th:value="${user.username}">
+      <label>New password <input name="password" type="password" autocomplete="new-password" required th:minlength="${minPassword}"
+             th:placeholder="${minPassword} + ' characters or more'"></label>
+      <button class="button">Save password</button>
+    </form>
+  </div>
+  <div class="card" th:unless="${self}">
+    <h3>Access</h3>
+    <div class="actions">
+      <form th:action="@{/users/block}" method="post">
+        <input type="hidden" name="username" th:value="${user.username}">
+        <input type="hidden" name="blocked" th:value="${!user.blocked}">
+        <button class="button secondary" th:text="${user.blocked} ? 'Permit the login' : 'Block'">Block</button>
+      </form>
+      <form th:action="@{/users/delete}" method="post" th:data-confirm="'Delete the user ' + ${user.username} + '?'">
+        <input type="hidden" name="username" th:value="${user.username}">
+        <button class="button danger">Delete</button>
+      </form>
+    </div>
+  </div>
+</main>
+<footer th:replace="~{layout :: footer}"></footer>
+</body>
+</html>

@@ -10,6 +10,7 @@
   <p class="flash error" th:if="${lockedMinutes}"
      th:text="'Too many failed logins. Try again in ' + ${lockedMinutes} + (${lockedMinutes} == 1 ? ' minute.' : ' minutes.')">Too many failed logins.</p>
   <p class="flash error" th:if="${param.error}">Wrong user name or password, or no permission.</p>
+  <p class="flash warning" th:if="${param.changed}">An administrator changed your user. Log in again.</p>
   <p class="flash ok" th:if="${param.logout}">You are logged out.</p>
   <div th:each="provider : ${providers}">
     <a class="button wide" th:href="@{/oauth2/authorization/{id}(id=${provider.registrationId})}"

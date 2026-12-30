@@ -15,12 +15,16 @@ import java.util.regex.Pattern;
 
 import io.github.tokitaari.omb.support.TestInfrastructure;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
@@ -46,6 +50,7 @@ import org.testcontainers.utility.MountableFile;
         "omb.ui.oidc.operator-roles[0]=omb-operator",
         "omb.ui.oidc.operator-roles[1]=/IT/omb-operators"
 })
+@AutoConfigureMockMvc
 @DirtiesContext
 class OidcLoginIT {
 
@@ -63,6 +68,12 @@ class OidcLoginIT {
     static {
         KEYCLOAK.start();
     }
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @LocalServerPort
     int port;
@@ -111,6 +122,36 @@ class OidcLoginIT {
         HttpResponse<String> page = logIn(browser(), "pat", "pat-pass");
 
         assertThat(page.statusCode()).isEqualTo(403);
+    }
+
+    /** T-344 */
+    @Test
+    void adminsSeeTheGroupsOfTheLastLoginAndCanTestGroups() throws Exception {
+        // Other test classes use this database with their own Keycloak, where "pat" has a different subject.
+        jdbc.update("DELETE FROM OMB_EXTERNAL_LOGIN");
+        logIn(browser(), "gus", "gus-pass");
+        logIn(browser(), "pat", "pat-pass");
+        logIn(browser(), "pat", "pat-pass");
+        var admin = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user("ada").roles("ADMIN");
+        String page = mvc.perform(MockMvcRequestBuilders.get("/users").with(admin)).andReturn().getResponse().getContentAsString()
+                .replaceAll("\\s+", " ");
+        String external = page.substring(page.indexOf(">External users<"));
+        assertThat(external).containsPattern("<span>gus</span></td> <td><span>operator</span>.*?/IT/omb-operators")
+                .containsPattern("<span>pat</span></td> <td>[^/]*no role</span></td>");
+        assertThat(external.split("<span>pat</span>", -1)).as("one entry for each user").hasSize(2);
+        assertThat(external).contains("/Partners/omb-operators");
+
+        var result = mvc.perform(MockMvcRequestBuilders.post("/users/test-groups")
+                .param("groups", "/Partners/omb-operators\r\n\r\n /IT/omb-operators ").with(admin)
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())).andReturn();
+        page = mvc.perform(MockMvcRequestBuilders.get("/users").with(admin).flashAttrs(result.getFlashMap())).andReturn()
+                .getResponse().getContentAsString();
+        assertThat(page).contains("A user with these groups gets the role operator.", "/Partners/omb-operators → no role",
+                "/IT/omb-operators → operator");
+        result = mvc.perform(MockMvcRequestBuilders.post("/users/test-groups").param("groups", "/Partners/omb-operators").with(admin)
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())).andReturn();
+        assertThat(((UsersController.TestResult) result.getFlashMap().get("groupTest")).text())
+                .isEqualTo("These groups give no role. The bridge refuses the user.");
     }
 
     private HttpResponse<String> logIn(HttpClient browser, String user, String password) throws Exception {

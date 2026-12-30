@@ -882,6 +882,7 @@ The bridge has a web UI on its HTTP port (8080). The pages and their roles:
 | **Stop and start routes** | `operator` | A stopped route reads no messages. It stays stopped after a restart, until a user starts it again (table `OMB_ROUTE_STATE`) |
 | **Dead letters** | `operator` | Up to 100 for each route, with failure details and content. Resend, delete or download each message |
 | **Message history** | `operator` | What the bridge did with each message, with filters for route, time, id and result. One page for each message, and an export as CSV (see [Message history](#message-history)) |
+| **Users** | `admin` | Local users: add, change the role or password, block, delete. Test of the user access. Last logins of external users |
 | **Audit log** | `admin` | Logins, failed logins, each change and each search of the message history, with user and result (table `OMB_AUDIT_LOG`) |
 | **Configuration** | `admin` | The configuration editor (see the [administration guide](administration-guide.md#change-the-configuration-in-the-web-ui)) |
 
@@ -892,14 +893,14 @@ The diagram shows how persons and scripts log in and which pages each role opens
 ```mermaid
 flowchart LR
     person["Person in a browser"] -- "OIDC login" --> idp["Identity provider<br/>Keycloak, Entra ID, ADFS"]
-    person -- "login form" --> local["Local users<br/>omb.ui.users"]
+    person -- "login form" --> local["Local users<br/>omb.ui.users, web UI"]
     script["Script or CI job"] -- "Bearer token<br/>(client credentials)" --> idp
     script -. "HTTP Basic<br/>(can be turned off)" .-> local
     idp -- "roles or groups<br/>in the token" --> map{"Bridge role"}
     local --> map
     map --> v["viewer:<br/>Overview"]
     map --> o["operator:<br/>stop and start routes,<br/>dead letters, message history"]
-    map --> a["admin:<br/>audit log, configuration,<br/>configuration API"]
+    map --> a["admin:<br/>users, audit log, configuration,<br/>configuration API"]
 ```
 
 
@@ -927,7 +928,11 @@ flowchart LR
 
 ## Local users
 
-You configure local users under `omb.ui.users`, with a slow password hash: `{bcrypt}`,
+Admins can add local users in the web UI (refer to
+[Manage users in the web UI](administration-guide.md#manage-users-in-the-web-ui)). These users need no
+setting. A user in the configuration has priority over a user of the web UI with the same name.
+
+You configure other local users under `omb.ui.users`, with a slow password hash: `{bcrypt}`,
 `{argon2}`, `{pbkdf2}` or `{scrypt}`. The bridge refuses plain text (`{noop}`) and fast hashes
 such as `{sha256}` at start:
 

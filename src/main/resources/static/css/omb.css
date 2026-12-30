@@ -115,6 +115,11 @@ pre.diff .file { color:var(--muted); }
 .login .logo { display:inline-block; max-height:48px; max-width:240px; vertical-align:middle; }
 main a:not(.button) { color:var(--primary); }
 .welcome { white-space:pre-line; color:var(--muted); }
+.form-grid button { align-self:end; justify-self:start; }
+.form-grid textarea { display:block; width:100%; padding:6px 8px; margin-top:3px; border:1px solid var(--line); border-radius:4px; font:inherit; color:var(--fg); background:var(--surface); }
+.group { display:inline-block; margin:0 6px 4px 0; padding:1px 8px; border-radius:4px; background:var(--code-bg); font-size:13px; overflow-wrap:anywhere; }
+.group.match { background:var(--ok-bg); color:var(--ok); }
+.card > h3:first-child { margin-top:4px; }
 main.wide { max-width: 1500px; }
 .history td { overflow-wrap:anywhere; }
 .history .time { white-space:nowrap; }

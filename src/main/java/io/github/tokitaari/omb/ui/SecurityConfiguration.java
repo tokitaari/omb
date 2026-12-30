@@ -11,20 +11,18 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchyImpl;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
-import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
@@ -33,6 +31,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestHeaderRequestMatcher;
@@ -53,8 +52,8 @@ public class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectProvider<ClientRegistrationRepository> oidc,
-            ObjectProvider<JwtDecoder> jwtDecoder, OidcRoleMapper roleMapper, UiProperties properties,
-            Environment environment, LoginThrottle loginThrottle) throws Exception {
+            ObjectProvider<JwtDecoder> jwtDecoder, OidcRoleMapper roleMapper,
+            Environment environment, LoginThrottle loginThrottle, LocalUsers localUsers, ExternalLogins externalLogins) throws Exception {
         http.authorizeHttpRequests(requests -> requests
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info",
                                 "/actuator/prometheus").permitAll()
@@ -62,7 +61,7 @@ public class SecurityConfiguration {
                         .requestMatchers("/login", "/error", "/css/**", "/js/**", "/webjars/**", "/branding/**",
                                 "/favicon.svg").permitAll()
                         .requestMatchers("/actuator/**", "/audit", "/api/config", "/api/config/**",
-                                "/config", "/config/**")
+                                "/config", "/config/**", "/users", "/users/**")
                         .hasRole(Role.ADMIN.name())
                         .requestMatchers("/routes/*/dead-letters", "/routes/*/dead-letters/**",
                                 "/history", "/history/**")
@@ -77,6 +76,8 @@ public class SecurityConfiguration {
                 .logout(logout -> logout.logoutSuccessUrl("/login?logout"))
                 // Locked logins stop before the password is checked.
                 .addFilterBefore(new LoginThrottleFilter(loginThrottle), UsernamePasswordAuthenticationFilter.class)
+                // After a change of a local user in the web UI, its sessions end.
+                .addFilterBefore(new ChangedUserFilter(localUsers), AuthorizationFilter.class)
                 .headers(headers -> headers
                         // Only the bridge's own scripts, styles and images; no inline code, no framing.
                         .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
@@ -108,9 +109,9 @@ public class SecurityConfiguration {
         boolean oidcEnabled = oidc.getIfAvailable() != null;
         if (oidcEnabled) {
             http.oauth2Login(login -> login.loginPage("/login")
-                    .userInfoEndpoint(userInfo -> userInfo.oidcUserService(oidcUserService(roleMapper))));
+                    .userInfoEndpoint(userInfo -> userInfo.oidcUserService(oidcUserService(roleMapper, externalLogins))));
         }
-        if (!oidcEnabled && properties.users().isEmpty()) {
+        if (!oidcEnabled && localUsers.isEmpty()) {
             LOG.warn("Web UI: no local users (omb.ui.users) and no OIDC provider configured; nobody can log in.");
         }
         return http.build();
@@ -123,14 +124,13 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    UserDetailsService localUsers(UiProperties properties) {
-        List<UserDetails> users = properties.users().stream()
-                .map(user -> User.withUsername(user.username())
-                        .password(user.password())
-                        .roles(user.roles().stream().map(Role::name).toArray(String[]::new))
-                        .build())
-                .toList();
-        return new InMemoryUserDetailsManager(users);
+    LocalUsers localUsers(UiProperties properties, JdbcTemplate jdbcTemplate) {
+        return new LocalUsers(properties.users(), jdbcTemplate, PasswordEncoderFactories.createDelegatingPasswordEncoder());
+    }
+
+    @Bean
+    ExternalLogins externalLogins(JdbcTemplate jdbcTemplate) {
+        return new ExternalLogins(jdbcTemplate);
     }
 
     @Bean
@@ -143,12 +143,17 @@ public class SecurityConfiguration {
         return new OidcRoleMapper(properties.oidc());
     }
 
-    private static OAuth2UserService<OidcUserRequest, OidcUser> oidcUserService(OidcRoleMapper roleMapper) {
+    private static OAuth2UserService<OidcUserRequest, OidcUser> oidcUserService(OidcRoleMapper roleMapper,
+            ExternalLogins externalLogins) {
         OidcUserService delegate = new OidcUserService();
         return request -> {
             OidcUser user = delegate.loadUser(request);
             Set<GrantedAuthority> roles = roleMapper.map(user.getClaims());
             String nameClaim = user.getClaims().containsKey("preferred_username") ? "preferred_username" : "sub";
+            // Also without a role: the page "Users" then shows the groups that the bridge read.
+            externalLogins.record(request.getClientRegistration().getRegistrationId(), user.getSubject(),
+                    String.valueOf(user.getClaims().get(nameClaim)), roleMapper.values(user.getClaims()),
+                    roleMapper.groupsOverage(user.getClaims()));
             return new DefaultOidcUser(roles, user.getIdToken(), user.getUserInfo(), nameClaim);
         };
     }

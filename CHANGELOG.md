@@ -39,6 +39,12 @@ change.
 - The counter `omb_message_history_failed_total` and the alert `OmbMessageHistoryGap` show that records
   are missing (#98).
 - The Helm chart has the values `messageHistory.enabled` and `messageHistory.retention` (#98).
+- The web UI has a page "Users" for admins (#99). Admins add local users, change their roles and passwords,
+  and block or delete them. A change ends the open sessions of the user immediately. The users are in the
+  database, and the audit log records each change. Users of the installation stay read-only on this page.
+- The page "Users" has a test of the user access (#99). For a local user, it examines the password and the
+  role. For an external user, it shows which role the groups of the identity provider give. A list shows
+  the groups and the role from the last login of each external user.
 - The installer `omb-install` can set up the web UI and the API with only HTTPS on Linux (#97). There is
   then no HTTP port, and a reverse proxy is not necessary. The installer makes a self-signed certificate, or
   it uses your own certificate. For a new installation, HTTPS is the default answer of the questions and the
@@ -48,6 +54,8 @@ change.
 - The metric `omb_tls_certificate_expiry_seconds` also shows the certificate of the web UI (#97).
 
 ### Changed
+- Two users under `omb.ui.users` with the same name in capital and small letters give a clear error at the
+  start (#99).
 - `omb-install status` shows the address of the web UI (#97).
 
 ### Fixed

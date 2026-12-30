@@ -1465,7 +1465,7 @@ mocks: each test uses a real broker or share.
   - A new database gets all tables.
   - A database from the earlier `schema.sql` (with rows) gets version 0 (`0 BASELINE`, then `1 SQL` and the later versions) and keeps its rows.
   - A database with only some of the tables gets the missing tables.
-  - When a migration user owns the tables, the user of the bridge can insert into `OMB_AUDIT_LOG`. But `UPDATE` and `DELETE` fail with `permission denied`.
+  - When a migration user owns the tables, the user of the bridge can insert into `OMB_AUDIT_LOG`. But `UPDATE` and `DELETE` fail with `permission denied`. The bridge can manage the local users and the last logins.
 - Failed before Flyway was added.
 
 ### T-169 Helm chart: optional migration user
@@ -2764,7 +2764,7 @@ The unit tests use a fake bridge host. Run them with
 
 ### T-336 More users in the answer file
 - Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods for sections, passwords, variables and questions.
-- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name and an unknown key. It also refuses two sections with the same name, and two names that are different only in capital letters. A name that is too long for the Secret of Kubernetes is also refused. Two different names never have the same variable. A variable of version 0.6 whose name looks like that of a user stays, also in an update. Only the same name as that of a real user is refused. The questions keep, change and remove users. They find a user also with other capital letters. The saved answers contain no names of password files.
+- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name and an unknown key. It also refuses two sections with the same name, and two names that are different only in capital letters. A name that is too long for the Secret of Kubernetes is also refused. Two different names never have the same variable. A variable of version 0.6 whose name looks like that of a user stays, also in an update. Only the same name as that of a real user is refused. The installer never uses the password of a removed connection as the hash of a user. The questions keep, change and remove users. They find a user also with other capital letters. The saved answers contain no names of password files.
 
 ### T-337 More users on Linux
 - Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods with a run of the installer.
@@ -2779,6 +2779,34 @@ The unit tests use a fake bridge host. Run them with
 - Script: `MODE=users e2e/installer-e2e.sh`.
 - Expected: two additional users log in with their roles, and a wrong password is refused. A second run does not restart the bridge. A new role without a password file keeps the password. A user without a section cannot log in any more. No password is in a file of the host.
 - Result: passed on Rocky Linux 9.9 (x86_64 container without SELinux, Podman 5.8.2, 2026-12-30).
+
+### T-340 Add local users in the web UI
+- Class: `ui.LocalUsersIT`, the methods with the comment `T-340`. A user `ops` (admin) is in the configuration.
+- Expected: an added user logs in with the role, also with small letters in place of capital letters. The database has only the bcrypt hash, and the audit log has no password. The bridge refuses a name that exists, a wrong name and a short password. It also refuses a password of more than 72 bytes, and a password that is the user name.
+- Class: `idempotency.DatabaseMigrationIT`, method `userNamesDoNotDependOnTheLanguageOfTheDatabase`. Expected: in a Turkish database, the bridge finds a user with the letter I in the name, and refuses a second user with this name.
+
+### T-341 Change, block and delete local users
+- Class: `ui.LocalUsersIT`, the methods with the comment `T-341`.
+- Expected: a new role, a new password, a block and a deletion each end the open sessions of this user with the next request. Other users stay logged in. A background refresh gets 401. A new user with the name of a deleted user does not get the old session. The web UI cannot change users of the configuration, and they have priority. An admin cannot change the own role, or block or delete the own user. Viewers and operators have no access, and each form needs a CSRF token. If the bridge cannot write the audit log, the change does not stay.
+
+### T-342 Test the access of a local user
+- Class: `ui.LocalUsersIT`, method `theTestOfALocalUserTellsTheResultWithoutALogin`.
+- Expected: the test tells whether the login works, the password is wrong, the user is blocked, or the user does not exist. After 5 wrong passwords, the test is locked, but the login of the user still works.
+
+### T-343 The test of groups and the login give the same role
+- Class: `ui.OidcRoleMapperTest`, method `theTestOfGroupsGivesTheSameRoleAsTheLogin`.
+- Expected: for each list of groups, the test gives the highest role that the login gives.
+- Class: `ui.LocalUsersIT`, method `aTestWithTooManyGroupsGivesNoResultForTheRole`. Expected: with more than 500 groups, the test gives an error and no role.
+
+### T-344 External users on the page "Users"
+- Class: `ui.OidcLoginIT`, method `adminsSeeTheGroupsOfTheLastLoginAndCanTestGroups`, with Keycloak.
+- Expected: the page shows each external user one time, with the groups and the role of the last login. A user whom the bridge refused shows "no role". The test of groups tells the role, and which group gives it.
+
+### T-345 Live check: the page "Users" in a browser
+- Bridge jar with PostgreSQL, RabbitMQ and Keycloak 26.4, `config/dev-local.yml` and `config/dev-oidc.yml`. Playwright in Chromium did the steps.
+- Steps: log in as `kate`, `gus`, `pat` and `nora` through Keycloak. As `ada`, add two users, block one while this user is logged in, and use both tests.
+- Expected: the blocked user sees the login page with "An administrator changed your user". The tests show the correct results, also in dark mode. There is no violation of the Content Security Policy.
+- Result: passed (2026-12-30).
 
 ### T-346 A killed run on Kubernetes keeps the passwords of the old pod
 - Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesFailureTest`, method `test_a_killed_run_keeps_the_passwords_of_the_old_pod`.

@@ -25,10 +25,12 @@ public class OidcRoleMapper {
     /** The bridge roles for the roles and groups in the claims. */
     public Set<GrantedAuthority> map(Map<String, Object> claims) {
         Set<GrantedAuthority> authorities = new LinkedHashSet<>();
-        List<String> values = settings.claims().stream().flatMap(claim -> values(claims, claim).stream()).toList();
-        grant(authorities, values, settings.adminValues(), Role.ADMIN);
-        grant(authorities, values, settings.operatorValues(), Role.OPERATOR);
-        grant(authorities, values, settings.viewerValues(), Role.VIEWER);
+        List<String> values = values(claims);
+        for (Role role : List.of(Role.ADMIN, Role.OPERATOR, Role.VIEWER)) {
+            if (values.stream().anyMatch(value -> gives(value, role))) {
+                authorities.add(new SimpleGrantedAuthority(role.authority()));
+            }
+        }
         if (groupsOverage(claims)) {
             LOG.warn("The identity provider left out the groups of user {} because there are too many (Entra ID"
                     + " groups overage). The bridge uses only the roles in the token. Let the app registration emit only the"
@@ -46,11 +48,37 @@ public class OidcRoleMapper {
         return readsGroups && claims.get("_claim_names") instanceof Map<?, ?> names && names.containsKey("groups");
     }
 
-    private static void grant(Set<GrantedAuthority> authorities, List<String> values, List<String> configured,
-            Role role) {
-        if (values.stream().anyMatch(value -> configured.stream().anyMatch(name -> matches(name, value)))) {
-            authorities.add(new SimpleGrantedAuthority(role.authority()));
-        }
+    /** The roles and groups in the configured claims, each one time. */
+    public List<String> values(Map<String, Object> claims) {
+        return settings.claims().stream().flatMap(claim -> values(claims, claim).stream()).distinct().toList();
+    }
+
+    /** The highest bridge role for one role or group of the identity provider, or null if it gives no role. */
+    public Role role(String value) {
+        return List.of(Role.ADMIN, Role.OPERATOR, Role.VIEWER).stream().filter(role -> gives(value, role)).findFirst().orElse(null);
+    }
+
+    /** The highest bridge role for all roles and groups of a user, or null if they give no role. */
+    public Role role(List<String> values) {
+        return values.stream().map(this::role).filter(java.util.Objects::nonNull).max(java.util.Comparator.naturalOrder()).orElse(null);
+    }
+
+    /** The configured roles or groups of the identity provider for a bridge role. */
+    public List<String> configured(Role role) {
+        return switch (role) {
+            case ADMIN -> settings.adminValues();
+            case OPERATOR -> settings.operatorValues();
+            case VIEWER -> settings.viewerValues();
+        };
+    }
+
+    /** The claims with the roles or groups. */
+    public List<String> claims() {
+        return settings.claims();
+    }
+
+    private boolean gives(String value, Role role) {
+        return configured(role).stream().anyMatch(name -> matches(name, value));
     }
 
     /**
