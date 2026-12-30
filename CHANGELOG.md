@@ -20,6 +20,8 @@ change.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
 ### Added
 - The installer `omb-install` and the Ansible role `omb_rhel` support RHEL, Rocky Linux and AlmaLinux
   8.10 (#94). The host needs no restart and no change of its cgroups. The installer runs with the Python
@@ -28,6 +30,8 @@ change.
 ### Changed
 - On version 8, the role writes normal systemd services with `podman run` (#94). Podman 4.9 has
   Quadlet only for cgroups v2, but version 8 uses cgroups v1. On all other systems, Quadlet stays.
+- Spring Boot 4.2.1 instead of 4.2.0 (#95). It brings Tomcat 11.0.30, so the project does not set the
+  Tomcat version itself any more.
 
 ## [0.5.1] - 2026-12-23
 
@@ -1018,7 +1022,8 @@ The first release, with all features up to this date.
   it examined this immediately. The bridge completes the message after the exchange is done,
   which can be a short time after the target has the copy. Thus the test failed sometimes.
 
-[Unreleased]: https://github.com/tokitaari/omb/compare/0.5.1...HEAD
+[Unreleased]: https://github.com/tokitaari/omb/compare/0.6.0...HEAD
+[0.6.0]: https://github.com/tokitaari/omb/compare/0.5.1...0.6.0
 [0.5.1]: https://github.com/tokitaari/omb/compare/0.5.0...0.5.1
 [0.5.0]: https://github.com/tokitaari/omb/compare/0.4.1...0.5.0
 [0.4.1]: https://github.com/tokitaari/omb/compare/0.4.0...0.4.1
