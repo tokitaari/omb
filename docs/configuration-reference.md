@@ -702,6 +702,11 @@ The other columns:
 The records never contain the message body, the headers or the text of an error. An error text can
 contain a part of the message. File names and correlation ids can contain personal data.
 
+A dead letter on an SMB share has its file name as id. If two dead letters have the same file name,
+the second one overwrites the first one. If the bridge then fails to write the record of the second
+one, a resend or a deletion shows the ids of the first one. To prevent this, use a unique
+`file-name` for the dead letters.
+
 The delivery is more important than the history. If the bridge cannot write a record within
 `write-timeout`, it writes the record to its log and continues. The counter
 `omb_message_history_failed_total` increases, and the alert `OmbMessageHistoryGap` starts.
