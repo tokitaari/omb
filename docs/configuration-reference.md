@@ -725,6 +725,24 @@ year. In a test with generated data, the search for a message id took 2 ms.
 The bridge never changes a record. A database administrator can change the table, so it is not
 legal proof. For that, send the records to a SIEM with `omb.message-history.log`.
 
+### Search page
+
+- The page *Message history* shows 100 messages at a time, the newest first. The time of a message is
+  the time of its first record, usually its receipt.
+- The filters for time and text apply to each record of a message. Thus a search also finds a message
+  through a later record, for example through its resend. The sequence of the list follows the first
+  record that agrees with the filters.
+- In the CSV file, `received_utc` is empty if the record of the receipt is missing.
+- The search text finds a part of `message_id`, `target_message_id`, `correlation_id` or
+  `dead_letter_id`. Capital letters and small letters are equal.
+- A deleted route stays in the list while the bridge has records of it.
+- The result `No result` shows messages that have only the `received` record.
+- A maximum of two searches run at the same time, and PostgreSQL stops a search after 15 seconds. Thus
+  a search does not stop the delivery. With 900,000 messages, most searches need less than 4 seconds.
+- The CSV file has UTF-8 text and one line for each message. If a cell starts with `=`, `+`, `-` or
+  `@`, the file has an apostrophe before it. Without it, a spreadsheet runs the cell as a formula.
+- The audit log has the actions `history.search`, `history.view` and `history.export`.
+
 ## Configuration source: files or database
 
 `omb.config.source` sets where the routes and the named connections (SMB, Service Bus, RabbitMQ,
@@ -861,8 +879,9 @@ The bridge has a web UI on its HTTP port (8080). The pages and their roles:
 | **Overview** | `viewer` | Routes with source, target, status and counters (delivered, failed, dead letters since the last start), and the state of the RabbitMQ, IBM MQ, database and SMB connections. The page refreshes each 5 seconds |
 | **Stop and start routes** | `operator` | A stopped route reads no messages. It stays stopped after a restart, until a user starts it again (table `OMB_ROUTE_STATE`) |
 | **Dead letters** | `operator` | Up to 100 for each route, with failure details and content. Resend, delete or download each message |
+| **Message history** | `operator` | What the bridge did with each message, with filters for route, time, id and result. One page for each message, and an export as CSV (see [Message history](#message-history)) |
 | **Users** | `admin` | Local users: add, change the role or password, block, delete. Test of the user access. Last logins of external users |
-| **Audit log** | `admin` | Logins, failed logins and each change, with user and result (table `OMB_AUDIT_LOG`) |
+| **Audit log** | `admin` | Logins, failed logins, each change and each search of the message history, with user and result (table `OMB_AUDIT_LOG`) |
 | **Configuration** | `admin` | The configuration editor (see the [administration guide](administration-guide.md#change-the-configuration-in-the-web-ui)) |
 
 A role includes the lower roles (`admin` > `operator` > `viewer`).
@@ -878,7 +897,7 @@ flowchart LR
     idp -- "roles or groups<br/>in the token" --> map{"Bridge role"}
     local --> map
     map --> v["viewer:<br/>Overview"]
-    map --> o["operator:<br/>stop and start routes,<br/>dead letters"]
+    map --> o["operator:<br/>stop and start routes,<br/>dead letters, message history"]
     map --> a["admin:<br/>users, audit log, configuration,<br/>configuration API"]
 ```
 

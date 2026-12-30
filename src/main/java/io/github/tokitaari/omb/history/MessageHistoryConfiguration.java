@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** The message history: the writer and the deletion of old records. */
+/** The message history: the writer, the search and the deletion of old records. */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(MessageHistoryProperties.class)
 public class MessageHistoryConfiguration {
@@ -16,6 +16,11 @@ public class MessageHistoryConfiguration {
     @Bean(destroyMethod = "close")
     MessageHistory messageHistory(JdbcTemplate jdbc, MessageHistoryProperties properties, MeterRegistry meters) {
         return new MessageHistory(jdbc, properties, meters, Clock.systemUTC());
+    }
+
+    @Bean
+    MessageHistorySearch messageHistorySearch(JdbcTemplate jdbc) {
+        return new MessageHistorySearch(jdbc);
     }
 
     @Bean

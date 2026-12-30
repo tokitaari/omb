@@ -350,7 +350,7 @@ The bridge has three roles. A role includes the lower roles.
 | Role | Can |
 |---|---|
 | `viewer` | Read the overview |
-| `operator` | Also stop and start routes, and resend, delete and download dead letters |
+| `operator` | Also stop and start routes, search the message history, and resend, delete and download dead letters |
 | `admin` | Also change the configuration, manage users and read the audit log |
 
 ### Local users
@@ -471,13 +471,49 @@ history](configuration-reference.md#message-history) has the answer, for a maxim
 default.
 
 1. Ask for the message id, the correlation id or the file name, and for the approximate time.
-2. Open the database. On RHEL with the PostgreSQL container:
+2. Log in to the web UI as `operator` or `admin`.
+3. On the overview, select **History** in the row of the route. If you do not know the route, select
+   *Message history* at the top, which searches all routes.
+4. Set the time range. All times are in UTC. The page starts with the last 24 hours.
+5. Write the message id, the correlation id or the file name, or a part of it. Then select **Search**.
+
+   ![Message history with a search for one route](images/ui-message-history.png)
+
+6. Select a message id to see all records of the message. The page also shows the messages with the
+   same id, for example in the next route or after a resend.
+
+   ![All records of one message that a user resent](images/ui-message-history-detail.png)
+
+7. To send the list to the application owner, select **Export as CSV**. The file has the same filters
+   and a maximum of 100,000 messages. If there are more, the name of the file ends with `-incomplete`.
+   Then export shorter time ranges.
+8. Before you answer, make sure that no records are missing. Look in the log of the bridge for
+   `Cannot write to the message history` at that time. The log contains the record of each failed
+   write. For a resend or a deletion, this record possibly has only the `dead_letter_id`, so look
+   for that id too. On Kubernetes, the alert `OmbMessageHistoryGap` also shows failed writes, if
+   `metrics.prometheusRule.enabled` was `true` at that time.
+9. Make sure that the history was on at that time (`omb.message-history.enabled`), and that the bridge
+   did not stop suddenly. If you are not sure, or if the log of that time is not available, tell the
+   application owner that records can be missing.
+
+`delivered` tells that the target accepted the message. It does not tell what the application did
+with it.
+
+The audit log records each search, each view of a message and each export, with the user and the filters.
+File names and ids can contain personal data. Send only the lines that the application owner needs.
+
+### Search in the database
+
+As an alternative, use SQL, for example for more than 100,000 messages. The audit log does not record
+these searches.
+
+1. Open the database. On RHEL with the PostgreSQL container:
 
    ```sh
    sudo podman exec -it omb-postgres psql -U omb -d omb
    ```
 
-3. Look for the message. Replace the route, the text and the time range, for example with
+2. Look for the message. Replace the route, the text and the time range, for example with
    `at BETWEEN '2026-12-01' AND '2026-12-03'`:
 
    ```sql
@@ -488,10 +524,10 @@ default.
    ORDER BY id;
    ```
 
-4. If the message went through more than one route, look for its `target_message_id` in the column
+3. If the message went through more than one route, look for its `target_message_id` in the column
    `message_id` of all routes.
-5. To save the result as a CSV file on the host, close the database with `\q`. Then use the
-   statement of step 3 without the semicolon:
+4. To save the result as a CSV file on the host, close the database with `\q`. Then use the
+   statement of step 2 without the semicolon:
 
    ```sh
    sudo podman exec omb-postgres psql -U omb -d omb -c "COPY (
@@ -502,17 +538,6 @@ default.
      ORDER BY id
    ) TO STDOUT WITH (FORMAT csv, HEADER)" > history.csv
    ```
-
-6. Before you answer, make sure that no records are missing. Look in the log of the bridge for
-   `Cannot write to the message history` at that time. The log contains the record of each failed
-   write. For a resend or a deletion, this record possibly has only the `dead_letter_id`, so look
-   for that id too. On Kubernetes, the alert `OmbMessageHistoryGap` also shows failed writes, if
-   `metrics.prometheusRule.enabled` was `true` at that time.
-7. Make sure that the history was on at that time (`omb.message-history.enabled`). If it was off, or
-   if the log of that time is not available, tell the application owner that records can be missing.
-
-`delivered` tells that the target accepted the message. It does not tell what the application did
-with it.
 
 ## Brand the web UI
 

@@ -54,5 +54,15 @@ public record MessageEvent(Instant at, String processingId, String routeId, Type
         public String value() {
             return value;
         }
+
+        /** The type for its value in the database. */
+        static Type of(String value) {
+            for (Type type : values()) {
+                if (type.value.equals(value)) {
+                    return type;
+                }
+            }
+            throw new IllegalArgumentException("unknown event " + value);
+        }
     }
 }

@@ -120,3 +120,14 @@ main a:not(.button) { color:var(--primary); }
 .group { display:inline-block; margin:0 6px 4px 0; padding:1px 8px; border-radius:4px; background:var(--code-bg); font-size:13px; overflow-wrap:anywhere; }
 .group.match { background:var(--ok-bg); color:var(--ok); }
 .card > h3:first-child { margin-top:4px; }
+main.wide { max-width: 1500px; }
+.history td { overflow-wrap:anywhere; }
+.history .time { white-space:nowrap; }
+.history .sub { display:block; font-size:13px; color:var(--muted); margin-top:3px; }
+.status.neutral { background:var(--secondary-bg); color:var(--fg); }
+.history .status { white-space:nowrap; }
+.choices { border:none; padding:0; margin:10px 0 14px; display:flex; flex-wrap:wrap; gap:6px 18px; }
+.choices legend { font-size:13px; color:var(--muted); padding:0; margin-bottom:4px; }
+.choices label { display:flex; gap:6px; align-items:center; }
+.facts { width:auto; }
+.facts td { overflow-wrap:anywhere; }

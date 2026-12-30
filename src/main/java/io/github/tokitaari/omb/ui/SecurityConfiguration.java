@@ -63,7 +63,8 @@ public class SecurityConfiguration {
                         .requestMatchers("/actuator/**", "/audit", "/api/config", "/api/config/**",
                                 "/config", "/config/**", "/users", "/users/**")
                         .hasRole(Role.ADMIN.name())
-                        .requestMatchers("/routes/*/dead-letters", "/routes/*/dead-letters/**")
+                        .requestMatchers("/routes/*/dead-letters", "/routes/*/dead-letters/**",
+                                "/history", "/history/**")
                         .hasRole(Role.OPERATOR.name())
                         .requestMatchers(HttpMethod.POST, "/routes/**").hasRole(Role.OPERATOR.name())
                         .anyRequest().hasRole(Role.VIEWER.name()))
