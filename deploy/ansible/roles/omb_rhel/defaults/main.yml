@@ -63,6 +63,10 @@ omb_firewall: true
 # registry; a new container that does not become healthy is rolled back.
 omb_auto_update: true
 
+# Restart the bridge also when this run changes nothing. This is necessary after a run that stopped
+# before the restart: the files are then already new, but the bridge still uses the old configuration.
+omb_restart: false
+
 omb_config_dir: /etc/omb
 
 # CIS: audit rules (/etc/audit/rules.d/omb-privileged.rules) for the setuid programs that Podman

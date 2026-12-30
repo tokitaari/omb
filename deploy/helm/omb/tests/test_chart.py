@@ -315,6 +315,30 @@ class ChartTest(unittest.TestCase):
         rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}
         self.assertTrue(rules["OmbSmbClockOffset"]["expr"].endswith("> 5"))
 
+    def test_history_alert_fires_when_the_bridge_could_not_write_a_record(self):
+        # T-370
+        rule_doc = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
+        rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}
+        alert = rules["OmbMessageHistoryGap"]
+        self.assertEqual("increase(omb_message_history_failed_total[15m]) > 0", alert["expr"])
+        self.assertEqual("warning", alert["labels"]["severity"])
+
+    def test_labels_of_the_alert_rules(self):
+        # T-371: with labels, the chart gave an error, because a rule was inside the label block.
+        rule_doc = render("metrics.prometheusRule.enabled=true",
+                          "metrics.prometheusRule.labels.release=prometheus")[("PrometheusRule", "omb")]
+        self.assertEqual("prometheus", rule_doc["metadata"]["labels"]["release"])
+        without = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
+        self.assertEqual(without["spec"], rule_doc["spec"])
+
+    def test_message_history_settings(self):
+        # T-370: without values, the defaults of the bridge and the settings in "config" apply.
+        names = [e["name"] for e in container(render())["env"]]
+        self.assertFalse([n for n in names if n.startswith("OMB_MESSAGEHISTORY")])
+        env = {e["name"]: e.get("value") for e in container(render(
+            "messageHistory.enabled=false", "messageHistory.retention=365d"))["env"]}
+        self.assertEqual(("false", "365d"), (env["OMB_MESSAGEHISTORY_ENABLED"], env["OMB_MESSAGEHISTORY_RETENTION"]))
+
     def test_certificate_expiry_alert_fires_before_the_configured_days(self):
         rule_doc = render("metrics.prometheusRule.enabled=true")[("PrometheusRule", "omb")]
         rules = {r["alert"]: r for g in rule_doc["spec"]["groups"] for r in g["rules"]}

@@ -151,7 +151,7 @@ class NamedConnectionsIT {
         assertThat(parked.headers()).containsEntry("ombDeadLetterSource", "ibmmq:central:DEV.OMB.NC.POISON");
 
         second.declareRabbitQueue("nc.late");
-        deadLetters.resend("central-poison", parked.id());
+        deadLetters.resend("central-poison", parked.id(), "test");
 
         assertThat(second.receiveFromRabbit("nc.late", 1, 15_000)).containsExactly("parked on QM2");
         assertThat(deadLetters.list("central-poison", 10)).isEmpty();

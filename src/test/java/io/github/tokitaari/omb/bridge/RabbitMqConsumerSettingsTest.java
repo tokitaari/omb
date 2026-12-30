@@ -46,7 +46,7 @@ class RabbitMqConsumerSettingsTest {
     private BridgeRoutes routes() {
         OmbProperties config = new OmbProperties(List.of(), Map.of(), Map.of(),
                 new RabbitMqConnections(Map.of("partner", PARTNER)), IbmMqConnections.NONE);
-        return new BridgeRoutes(config, connections, null, null, null, null, null);
+        return new BridgeRoutes(config, connections, null, null, null, null, null, null);
     }
 
     @Test

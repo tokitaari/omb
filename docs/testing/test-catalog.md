@@ -1463,7 +1463,7 @@ mocks: each test uses a real broker or share.
 - Class: `idempotency.DatabaseMigrationIT` (PostgreSQL in Testcontainers).
 - Expected:
   - A new database gets all tables.
-  - A database from the earlier `schema.sql` (with rows) gets version 0 (`0 BASELINE`, `1 SQL`) and keeps its rows.
+  - A database from the earlier `schema.sql` (with rows) gets version 0 (`0 BASELINE`, then `1 SQL` and the later versions) and keeps its rows.
   - A database with only some of the tables gets the missing tables.
   - When a migration user owns the tables, the user of the bridge can insert into `OMB_AUDIT_LOG`. But `UPDATE` and `DELETE` fail with `permission denied`.
 - Failed before Flyway was added.
@@ -2762,6 +2762,34 @@ The unit tests use a fake bridge host. Run them with
 - Result (2026-12-28): T-293 to T-296, T-303 to T-305, T-326 and the manual checks passed on Rocky Linux 8.10. T-297 and T-303 to T-306 passed on AlmaLinux 8.10 (Podman 4.9.4, ansible-core 2.16.3, runc, x86_64). On Rocky Linux 9.9, T-297, T-303 to T-306 and T-326 passed again. SELinux was not enforcing in these containers.
 - Result (2026-12-29): the product owner did the test in a RHEL 8 VM in VMware, and it passed. The test used the offline archive, SELinux in enforcing mode and customer branding. The checks after the installation and after a restart of the VM passed. The removal was not part of this test.
 
+### T-336 More users in the answer file
+- Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods for sections, passwords, variables and questions.
+- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name and an unknown key. It also refuses two sections with the same name, and two names that are different only in capital letters. A name that is too long for the Secret of Kubernetes is also refused. Two different names never have the same variable. A variable of version 0.6 whose name looks like that of a user stays, also in an update. Only the same name as that of a real user is refused. The questions keep, change and remove users. They find a user also with other capital letters. The saved answers contain no names of password files.
+
+### T-337 More users on Linux
+- Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods with a run of the installer.
+- Expected: the role gets the names, the roles and only the hashes of the passwords. A new user without a password stops the run before the first change. The next run and an update keep the users and their hashes. A user without a section is removed with the Podman secret, and the plan shows the name. After a failed run, the next run or `uninstall` removes this secret. `uninstall` removes all hashes.
+
+### T-338 More users on Kubernetes
+- Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesInstallTest`, method `test_more_users_of_the_web_ui`.
+- Expected: the hash is only in the Secret, and the pod gets it as a variable. A second run changes nothing. A user without a section goes out of the Secret.
+- Manual check: in a kind cluster, a user logged in as viewer, became an administrator with the old password, and then lost the access. A run without a change did not restart the pod (Kubernetes 1.36, Helm 3.22, x86_64, 2026-12-30).
+
+### T-339 Live check: more users on a new server
+- Script: `MODE=users e2e/installer-e2e.sh`.
+- Expected: two additional users log in with their roles, and a wrong password is refused. A second run does not restart the bridge. A new role without a password file keeps the password. A user without a section cannot log in any more. No password is in a file of the host.
+- Result: passed on Rocky Linux 9.9 (x86_64 container without SELinux, Podman 5.8.2, 2026-12-30).
+
+### T-346 A killed run on Kubernetes keeps the passwords of the old pod
+- Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesFailureTest`, method `test_a_killed_run_keeps_the_passwords_of_the_old_pod`.
+- Expected: during the change, the Secret has the new passwords and also those that only the old pod needs. The next run goes back without a wait, installs the new settings, and then removes the old passwords.
+- Manual check: passed in a kind cluster (Kubernetes 1.36, Helm 3.22, x86_64, 2026-12-30). The first run removed a user and was killed before Helm started. A new pod with the old settings became ready. A second run with a wrong database password was killed during the Helm upgrade. The next run with the correct password was successful, and the login of the removed user was refused.
+
+### T-347 Live check: a run on Linux that is killed before the restart
+- Script: `MODE=users e2e/installer-e2e.sh`. The unit test is `UsersTest.test_the_run_after_a_failure_restarts_the_bridge`.
+- Expected: the run writes a lower role of a user and is killed before the restart, thus the user still has the old role. The next run restarts the bridge, and the user has the new role. After a successful run, a run without a change does not restart the bridge.
+- Result: passed on Rocky Linux 9.9 (x86_64 container without SELinux, Podman 5.8.2, 2026-12-30).
+
 ### T-380 HTTPS in the role
 - Class: `deploy/ansible/tests/test_omb_rhel.QuadletUnitTest`, methods with the comment `T-380`.
 - Expected: without a certificate, the units do not change. With a certificate, the web port uses HTTPS with TLS 1.2 and 1.3, and the management port stays HTTP. The key is only a Podman secret that the user of the container can read. Without HTTPS, the role removes the certificate and the key, but not a file of the user with the same name. The units of version 8 have the same settings.
@@ -2788,3 +2816,74 @@ The unit tests use a fake bridge host. Run them with
 - Expected: `curl` trusts only the certificate of the host and gets the login page. A message goes through a route that the API makes over HTTPS. There is no HTTP port, and the key is in no file of the host outside the Podman secrets. A run without a change does not restart the bridge. A failed update and a correct update keep the certificate. A wrong key stops before the first change. A certificate of an internal CA works, and the way back to HTTP removes the certificate and the key.
 - First run on Rocky Linux 10: failed. With crun 1.31, a container with a read-only root filesystem and a secret in `/run/secrets` does not start. The key is now directly in `/run`.
 - Result (2026-12-30): passed on Rocky Linux 8.10, 9.9 and 10.3 and on Ubuntu 26.04 (x86_64 containers). SELinux is not enforcing in these containers. The run on a VM with SELinux is open.
+
+## Message history
+
+### T-360 A failed history write does not stop a delivery
+- Class: `history.MessageHistoryTest`, methods `aFailedWriteIsCountedAndDoesNotThrow`, `aHangingWriteStopsAfterTheTimeout`, `aWriteAfterCloseIsCounted` and `textsFitTheColumns`.
+- Expected: a database error, a database that does not answer and a stopped bridge cause no exception. The counter `omb_message_history_failed_total` increases by 1 for each record. The delay is not longer than the write timeout. A long id and the character 0 do not make a write fail.
+
+### T-361 Settings of the message history
+- Class: `history.MessageHistoryTest`, methods `theHistoryCanBeSwitchedOff` and `settings`.
+- Expected: `enabled: false` makes no database connection. The defaults are 90 days, 2 seconds and no log. A retention or a write timeout that is not positive is refused.
+
+### T-362 Records for each source and each target
+- Classes: `history.MessageHistoryIT`, methods `ibmMqToRabbitMqAndFiltered`, `rabbitMqToIbmMqAndDuplicate` and `smbAsTargetAndAsSource`, and `history.MessageHistoryServiceBusIT`.
+- Expected: `received` and then `delivered`, `filtered` or `duplicate`, with the correct ids, endpoints, size and attempts. IBM MQ as target gives the new message id. A long file name stays readable. A Service Bus message keeps its correlation id.
+- First run: failed without the records in the routes.
+
+### T-363 Records of a dead letter
+- Class: `history.MessageHistoryIT`, methods `deadLetterResendAndDelete` and `deadLetterOnAnSmbShare`.
+- Expected: `dead-lettered` has 3 attempts and the id of the dead letter. `resent` and `deleted` have the user name and the ids of the message. The record of the resend has the new id, and the bridge reads the message with this id.
+- Method `deadLetterOnAnSmbShare`: the file name is the id of the dead letter. If two dead letters have the same file name, the record of the deletion has the ids of the newer message. The log gets the same record as the database.
+- First run of this method: failed. The record had an id that the share does not know.
+
+### T-364 No message content in the history
+- Classes: `history.MessageHistoryIT`, method `theHistoryHasNoMessageContent`, and `bridge.RouteHistoryTest`, method `theErrorTypeHasNoText`.
+- Expected: after a failed transform, no column has a part of the body, a header value or the error text.
+
+### T-365 A message without a result
+- Class: `history.MessageHistoryIT`, method `aWaitingMessageHasNoResultUntilTheTargetIsBack`.
+- Expected: while the target is missing, the message has only `received`. Then `delivered` follows with more than one attempt.
+
+### T-366 Expired dead letters
+- Class: `history.MessageHistoryIT`, method `expiredDeadLettersAreRecorded`.
+- Expected: the record has the event `expired` and the user `system`, also for a dead letter that is older than the history.
+
+### T-367 Old records are deleted
+- Class: `history.MessageHistoryCleanupIT`.
+- Expected: records with an age of 91 days are deleted, in more than one batch. Records with an age of 89 days stay.
+
+### T-368 The target in the records
+- Class: `bridge.RouteHistoryTest`, method `describesTheTarget`.
+- Expected: a RabbitMQ target shows its queue, or its exchange and routing key, and a named connection.
+
+### T-369 Rights on the history table
+- Class: `idempotency.DatabaseMigrationIT`, method `withAMigrationUserTheBridgeUserCannotChangeTheAuditLog`.
+- Expected: with a migration user, the user of the bridge can add and delete records, but not change them.
+
+### T-370 Helm chart: message history
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_message_history_settings` and `test_history_alert_fires_when_the_bridge_could_not_write_a_record`.
+- Expected: without values, the chart sets no environment variable. Thus settings in `config` apply. The alert `OmbMessageHistoryGap` starts when the counter increases.
+
+### T-371 Helm chart: labels of the alert rules
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_labels_of_the_alert_rules`.
+- Expected: labels in `metrics.prometheusRule.labels` do not change the rules.
+- First run: failed. The chart gave an error, because a rule was inside the label block.
+
+### T-372 Delivery while the history fails
+- Class: `history.MessageHistoryFailureIT`.
+- Expected: with a missing table and with a locked table, the bridge delivers each message one time and in order. The counter has the exact number of missing records. The history works again without a restart.
+- First run: failed. Writes that hung used all connections of the database pool, and the delivery stopped. Now the history uses a maximum of 2 connections.
+
+### T-373 The history does not cause duplicates after a crash
+- Class: `history.MessageHistoryFailureIT`.
+- Expected: when the bridge writes the result, the id for the duplicate check is already in the database. A slow history write thus does not make the time longer in which a crash causes a duplicate.
+- First run: failed. The bridge wrote the result before it stored the id. The live test T-374 showed the problem.
+
+### T-374 Live test: load and hard crashes with the message history
+- Script: `dev/loadtest/loadtest.py`, with all three pairs of test routes. The history was on in one half of the runs and off in the other half.
+- Load: four runs of 35 seconds with bursts of 150 messages for each pair. No message was lost or duplicate. The median latency with the history was up to 14 percent higher than without it.
+- Hard crashes: four runs of 65 seconds. Each run stopped the bridge three times with SIGKILL and had 1347 messages.
+- Result of the crashes: no message was lost or out of order. The two runs with the history had 2 duplicates in total. The two runs without the history also had 2 duplicates.
+- Limit: a hard crash can cause a duplicate when the target has the message, but the bridge did not store the id yet. The history does not remove this limit, but it shows the message with two `received` records.

@@ -24,7 +24,7 @@ class ServiceBusEndpointTest {
     private final BridgeRoutes routes = new BridgeRoutes(new OmbProperties(List.of(), Map.of(), Map.of(
             "sas", new ServiceBusConnection("Endpoint=sb://x.servicebus.windows.net/;SharedAccessKeyName=k;SharedAccessKey=s", null),
             "entra", new ServiceBusConnection(null, "contoso.servicebus.windows.net"))),
-            null, null, null, null, null, null);
+            null, null, null, null, null, null, null);
 
     private static EndpointDefinition endpoint(String connection, String queue, String topic, String subscription,
             Boolean sessions) {

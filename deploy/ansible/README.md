@@ -128,7 +128,7 @@ their defaults and explanations. The most important variables:
 | `omb_image`, `omb_version` | `ghcr.io/tokitaari/omb`, collection version | Image of the bridge |
 | `omb_install_packages` | `true` | Install `podman` and `container-selinux` with dnf, or `podman` and `aardvark-dns` with apt. Set it to `false` when the packages are installed and the host has no package source |
 | `omb_config` | no routes | Bridge configuration, written to `/etc/omb/application.yml`; reference passwords as `${NAME}` |
-| `omb_environment` | `{}` | Environment variables that are not secret (`RABBITMQ_HOST`, `IBMMQ_CONN_NAME`, ...) |
+| `omb_environment` | `{}` | Environment variables that are not secret (`RABBITMQ_HOST`, `IBMMQ_CONN_NAME`, ...). For example, `OMB_MESSAGEHISTORY_RETENTION: 365d` keeps the message history for one year |
 | `omb_secrets` | `{}` | Passwords as Podman secrets, passed as environment variables of the same name |
 | `omb_database` | `external` | `external` (`omb_database_url`, `omb_database_user`) or `container` |
 | `omb_database_password` | necessary | Password of the database user |
@@ -137,6 +137,7 @@ their defaults and explanations. The most important variables:
 | `omb_branding_files` | `[]` | Branding of the web UI: `branding.yml` with the `omb.branding` settings and the files that it names, copied to `/etc/omb/branding`. The role sets `assets-dir`. An empty list removes the branding |
 | `omb_management_address` | `127.0.0.1` | Address of the management port (health, Prometheus metrics); `0.0.0.0` for a remote Prometheus |
 | `omb_auto_update` | `true` | Daily `podman auto-update` with rollback |
+| `omb_restart` | `false` | Restart the bridge also when the run changes nothing, for example after a run that stopped too early |
 | `omb_firewall` | `true` | Open the ports in firewalld or ufw, if one of them is active. With an active ufw, the role always adds the rules for DNS and for outgoing connections of the containers |
 | `omb_audit_rules` | `true` | Write audit rules (CIS) for the setuid programs in `omb_audit_privileged_commands` (default `/usr/bin/fusermount3`, from Podman's `fuse3`) to `/etc/audit/rules.d/omb-privileged.rules`, if the host has that folder |
 

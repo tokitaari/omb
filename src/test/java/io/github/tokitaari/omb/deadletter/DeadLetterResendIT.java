@@ -104,12 +104,12 @@ class DeadLetterResendIT {
                 .containsKey("ombDeadLetterReason");
 
         brokers.declareRabbitQueue("omb.rs1.out");
-        deadLetters.resend("rs-rabbit", parked.get(0).id());
-        deadLetters.delete("rs-rabbit", parked.get(1).id());
+        deadLetters.resend("rs-rabbit", parked.get(0).id(), "test");
+        deadLetters.delete("rs-rabbit", parked.get(1).id(), "test");
 
         assertThat(brokers.receiveFromRabbit("omb.rs1.out", 2, 5_000)).containsExactly("first");
         assertThat(deadLetters.list("rs-rabbit", 10)).isEmpty();
-        assertThatThrownBy(() -> deadLetters.resend("rs-rabbit", parked.get(1).id()))
+        assertThatThrownBy(() -> deadLetters.resend("rs-rabbit", parked.get(1).id(), "test"))
                 .isInstanceOf(DeadLetterNotFoundException.class);
     }
 
@@ -122,7 +122,7 @@ class DeadLetterResendIT {
         assertThat(parked.get(0).headers()).containsEntry("ombDeadLetterSource", "ibmmq:DEV.OMB.RS.IN");
 
         brokers.declareRabbitQueue("omb.rs2.out");
-        deadLetters.resend("rs-mq", parked.get(0).id());
+        deadLetters.resend("rs-mq", parked.get(0).id(), "test");
 
         assertThat(brokers.receiveFromRabbit("omb.rs2.out", 1, 10_000)).containsExactly("from mq");
         assertThat(deadLetters.list("rs-mq", 10)).isEmpty();
@@ -137,7 +137,7 @@ class DeadLetterResendIT {
         assertThat(parked.get(0).bodyText()).isEqualTo("file content");
 
         brokers.declareRabbitQueue("omb.rs3.out");
-        deadLetters.resend("rs-smb", "order-1.txt");
+        deadLetters.resend("rs-smb", "order-1.txt", "test");
 
         assertThat(brokers.receiveFromRabbit("omb.rs3.out", 1, 15_000)).containsExactly("file content");
         assertThat(deadLetters.list("rs-smb", 10)).isEmpty();
@@ -149,7 +149,7 @@ class DeadLetterResendIT {
     @Test
     void unknownRoutesAndRoutesWithoutDeadLetterAreRejected() {
         assertThatThrownBy(() -> deadLetters.list("nope", 10)).isInstanceOf(DeadLetterNotFoundException.class);
-        assertThatThrownBy(() -> deadLetters.resend("rs-smb", "../etc/passwd"))
+        assertThatThrownBy(() -> deadLetters.resend("rs-smb", "../etc/passwd", "test"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 

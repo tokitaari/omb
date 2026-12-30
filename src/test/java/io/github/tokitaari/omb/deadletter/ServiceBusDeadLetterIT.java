@@ -139,11 +139,11 @@ class ServiceBusDeadLetterIT {
         assertThat(deadLetters.list("to-sb-dlq", 2)).extracting(DeadLetter::bodyText).containsExactly("dl-1", "dl-2");
 
         // Taking from the middle, again from the middle, then a message set aside by the first take.
-        deadLetters.delete("to-sb-dlq", parked.get(2).id());
-        deadLetters.delete("to-sb-dlq", parked.get(3).id());
-        deadLetters.delete("to-sb-dlq", parked.get(0).id());
+        deadLetters.delete("to-sb-dlq", parked.get(2).id(), "test");
+        deadLetters.delete("to-sb-dlq", parked.get(3).id(), "test");
+        deadLetters.delete("to-sb-dlq", parked.get(0).id(), "test");
         assertThat(deadLetters.list("to-sb-dlq", 10)).extracting(DeadLetter::bodyText).containsExactly("dl-2", "dl-5");
-        assertThatThrownBy(() -> deadLetters.delete("to-sb-dlq", parked.get(2).id()))
+        assertThatThrownBy(() -> deadLetters.delete("to-sb-dlq", parked.get(2).id(), "test"))
                 .isInstanceOf(DeadLetterNotFoundException.class);
 
         // sb.dlq allows two deliveries. The takes above must not use them up (they passed dl-2 three
@@ -152,7 +152,7 @@ class ServiceBusDeadLetterIT {
 
         // Resent to RabbitMQ, the message fails again and is parked again under a new id.
         String resentId = deadLetters.list("to-sb-dlq", 10).get(0).id();
-        deadLetters.resend("to-sb-dlq", resentId);
+        deadLetters.resend("to-sb-dlq", resentId, "test");
         await().atMost(Duration.ofSeconds(30)).until(() -> deadLetters.list("to-sb-dlq", 10).size() == 2
                 && deadLetters.list("to-sb-dlq", 10).get(1).bodyText().equals("dl-2"));
         assertThat(deadLetters.list("to-sb-dlq", 10).get(1).id()).isNotEqualTo(resentId);
@@ -166,7 +166,7 @@ class ServiceBusDeadLetterIT {
         await().atMost(Duration.ofSeconds(30)).until(() -> deadLetters.list("from-sb", 10).size() == 1);
 
         brokers.declareRabbitQueue("omb.sbdl.from-sb");
-        deadLetters.resend("from-sb", deadLetters.list("from-sb", 10).get(0).id());
+        deadLetters.resend("from-sb", deadLetters.list("from-sb", 10).get(0).id(), "test");
 
         assertThat(brokers.receiveFromRabbit("omb.sbdl.from-sb", 1, 30_000)).containsExactly("from sb");
         assertThat(deadLetters.list("from-sb", 10)).isEmpty();
@@ -180,7 +180,7 @@ class ServiceBusDeadLetterIT {
         await().atMost(Duration.ofSeconds(30)).until(() -> deadLetters.list("from-topic", 10).size() == 1);
         String id = deadLetters.list("from-topic", 10).get(0).id();
 
-        assertThatThrownBy(() -> deadLetters.resend("from-topic", id))
+        assertThatThrownBy(() -> deadLetters.resend("from-topic", id, "test"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("topic");
         assertThat(deadLetters.list("from-topic", 10)).hasSize(1);
@@ -201,7 +201,7 @@ class ServiceBusDeadLetterIT {
 
         // Stop the route, so the resent message stays in the source queue and can be inspected.
         camel.getRouteController().stopRoute("from-session");
-        deadLetters.resend("from-session", deadLetter.id());
+        deadLetters.resend("from-session", deadLetter.id(), "test");
 
         try (ServiceBusSessionReceiverClient sessions = serviceBus.sessionReceiver().queueName("sb.session.dl")
                 .receiveMode(ServiceBusReceiveMode.RECEIVE_AND_DELETE).buildClient();
