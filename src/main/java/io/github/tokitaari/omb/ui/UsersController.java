@@ -12,6 +12,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.stereotype.Controller;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -50,16 +52,18 @@ public class UsersController {
     private final ExternalLogins externalLogins;
     private final OidcRoleMapper roleMapper;
     private final AuditLog auditLog;
+    private final TransactionTemplate transaction;
     private final boolean external;
     /** Limits the password tests of an admin. It is separate from the login, so a test never locks a user. */
     private final LoginThrottle testThrottle;
 
     public UsersController(LocalUsers users, ExternalLogins externalLogins, OidcRoleMapper roleMapper, AuditLog auditLog,
-            ObjectProvider<ClientRegistrationRepository> oidc, ObjectProvider<JwtDecoder> tokens, UiProperties properties) {
+            PlatformTransactionManager transactions, ObjectProvider<ClientRegistrationRepository> oidc, ObjectProvider<JwtDecoder> tokens, UiProperties properties) {
         this.users = users;
         this.externalLogins = externalLogins;
         this.roleMapper = roleMapper;
         this.auditLog = auditLog;
+        this.transaction = new TransactionTemplate(transactions);
         this.external = oidc.getIfAvailable() != null || tokens.getIfAvailable() != null;
         this.testThrottle = new LoginThrottle(properties.login(), Clock.systemUTC());
     }
@@ -150,7 +154,11 @@ public class UsersController {
     /** Tests which bridge role a user with these groups of the identity provider gets. */
     @PostMapping("/users/test-groups")
     String testGroups(@RequestParam String groups, Principal admin, RedirectAttributes flash) {
-        List<String> names = groups.lines().map(String::trim).filter(line -> !line.isEmpty()).distinct().limit(MAX_TEST_GROUPS).toList();
+        List<String> names = groups.lines().map(String::trim).filter(line -> !line.isEmpty()).distinct().toList();
+        if (names.size() > MAX_TEST_GROUPS) {
+            flash.addFlashAttribute("groupTest", failed("Enter a maximum of " + MAX_TEST_GROUPS + " groups. The test did not examine them."));
+            return "redirect:/users#test";
+        }
         Role role = roleMapper.role(names);
         String text = names.isEmpty() ? "Enter one group or more."
                 : role == null ? "These groups give no role. The bridge refuses the user."
@@ -210,8 +218,11 @@ public class UsersController {
     private String change(Principal admin, String action, String username, String detail, RedirectAttributes flash, String back,
             Runnable change, String success) {
         try {
-            change.run();
-            auditLog.record(admin.getName(), action, null, username, true, detail);
+            // Together: a change without an entry in the audit log does not stay.
+            transaction.executeWithoutResult(status -> {
+                change.run();
+                auditLog.record(admin.getName(), action, null, username, true, detail);
+            });
             flash.addFlashAttribute("message", success);
         } catch (RuntimeException e) {
             auditLog.record(admin.getName(), action, null, username, false, e.getMessage());

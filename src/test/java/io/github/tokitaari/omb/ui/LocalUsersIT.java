@@ -194,6 +194,31 @@ class LocalUsersIT {
 
     /** T-341 */
     @Test
+    void aChangeWithoutAnAuditEntryDoesNotStay() throws Exception {
+        create("anna", "VIEWER");
+        jdbc.execute("ALTER TABLE OMB_AUDIT_LOG ADD CONSTRAINT no_success CHECK (outcome <> 'ok') NOT VALID");
+        try {
+            assertThat((String) change("role", "username", "anna", "role", "ADMIN").get("error")).startsWith("The change of the user failed");
+            assertThat((String) change("create", "username", "eva", "password", PASSWORD, "role", "ADMIN").get("error"))
+                    .startsWith("The change of the user failed");
+        } finally {
+            jdbc.execute("ALTER TABLE OMB_AUDIT_LOG DROP CONSTRAINT no_success");
+        }
+        assertThat(jdbc.queryForList("SELECT username || ' ' || role FROM OMB_USER", String.class)).containsExactly("anna VIEWER");
+    }
+
+    /** T-343 */
+    @Test
+    void aTestWithTooManyGroupsGivesNoResultForTheRole() throws Exception {
+        String groups = java.util.stream.IntStream.range(0, 500).mapToObj(i -> "g" + i + "\n").collect(java.util.stream.Collectors.joining());
+        assertThat(((UsersController.TestResult) change("test-groups", "groups", groups + "omb-admin").get("groupTest")).text())
+                .isEqualTo("Enter a maximum of 500 groups. The test did not examine them.");
+        assertThat(((UsersController.TestResult) change("test-groups", "groups", groups).get("groupTest")).text())
+                .startsWith("These groups give no role.");
+    }
+
+    /** T-341 */
+    @Test
     void onlyAdminsManageUsers() throws Exception {
         for (MockHttpServletRequestBuilder request : List.of(get("/users"), get("/users/edit").param("username", "anna"),
                 post("/users/create").with(csrf()), post("/users/test").with(csrf()))) {

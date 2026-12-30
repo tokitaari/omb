@@ -32,6 +32,8 @@ public class LocalUsers implements UserDetailsService {
     static final int MAX_PASSWORD_BYTES = 72;
 
     private static final String COLUMNS = "SELECT username, password, role, blocked, stamp, changed_at, changed_by FROM OMB_USER";
+    /** The user name as {@link #key} makes it. In a Turkish database, LOWER without the collation gives a different letter. */
+    private static final String KEY = "LOWER(username COLLATE \"C\")";
     private static final RowMapper<Stored> ROW = (rs, row) -> new Stored(rs.getString("username"), rs.getString("password"),
             Role.valueOf(rs.getString("role")), rs.getBoolean("blocked"), rs.getString("stamp"),
             rs.getTimestamp("changed_at").toInstant(), rs.getString("changed_by"));
@@ -87,7 +89,7 @@ public class LocalUsers implements UserDetailsService {
     public List<View> list() {
         List<View> all = new java.util.ArrayList<>();
         configured.values().forEach(user -> all.add(view(user)));
-        jdbc.query(COLUMNS + " ORDER BY LOWER(username)", ROW).forEach(user -> all.add(view(user)));
+        jdbc.query(COLUMNS + " ORDER BY " + KEY, ROW).forEach(user -> all.add(view(user)));
         return all;
     }
 
@@ -148,13 +150,13 @@ public class LocalUsers implements UserDetailsService {
 
     /** Deletes a user of the web UI. */
     public void delete(String username) {
-        found(username, jdbc.update("DELETE FROM OMB_USER WHERE LOWER(username) = ?", key(username)));
+        found(username, jdbc.update("DELETE FROM OMB_USER WHERE " + KEY + " = ?", key(username)));
     }
 
     /** The column comes only from the methods above, never from a request. */
     private void change(String username, String column, Object value, String admin) {
         found(username, jdbc.update("UPDATE OMB_USER SET " + column + ", stamp = ?, changed_at = ?, changed_by = ?"
-                + " WHERE LOWER(username) = ?", value, stamp(), now(), admin, key(username)));
+                + " WHERE " + KEY + " = ?", value, stamp(), now(), admin, key(username)));
     }
 
     private static void found(String username, int rows) {
@@ -176,7 +178,7 @@ public class LocalUsers implements UserDetailsService {
     }
 
     private Optional<Stored> find(String username) {
-        return jdbc.query(COLUMNS + " WHERE LOWER(username) = ?", ROW, key(username)).stream().findFirst();
+        return jdbc.query(COLUMNS + " WHERE " + KEY + " = ?", ROW, key(username)).stream().findFirst();
     }
 
     private View view(UiProperties.LocalUser user) {

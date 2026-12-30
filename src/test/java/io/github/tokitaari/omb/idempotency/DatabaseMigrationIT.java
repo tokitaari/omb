@@ -69,6 +69,23 @@ class DatabaseMigrationIT {
                 password), true));
     }
 
+    /** T-340: in Turkish, the small letter of I is not i. The bridge must find the user also there. */
+    @Test
+    void userNamesDoNotDependOnTheLanguageOfTheDatabase() throws Exception {
+        admin("CREATE DATABASE omb_turkish TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'tr'");
+        String user = TestInfrastructure.POSTGRES.getUsername();
+        String password = TestInfrastructure.POSTGRES.getPassword();
+        flyway("omb_turkish", user, password, user).migrate();
+        LocalUsers users = new LocalUsers(java.util.List.of(), jdbc("omb_turkish", user, password),
+                PasswordEncoderFactories.createDelegatingPasswordEncoder());
+        users.create("Ipek", "a long password", Role.VIEWER, "ada");
+        assertThat(users.stored("ipek")).isPresent();
+        assertThatThrownBy(() -> users.create("ipek", "a long password", Role.ADMIN, "ada")).hasMessageContaining("already exists");
+        users.changeRole("IPEK", Role.OPERATOR, "ada");
+        users.delete("ipek");
+        assertThat(users.stored("Ipek")).isEmpty();
+    }
+
     @Test
     void aNewDatabaseGetsAllTables() throws Exception {
         admin("CREATE DATABASE omb_new");
@@ -140,8 +157,10 @@ class DatabaseMigrationIT {
         users.delete("anna");
         ExternalLogins logins = new ExternalLogins(app);
         logins.record("sso", "1", "kate", java.util.List.of("a"), false);
-        logins.record("sso", "1", "kate", java.util.List.of("a", "b"), false);
-        assertThat(logins.recent(10)).singleElement().satisfies(login -> assertThat(login.groups()).containsExactly("a", "b"));
+        logins.record("sso", "1", "kate", java.util.List.of("a", "x\nomb-admin", ""), false);
+        // One group with a line break stays one group.
+        assertThat(logins.recent(10)).singleElement()
+                .satisfies(login -> assertThat(login.groups()).containsExactly("a", "x\nomb-admin", ""));
         logins.remove("sso", "1");
         assertThat(logins.recent(10)).isEmpty();
 

@@ -2783,10 +2783,11 @@ The unit tests use a fake bridge host. Run them with
 ### T-340 Add local users in the web UI
 - Class: `ui.LocalUsersIT`, the methods with the comment `T-340`. A user `ops` (admin) is in the configuration.
 - Expected: an added user logs in with the role, also with small letters in place of capital letters. The database has only the bcrypt hash, and the audit log has no password. The bridge refuses a name that exists, a wrong name and a short password. It also refuses a password of more than 72 bytes, and a password that is the user name.
+- Class: `idempotency.DatabaseMigrationIT`, method `userNamesDoNotDependOnTheLanguageOfTheDatabase`. Expected: in a Turkish database, the bridge finds a user with the letter I in the name, and refuses a second user with this name.
 
 ### T-341 Change, block and delete local users
 - Class: `ui.LocalUsersIT`, the methods with the comment `T-341`.
-- Expected: a new role, a new password, a block and a deletion each end the open sessions of this user with the next request. Other users stay logged in. A background refresh gets 401. A new user with the name of a deleted user does not get the old session. The web UI cannot change users of the configuration, and they have priority. An admin cannot change the own role, or block or delete the own user. Viewers and operators have no access, and each form needs a CSRF token.
+- Expected: a new role, a new password, a block and a deletion each end the open sessions of this user with the next request. Other users stay logged in. A background refresh gets 401. A new user with the name of a deleted user does not get the old session. The web UI cannot change users of the configuration, and they have priority. An admin cannot change the own role, or block or delete the own user. Viewers and operators have no access, and each form needs a CSRF token. If the bridge cannot write the audit log, the change does not stay.
 
 ### T-342 Test the access of a local user
 - Class: `ui.LocalUsersIT`, method `theTestOfALocalUserTellsTheResultWithoutALogin`.
@@ -2795,6 +2796,7 @@ The unit tests use a fake bridge host. Run them with
 ### T-343 The test of groups and the login give the same role
 - Class: `ui.OidcRoleMapperTest`, method `theTestOfGroupsGivesTheSameRoleAsTheLogin`.
 - Expected: for each list of groups, the test gives the highest role that the login gives.
+- Class: `ui.LocalUsersIT`, method `aTestWithTooManyGroupsGivesNoResultForTheRole`. Expected: with more than 500 groups, the test gives an error and no role.
 
 ### T-344 External users on the page "Users"
 - Class: `ui.OidcLoginIT`, method `adminsSeeTheGroupsOfTheLastLoginAndCanTestGroups`, with Keycloak.

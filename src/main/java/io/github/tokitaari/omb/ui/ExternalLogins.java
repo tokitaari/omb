@@ -36,7 +36,7 @@ public class ExternalLogins {
             jdbc.update("INSERT INTO OMB_EXTERNAL_LOGIN (provider, subject, username, groups_read, incomplete, at)"
                             + " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (provider, subject) DO UPDATE SET username = EXCLUDED.username,"
                             + " groups_read = EXCLUDED.groups_read, incomplete = EXCLUDED.incomplete, at = EXCLUDED.at",
-                    cut(provider, 100), cut(subject, 255), cut(username, 255), String.join("\n", groups), incomplete,
+                    cut(provider, 100), cut(subject, 255), cut(username, 255), groups.toArray(String[]::new), incomplete,
                     Timestamp.from(Instant.now()));
         } catch (DataAccessException e) {
             LOG.warn("Cannot store the login of an external user: {}", e.getMessage());
@@ -48,7 +48,7 @@ public class ExternalLogins {
         return jdbc.query("SELECT provider, subject, username, groups_read, incomplete, at FROM OMB_EXTERNAL_LOGIN"
                         + " ORDER BY at DESC LIMIT ?",
                 (rs, row) -> new Login(rs.getString("provider"), rs.getString("subject"), rs.getString("username"),
-                        rs.getString("groups_read").lines().toList(), rs.getBoolean("incomplete"),
+                        List.of((String[]) rs.getArray("groups_read").getArray()), rs.getBoolean("incomplete"),
                         rs.getTimestamp("at").toInstant()),
                 limit);
     }

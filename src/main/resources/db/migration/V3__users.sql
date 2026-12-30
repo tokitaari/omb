@@ -9,16 +9,15 @@ CREATE TABLE OMB_USER (
     changed_at TIMESTAMP WITH TIME ZONE NOT NULL,
     changed_by VARCHAR(255) NOT NULL
 );
--- Capital and small letters are not different.
-CREATE UNIQUE INDEX omb_user_name ON OMB_USER (LOWER(username));
+-- Capital and small letters are not different. The collation makes this the same in each language of the database.
+CREATE UNIQUE INDEX omb_user_name ON OMB_USER (LOWER(username COLLATE "C"));
 
 -- The last login of each user of the identity provider, with the roles and groups that the bridge read.
 CREATE TABLE OMB_EXTERNAL_LOGIN (
     provider    VARCHAR(100) NOT NULL,
     subject     VARCHAR(255) NOT NULL,
     username    VARCHAR(255) NOT NULL,
-    -- One value for each line.
-    groups_read TEXT NOT NULL,
+    groups_read TEXT[] NOT NULL,
     incomplete  BOOLEAN NOT NULL,
     at          TIMESTAMP WITH TIME ZONE NOT NULL,
     PRIMARY KEY (provider, subject)
