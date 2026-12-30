@@ -20,6 +20,18 @@ change.
 
 ## [Unreleased]
 
+### Added
+- The bridge records what occurs to each message in the new table `OMB_MESSAGE_EVENT` (#98). A record
+  has the time, the route, the message IDs, the source, the target and the result, but no message
+  content. The bridge keeps the records for 90 days (`omb.message-history.retention`). An operator can
+  use them to answer a forensic request. A failed write never stops a delivery.
+- The counter `omb_message_history_failed_total` and the alert `OmbMessageHistoryGap` show that records
+  are missing (#98).
+- The Helm chart has the values `messageHistory.enabled` and `messageHistory.retention` (#98).
+
+### Fixed
+- The Helm chart gave an error when `metrics.prometheusRule.labels` had a value (#98).
+
 ## [0.6.0] - 2026-12-30
 
 ### Added

@@ -13,6 +13,7 @@ import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.config.RedeliveryPolicy;
 import io.github.tokitaari.omb.config.ServiceBusConnection;
 import io.github.tokitaari.omb.config.SmbConnection;
+import io.github.tokitaari.omb.history.MessageHistory;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.camel.Exchange;
 import org.apache.camel.Expression;
@@ -47,9 +48,12 @@ public class BridgeRoutes extends RouteBuilder {
     private final MeterRegistry meterRegistry;
     private final Clock clock;
     private final RouteStateRepository routeStates;
+    private final MessageHistory history;
 
     public BridgeRoutes(OmbProperties properties, MessagingConnections connections, ServiceBusSender serviceBusSender,
-            DataSource dataSource, MeterRegistry meterRegistry, Clock clock, RouteStateRepository routeStates) {
+            DataSource dataSource, MeterRegistry meterRegistry, Clock clock, RouteStateRepository routeStates,
+            MessageHistory history) {
+        this.history = history;
         this.routeStates = routeStates;
         this.serviceBusSender = serviceBusSender;
         this.properties = properties;
@@ -80,6 +84,7 @@ public class BridgeRoutes extends RouteBuilder {
                 // A route an operator stopped stays stopped after a restart.
                 .autoStartup(!routeStates.isStopped(route.id()))
                 .errorHandler(errorHandler(route));
+        RouteHistory routeHistory = new RouteHistory(route, history);
         MessageErrors messageErrors = MessageErrors.of(route.redelivery().deadLetterImmediatelyOn());
         if (route.deadLetter() != null) {
             // Message errors go to the dead-letter endpoint immediately, as they arrived.
@@ -101,7 +106,7 @@ public class BridgeRoutes extends RouteBuilder {
             deadLetter = deadLetter.process(details::addHeaders);
             deliver(deadLetter, asDeadLetterTarget(route.deadLetter()), route.id());
             // Reached only when the dead-letter endpoint accepted the message.
-            deadLetter.process(exchange -> details.count());
+            deadLetter.process(exchange -> details.count()).process(routeHistory::deadLettered);
 
             // Resending writes a dead letter back to the source; failures go back to the caller.
             ProcessorDefinition<?> resend = from(resendEndpoint(route.id()))
@@ -119,11 +124,13 @@ public class BridgeRoutes extends RouteBuilder {
                     })
                     .removeHeaders(DeadLetterDetails.PREFIX + "*");
             deliver(resend, route.source(), route.id());
+            resend.process(routeHistory::resent);
         }
 
         JdbcMessageIdRepository processedIds = new JdbcMessageIdRepository(dataSource, route.id());
         processedIds.setCreateTableIfNotExists(false);
         ProcessorDefinition<?> pipeline = definition
+                .process(routeHistory::received)
                 .idempotentConsumer(sourceMessageId(), processedIds)
                 // Store the id only after the message is done, so a crash never marks an undelivered message.
                 .eager(false)
@@ -138,6 +145,10 @@ public class BridgeRoutes extends RouteBuilder {
                     getContext().resolveLanguage("simple").createExpression(route.transform()), "transform"));
         }
         deliver(pipeline, route.target(), route.id());
+        pipeline.process(routeHistory::accepted);
+        // After the blocks of the duplicate check and the filter. Thus this also runs for duplicates
+        // and filtered messages.
+        definition.process(routeHistory::finished);
     }
 
     private DefaultErrorHandlerDefinition errorHandler(BridgeRouteDefinition route) {
@@ -193,6 +204,11 @@ public class BridgeRoutes extends RouteBuilder {
         return "direct:omb-resend-" + routeId;
     }
 
+    /** The new id of a dead letter that the resend endpoint sent to the source, or null if it is not known. */
+    public static String resentMessageId(Exchange exchange) {
+        return exchange.getProperty(RouteHistory.RESENT_ID_PROPERTY, String.class);
+    }
+
     /**
      * IBM MQ dead letters are always written in JMS format: with plain MQSTR, IBM MQ drops the
      * message properties that carry the failure details.
@@ -207,6 +223,9 @@ public class BridgeRoutes extends RouteBuilder {
                 deadLetter.topic(), deadLetter.subscription(), deadLetter.sessions());
     }
 
+    /** IBM MQ gives the message a new id. Camel puts it into the header JMSMessageID, for the message history. */
+    private static final String SENT_ID = "includeSentJMSMessageID=true";
+
     private void deliver(ProcessorDefinition<?> pipeline, EndpointDefinition target, String routeId) {
         switch (target.type()) {
             case IBMMQ -> {
@@ -215,9 +234,9 @@ public class BridgeRoutes extends RouteBuilder {
                     // targetClient=1 (MQ) omits the RFH2 header; a text message is written as MQSTR.
                     pipeline.setHeader(JmsConstants.JMS_DESTINATION_NAME,
                                     constant("queue:///" + target.queue() + "?targetClient=1"))
-                            .to(component + ":queue:" + target.queue() + "?jmsMessageType=Text");
+                            .to(component + ":queue:" + target.queue() + "?jmsMessageType=Text&" + SENT_ID);
                 } else {
-                    pipeline.to(component + ":queue:" + target.queue());
+                    pipeline.to(component + ":queue:" + target.queue() + "?" + SENT_ID);
                 }
             }
             case RABBITMQ -> {

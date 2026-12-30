@@ -98,20 +98,20 @@ class SharedServiceBusDeadLetterIT {
         List<DeadLetter> b = deadLetters.list("sb-shared-b", 10);
         assertThat(a).extracting(DeadLetter::bodyText).containsExactly("a1", "a2");
         assertThat(b).extracting(DeadLetter::bodyText).containsExactly("b1", "b2");
-        assertThatThrownBy(() -> deadLetters.delete("sb-shared-a", b.get(0).id()))
+        assertThatThrownBy(() -> deadLetters.delete("sb-shared-a", b.get(0).id(), "test"))
                 .isInstanceOf(DeadLetterNotFoundException.class);
 
         // Taking a2 passes the stray message, b1, a1 and b2, which are set aside but stay listed.
-        deadLetters.delete("sb-shared-a", a.get(1).id());
+        deadLetters.delete("sb-shared-a", a.get(1).id(), "test");
         assertThat(deadLetters.list("sb-shared-a", 10)).extracting(DeadLetter::bodyText).containsExactly("a1");
         assertThat(deadLetters.list("sb-shared-b", 10)).extracting(DeadLetter::bodyText).containsExactly("b1", "b2");
 
         // b2 was set aside by route a and is now resent by route b.
         brokers.declareRabbitQueue("omb.sbsh.b.out");
-        deadLetters.resend("sb-shared-b", b.get(1).id());
+        deadLetters.resend("sb-shared-b", b.get(1).id(), "test");
         assertThat(brokers.receiveFromRabbit("omb.sbsh.b.out", 2, 10_000)).containsExactly("b2");
-        deadLetters.delete("sb-shared-b", b.get(0).id());
-        deadLetters.delete("sb-shared-a", a.get(0).id());
+        deadLetters.delete("sb-shared-b", b.get(0).id(), "test");
+        deadLetters.delete("sb-shared-a", a.get(0).id(), "test");
 
         assertThat(deadLetters.list("sb-shared-a", 10)).isEmpty();
         assertThat(deadLetters.list("sb-shared-b", 10)).isEmpty();

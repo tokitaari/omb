@@ -16,6 +16,7 @@ the installation, refer to the [installation guide](installation-guide.md).
 - [SMB shares](#smb-shares)
 - [Azure Service Bus](#azure-service-bus)
 - [Duplicate detection](#duplicate-detection)
+- [Message history](#message-history)
 - [Configuration source: files or database](#configuration-source-files-or-database)
 - [Configuration API](#configuration-api)
 - [API access for scripts](#api-access-for-scripts)
@@ -656,6 +657,67 @@ only one time.
 | `omb.idempotency.retention` | `7d` |
 | `omb.idempotency.cleanup-interval` | `1h` |
 
+## Message history
+
+The bridge records what occurs to each message. With the records, you can tell the owner of an
+application what the bridge did with a message. The
+[administration guide](administration-guide.md#answer-a-forensic-request) has the procedure.
+
+The records are in the PostgreSQL table `OMB_MESSAGE_EVENT`. The bridge writes one record when it
+reads a message, and one record with the result:
+
+| `event` | Meaning |
+|---|---|
+| `received` | The bridge read the message from its source |
+| `delivered` | The target accepted the message |
+| `filtered` | The `filter` of the route did not match, so the bridge dropped the message |
+| `duplicate` | The bridge delivered the message before, so it dropped the copy |
+| `dead-lettered` | The delivery failed, and the dead-letter endpoint accepted the message |
+| `resent`, `deleted` | A user resent or deleted the dead letter. `username` has the name of the user |
+| `expired` | The bridge deleted the dead letter after its `retention` |
+
+A `received` record without a result has one of these causes:
+
+- The bridge still tries to deliver the message.
+- The bridge stopped during the delivery. The source then gives the message to the bridge again,
+  and a second pair of records follows. The first delivery possibly reached the target.
+
+The other columns:
+
+| Column | Content |
+|---|---|
+| `at` | Time from the clock of the bridge |
+| `processing_id` | Connects all records of one message that the bridge read one time |
+| `route_id`, `source`, `target` | The route and its endpoints at that time |
+| `message_id` | The id of the message at its source. For a file: name, modification time and size |
+| `target_message_id` | The id at the target. IBM MQ gives a new id. For an SMB target: the file name. For `resent`: the new id at the source |
+| `correlation_id` | The correlation id of the source message, if it has one |
+| `size_bytes` | The size of the source message |
+| `attempts` | How often the bridge tried to deliver the message |
+| `error` | The class of the error, for example `MessageErrorException` |
+| `dead_letter_id` | The id of the dead letter in the web UI |
+
+The records never contain the message body, the headers or the text of an error. An error text can
+contain a part of the message. File names and correlation ids can contain personal data.
+
+The delivery is more important than the history. If the bridge cannot write a record within
+`write-timeout`, it writes the record to its log and continues. The counter
+`omb_message_history_failed_total` increases, and the alert `OmbMessageHistoryGap` starts.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `omb.message-history.enabled` | `true` | `false`: the bridge writes no new records |
+| `omb.message-history.retention` | `90d` | How long the bridge keeps the records |
+| `omb.message-history.cleanup-interval` | `1h` | How often the bridge deletes old records |
+| `omb.message-history.write-timeout` | `2s` | The longest time that one record can delay a message |
+| `omb.message-history.log` | `false` | `true`: the logger `omb.history` also gets each record, for example for a SIEM |
+
+With 10,000 messages each day, the table needs approximately 1 GB in 90 days, and 3.5 GB in one
+year. In a test with generated data, the search for a message id took 2 ms.
+
+The bridge never changes a record. A database administrator can change the table, so it is not
+legal proof. For that, send the records to a SIEM with `omb.message-history.log`.
+
 ## Configuration source: files or database
 
 `omb.config.source` sets where the routes and the named connections (SMB, Service Bus, RabbitMQ,
@@ -1100,9 +1162,10 @@ most important values do.
 | Ports | The Service has port `http` (8080, web UI and API; the only port for the ingress) and port `management` (8081, probes and metrics; keep it inside the cluster) |
 | Probes | On port `management`: liveness `/actuator/health/liveness` (does not depend on brokers), readiness `/actuator/health/readiness` (RabbitMQ, IBM MQ, the named connections that routes use, and the database must be available) |
 | Metrics | `/actuator/prometheus` on port `management` (counters for each route, such as `camel_exchanges_succeeded_total`). The Service has Prometheus scrape annotations. `metrics.serviceMonitor.enabled=true` adds a ServiceMonitor |
-| Alerts | `metrics.prometheusRule.enabled=true` adds a PrometheusRule with three alerts. `OmbDeadLetters` (severity `warning`) starts for a route when a message went to the dead-letter endpoint within `metrics.prometheusRule.window` (default `15m`). `OmbTlsCertificateExpiresSoon` starts when a TLS certificate of a RabbitMQ or IBM MQ connection expires within `metrics.prometheusRule.certificateExpiryDays` (default `14`), or has expired. `OmbSmbClockOffset` starts when the clock of an SMB file server differs from the bridge clock by more than `metrics.prometheusRule.smbClockOffsetSeconds` (default `60`) for 15 minutes |
-| Database | The PostgreSQL database for duplicate detection, route state, audit log and configuration versions. Use an existing database (`database.url`, `database.username` and `OMB_DB_PASSWORD` in the Secret) or the built-in database (see [Built-in PostgreSQL values](#built-in-postgresql-values)) |
-| Database migrations | The bridge makes and updates its tables with Flyway at start (`db/migration`). An existing database from an earlier version keeps its data and gets only the missing tables. By default, the user of the bridge owns the tables. With an existing database, `database.migrationUsername` (password under the key `OMB_DB_MIGRATION_PASSWORD` in the Secret) makes that user own the tables and run the migrations. The user of the bridge then gets only the rights that it needs: it can read and add audit log entries, but not change or delete them |
+| Alerts | `metrics.prometheusRule.enabled=true` adds a PrometheusRule with four alerts. `OmbDeadLetters` (severity `warning`) starts for a route when a message went to the dead-letter endpoint within `metrics.prometheusRule.window` (default `15m`). `OmbTlsCertificateExpiresSoon` starts when a TLS certificate of a RabbitMQ or IBM MQ connection expires within `metrics.prometheusRule.certificateExpiryDays` (default `14`), or has expired. `OmbSmbClockOffset` starts when the clock of an SMB file server differs from the bridge clock by more than `metrics.prometheusRule.smbClockOffsetSeconds` (default `60`) for 15 minutes. `OmbMessageHistoryGap` starts when records are missing in the message history |
+| Message history | `messageHistory.enabled` (default `true`) and `messageHistory.retention` (empty: `90d`), see [Message history](#message-history). For one year, also increase `postgresql.storage.size` |
+| Database | The PostgreSQL database for duplicate detection, message history, route state, audit log and configuration versions. Use an existing database (`database.url`, `database.username` and `OMB_DB_PASSWORD` in the Secret) or the built-in database (see [Built-in PostgreSQL values](#built-in-postgresql-values)) |
+| Database migrations | The bridge makes and updates its tables with Flyway at start (`db/migration`). An existing database from an earlier version keeps its data and gets only the missing tables. By default, the user of the bridge owns the tables. With an existing database, `database.migrationUsername` (password under the key `OMB_DB_MIGRATION_PASSWORD` in the Secret) makes that user own the tables and run the migrations. The user of the bridge then gets only the rights that it needs: it can read and add audit log entries, but not change or delete them. It can add and delete records of the message history, but not change them |
 | Hardening | The pod mounts no service account token (`automountServiceAccountToken`, default `false`), because the bridge does not use the Kubernetes API. `networkPolicy.enabled=true` adds a NetworkPolicy: port `http` only from `networkPolicy.ingressFrom`, port `management` only from `networkPolicy.metricsFrom`, and outgoing traffic only to DNS and `networkPolicy.egressPorts` (default 5432, 5672, 5671, 1414, 445, 443) |
 | Web UI login | `ui.usersSecret` names a Secret with the key `users.yml` (local users). `ui.oidc.enabled=true` with `ui.oidc.issuerUri`, `ui.oidc.clientId` and the client secret under the key `OIDC_CLIENT_SECRET` in the Secret turns on OIDC (redirect URI `https://<bridge host>/login/oauth2/code/sso`) |
 | Web UI security | `ui.sessionTimeout` (default `30m`), `ui.hideDeadLetterContent` (default `false`), `ui.login.maxFailures`, `ui.login.maxAddressFailures` and `ui.login.lockDuration` (defaults `5`, `20`, `15m`) |

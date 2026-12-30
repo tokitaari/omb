@@ -5,6 +5,7 @@ import java.time.Clock;
 import javax.sql.DataSource;
 
 import io.github.tokitaari.omb.config.OmbProperties;
+import io.github.tokitaari.omb.history.MessageHistory;
 import io.micrometer.core.instrument.MeterRegistry;
 
 /** Builds the Camel routes for a (part of a) configuration, at start-up and when it changes. */
@@ -16,9 +17,12 @@ public class BridgeRoutesFactory {
     private final MeterRegistry meterRegistry;
     private final Clock clock;
     private final RouteStateRepository routeStates;
+    private final MessageHistory history;
 
     public BridgeRoutesFactory(MessagingConnections connections, ServiceBusSender serviceBusSender,
-            DataSource dataSource, MeterRegistry meterRegistry, Clock clock, RouteStateRepository routeStates) {
+            DataSource dataSource, MeterRegistry meterRegistry, Clock clock, RouteStateRepository routeStates,
+            MessageHistory history) {
+        this.history = history;
         this.connections = connections;
         this.serviceBusSender = serviceBusSender;
         this.dataSource = dataSource;
@@ -29,6 +33,7 @@ public class BridgeRoutesFactory {
 
     /** Makes the Camel routes for the routes of this configuration. */
     public BridgeRoutes create(OmbProperties properties) {
-        return new BridgeRoutes(properties, connections, serviceBusSender, dataSource, meterRegistry, clock, routeStates);
+        return new BridgeRoutes(properties, connections, serviceBusSender, dataSource, meterRegistry, clock, routeStates,
+                history);
     }
 }

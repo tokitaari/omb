@@ -143,17 +143,17 @@ class SharedDeadLetterIT {
         assertThat(deadLetters.unassigned("sh-rabbit-a")).isEqualTo(2);
 
         // Another route's dead letter cannot be resent or deleted through this route.
-        assertThatThrownBy(() -> deadLetters.resend("sh-rabbit-a", b.get(0).id()))
+        assertThatThrownBy(() -> deadLetters.resend("sh-rabbit-a", b.get(0).id(), "test"))
                 .isInstanceOf(DeadLetterNotFoundException.class);
-        assertThatThrownBy(() -> deadLetters.delete("sh-rabbit-a", b.get(1).id()))
+        assertThatThrownBy(() -> deadLetters.delete("sh-rabbit-a", b.get(1).id(), "test"))
                 .isInstanceOf(DeadLetterNotFoundException.class);
-        assertThatThrownBy(() -> deadLetters.delete("sh-rabbit-a", "removed-1"))
+        assertThatThrownBy(() -> deadLetters.delete("sh-rabbit-a", "removed-1", "test"))
                 .isInstanceOf(DeadLetterNotFoundException.class);
         assertThat(deadLetters.list("sh-rabbit-b", 10)).hasSize(2);
 
         // Resent to its own source only.
         brokers.declareRabbitQueue("omb.sh.a.out");
-        deadLetters.resend("sh-rabbit-a", a.get(0).id());
+        deadLetters.resend("sh-rabbit-a", a.get(0).id(), "test");
         assertThat(brokers.receiveFromRabbit("omb.sh.a.out", 2, 5_000)).containsExactly("a1");
         assertThat(deadLetters.list("sh-rabbit-a", 10)).isEmpty();
         assertThat(deadLetters.list("sh-rabbit-b", 10)).extracting(DeadLetter::bodyText).containsExactly("b1", "b2");
@@ -193,9 +193,9 @@ class SharedDeadLetterIT {
         assertThat(deadLetters.list("sh-mq-b", 10)).hasSize(1);
 
         brokers.declareRabbitQueue("omb.sh.mqb.out");
-        deadLetters.resend("sh-mq-b", b.id());
+        deadLetters.resend("sh-mq-b", b.id(), "test");
         assertThat(brokers.receiveFromRabbit("omb.sh.mqb.out", 2, 10_000)).containsExactly("mq-b1");
-        deadLetters.delete("sh-mq-a", a.id());
+        deadLetters.delete("sh-mq-a", a.id(), "test");
         assertThat(deadLetters.list("sh-mq-a", 10)).isEmpty();
         assertThat(deadLetters.list("sh-mq-b", 10)).isEmpty();
         assertThat(deadLetters.expire("sh-mq-a", Instant.now().plusSeconds(3600))).isZero();

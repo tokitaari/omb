@@ -1463,7 +1463,7 @@ mocks: each test uses a real broker or share.
 - Class: `idempotency.DatabaseMigrationIT` (PostgreSQL in Testcontainers).
 - Expected:
   - A new database gets all tables.
-  - A database from the earlier `schema.sql` (with rows) gets version 0 (`0 BASELINE`, `1 SQL`) and keeps its rows.
+  - A database from the earlier `schema.sql` (with rows) gets version 0 (`0 BASELINE`, then `1 SQL` and the later versions) and keeps its rows.
   - A database with only some of the tables gets the missing tables.
   - When a migration user owns the tables, the user of the bridge can insert into `OMB_AUDIT_LOG`. But `UPDATE` and `DELETE` fail with `permission denied`.
 - Failed before Flyway was added.
@@ -2761,3 +2761,72 @@ The unit tests use a fake bridge host. Run them with
 - Manual checks of the role: Ansible installs Podman, and a second run changes nothing. An image that does not start is rolled back by `podman auto-update`. At a shutdown of the host, the bridge stops first and then the database. After the start of the host, both run again.
 - Result (2026-12-28): T-293 to T-296, T-303 to T-305, T-326 and the manual checks passed on Rocky Linux 8.10. T-297 and T-303 to T-306 passed on AlmaLinux 8.10 (Podman 4.9.4, ansible-core 2.16.3, runc, x86_64). On Rocky Linux 9.9, T-297, T-303 to T-306 and T-326 passed again. SELinux was not enforcing in these containers.
 - Result (2026-12-29): the product owner did the test in a RHEL 8 VM in VMware, and it passed. The test used the offline archive, SELinux in enforcing mode and customer branding. The checks after the installation and after a restart of the VM passed. The removal was not part of this test.
+
+## Message history
+
+### T-360 A failed history write does not stop a delivery
+- Class: `history.MessageHistoryTest`, methods `aFailedWriteIsCountedAndDoesNotThrow`, `aHangingWriteStopsAfterTheTimeout`, `aWriteAfterCloseIsCounted` and `textsFitTheColumns`.
+- Expected: a database error, a database that does not answer and a stopped bridge cause no exception. The counter `omb_message_history_failed_total` increases by 1 for each record. The delay is not longer than the write timeout. A long id and the character 0 do not make a write fail.
+
+### T-361 Settings of the message history
+- Class: `history.MessageHistoryTest`, methods `theHistoryCanBeSwitchedOff` and `settings`.
+- Expected: `enabled: false` makes no database connection. The defaults are 90 days, 2 seconds and no log. A retention or a write timeout that is not positive is refused.
+
+### T-362 Records for each source and each target
+- Classes: `history.MessageHistoryIT`, methods `ibmMqToRabbitMqAndFiltered`, `rabbitMqToIbmMqAndDuplicate` and `smbAsTargetAndAsSource`, and `history.MessageHistoryServiceBusIT`.
+- Expected: `received` and then `delivered`, `filtered` or `duplicate`, with the correct ids, endpoints, size and attempts. IBM MQ as target gives the new message id. A long file name stays readable. A Service Bus message keeps its correlation id.
+- First run: failed without the records in the routes.
+
+### T-363 Records of a dead letter
+- Class: `history.MessageHistoryIT`, method `deadLetterResendAndDelete`.
+- Expected: `dead-lettered` has 3 attempts and the id of the dead letter. `resent` and `deleted` have the user name and the ids of the message. The record of the resend has the new id, and the bridge reads the message with this id.
+
+### T-364 No message content in the history
+- Classes: `history.MessageHistoryIT`, method `theHistoryHasNoMessageContent`, and `bridge.RouteHistoryTest`, method `theErrorTypeHasNoText`.
+- Expected: after a failed transform, no column has a part of the body, a header value or the error text.
+
+### T-365 A message without a result
+- Class: `history.MessageHistoryIT`, method `aWaitingMessageHasNoResultUntilTheTargetIsBack`.
+- Expected: while the target is missing, the message has only `received`. Then `delivered` follows with more than one attempt.
+
+### T-366 Expired dead letters
+- Class: `history.MessageHistoryIT`, method `expiredDeadLettersAreRecorded`.
+- Expected: the record has the event `expired` and the user `system`, also for a dead letter that is older than the history.
+
+### T-367 Old records are deleted
+- Class: `history.MessageHistoryCleanupIT`.
+- Expected: records with an age of 91 days are deleted, in more than one batch. Records with an age of 89 days stay.
+
+### T-368 The target in the records
+- Class: `bridge.RouteHistoryTest`, method `describesTheTarget`.
+- Expected: a RabbitMQ target shows its queue, or its exchange and routing key, and a named connection.
+
+### T-369 Rights on the history table
+- Class: `idempotency.DatabaseMigrationIT`, method `withAMigrationUserTheBridgeUserCannotChangeTheAuditLog`.
+- Expected: with a migration user, the user of the bridge can add and delete records, but not change them.
+
+### T-370 Helm chart: message history
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_message_history_settings` and `test_history_alert_fires_when_the_bridge_could_not_write_a_record`.
+- Expected: without values, the chart sets no environment variable. Thus settings in `config` apply. The alert `OmbMessageHistoryGap` starts when the counter increases.
+
+### T-371 Helm chart: labels of the alert rules
+- Script: `deploy/helm/omb/tests/test_chart.py`, `test_labels_of_the_alert_rules`.
+- Expected: labels in `metrics.prometheusRule.labels` do not change the rules.
+- First run: failed. The chart gave an error, because a rule was inside the label block.
+
+### T-372 Delivery while the history fails
+- Class: `history.MessageHistoryFailureIT`.
+- Expected: with a missing table and with a locked table, the bridge delivers each message one time and in order. The counter has the exact number of missing records. The history works again without a restart.
+- First run: failed. Writes that hung used all connections of the database pool, and the delivery stopped. Now the history uses a maximum of 2 connections.
+
+### T-373 The history does not cause duplicates after a crash
+- Class: `history.MessageHistoryFailureIT`.
+- Expected: when the bridge writes the result, the id for the duplicate check is already in the database. A slow history write thus does not make the time longer in which a crash causes a duplicate.
+- First run: failed. The bridge wrote the result before it stored the id. The live test T-374 showed the problem.
+
+### T-374 Live test: load and hard crashes with the message history
+- Script: `dev/loadtest/loadtest.py`, with all three pairs of test routes. The history was on in one half of the runs and off in the other half.
+- Load: four runs of 35 seconds with bursts of 150 messages for each pair. No message was lost or duplicate. The median latency with the history was up to 14 percent higher than without it.
+- Hard crashes: four runs of 65 seconds. Each run stopped the bridge three times with SIGKILL and had 1347 messages.
+- Result of the crashes: no message was lost or out of order. The two runs with the history had 2 duplicates in total. The two runs without the history also had 2 duplicates.
+- Limit: a hard crash can cause a duplicate when the target has the message, but the bridge did not store the id yet. The history does not remove this limit, but it shows the message with two `received` records.

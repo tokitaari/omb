@@ -19,6 +19,7 @@ installation. It is for admins and operators. For the installation, refer to the
 - [Manage users and roles](#manage-users-and-roles)
 - [Stop and start a route](#stop-and-start-a-route)
 - [Handle dead letters](#handle-dead-letters)
+- [Answer a forensic request](#answer-a-forensic-request)
 - [Brand the web UI](#brand-the-web-ui)
 - [Monitor the bridge](#monitor-the-bridge)
 - [Update and roll back](#update-and-roll-back)
@@ -417,6 +418,43 @@ the dead letter:
 The audit log keeps each view, download, resend and delete. For more data about dead letters,
 refer to the [configuration reference](configuration-reference.md#dead-letters).
 
+## Answer a forensic request
+
+An application owner asks what occurred to a message. The [message
+history](configuration-reference.md#message-history) has the answer, for a maximum of 90 days by
+default.
+
+1. Ask for the message id, the correlation id or the file name, and for the approximate time.
+2. Open the database. On RHEL with the PostgreSQL container:
+
+   ```sh
+   sudo podman exec -it omb-postgres psql -U omb -d omb
+   ```
+
+3. Look for the message. Replace the route and the text:
+
+   ```sql
+   SELECT at, event, message_id, target_message_id, source, target, attempts, error, username
+   FROM omb_message_event
+   WHERE route_id = 'my-route' AND at > now() - interval '7 days'
+     AND (message_id LIKE '%order-4711%' OR correlation_id LIKE '%order-4711%')
+   ORDER BY id;
+   ```
+
+4. If the message went through more than one route, look for its `target_message_id` in the column
+   `message_id` of all routes.
+5. To save the result as a CSV file, write the statement of step 3 on one line into `\copy`:
+
+   ```sql
+   \copy (SELECT at, event, message_id FROM omb_message_event WHERE route_id = 'my-route') TO '/tmp/history.csv' CSV HEADER
+   ```
+
+6. Before you answer, examine the alert `OmbMessageHistoryGap` for that time. If records are
+   missing, look for them in the log of the bridge.
+
+`delivered` tells that the target accepted the message. It does not tell what the application did
+with it.
+
 ## Brand the web UI
 
 - With the installer `omb-install`, use a folder with your files (refer to the
@@ -452,13 +490,13 @@ The overview shows the state of the connections and of each route, with its coun
 |---|---|
 | Health | `/actuator/health/liveness` and `/actuator/health/readiness` on port 8081 |
 | Metrics | `/actuator/prometheus` on port 8081. Turn on `metrics.serviceMonitor.enabled` for a ServiceMonitor |
-| Alerts | Turn on `metrics.prometheusRule.enabled`. Alerts: `OmbDeadLetters`, `OmbTlsCertificateExpiresSoon`, `OmbSmbClockOffset` |
+| Alerts | Turn on `metrics.prometheusRule.enabled`. Alerts: `OmbDeadLetters`, `OmbTlsCertificateExpiresSoon`, `OmbSmbClockOffset`, `OmbMessageHistoryGap` |
 | Audit trail | Log lines of the logger `omb.audit`. With `logging.structured.format.console: ecs`, send them to your SIEM |
 | Audit log in the web UI | *Audit log* (role `admin`) |
 
 Important metrics: `omb_dead_letters_total`, `omb_dead_letters_expired_total`,
 `omb_done_files_expired_total`, `omb_tls_certificate_expiry_seconds`,
-`omb_smb_clock_offset_seconds`, `camel_exchanges_succeeded_total`.
+`omb_smb_clock_offset_seconds`, `omb_message_history_failed_total`, `camel_exchanges_succeeded_total`.
 
 The audit log shows each login and each change, with user and result:
 

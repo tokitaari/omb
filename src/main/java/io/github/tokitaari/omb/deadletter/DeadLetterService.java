@@ -12,6 +12,8 @@ import io.github.tokitaari.omb.config.BridgeRouteDefinition;
 import io.github.tokitaari.omb.config.DeadLetterSharing;
 import io.github.tokitaari.omb.config.EndpointDefinition;
 import io.github.tokitaari.omb.config.OmbProperties;
+import io.github.tokitaari.omb.history.MessageEvent;
+import io.github.tokitaari.omb.history.MessageHistory;
 import org.apache.camel.Exchange;
 import org.apache.camel.ProducerTemplate;
 import org.slf4j.Logger;
@@ -41,10 +43,12 @@ public class DeadLetterService {
     private final Supplier<OmbProperties> configuration;
     private final ProducerTemplate producer;
     private final MessagingConnections connections;
+    private final MessageHistory history;
     private volatile Stores stores;
 
     public DeadLetterService(Supplier<OmbProperties> configuration, ProducerTemplate producer,
-            MessagingConnections connections) {
+            MessagingConnections connections, MessageHistory history) {
+        this.history = history;
         this.configuration = configuration;
         this.producer = producer;
         this.connections = connections;
@@ -123,14 +127,15 @@ public class DeadLetterService {
                 .orElse(false);
     }
 
-    /** Sends the dead letter back to the route's source and then removes it. */
-    public void resend(String routeId, String id) {
+    /** Sends the dead letter back to the route's source and then removes it. The message history gets the user name. */
+    public void resend(String routeId, String id, String username) {
         DeadLetterStore store = store(routeId);
         if (!canResend(routeId)) {
             throw new IllegalArgumentException("dead letters of route " + routeId + " cannot be resent: the source is a"
                     + " Service Bus topic. A resend goes to every subscription. Delete them, or send them"
                     + " to the topic yourself");
         }
+        String[] newMessageId = new String[1];
         boolean found;
         try {
             found = store.take(id, deadLetter -> {
@@ -150,6 +155,7 @@ public class DeadLetterService {
                 if (exchange.getException() != null) {
                     throw exchange.getException();
                 }
+                newMessageId[0] = BridgeRoutes.resentMessageId(exchange);
             });
         } catch (RuntimeException e) {
             throw e;
@@ -159,6 +165,7 @@ public class DeadLetterService {
         if (!found) {
             throw new DeadLetterNotFoundException("no dead letter " + id + " for route " + routeId);
         }
+        history.recordDeadLetterAction(MessageEvent.Type.RESENT, routeId, id, username, newMessageId[0]);
         LOG.info("Resent dead letter {} of route {} to its source", id, routeId);
     }
 
@@ -188,6 +195,7 @@ public class DeadLetterService {
             try {
                 if (store.take(deadLetter.id(), message -> { })) {
                     expired++;
+                    history.recordDeadLetterAction(MessageEvent.Type.EXPIRED, routeId, deadLetter.id(), "system", null);
                 }
             } catch (RuntimeException e) {
                 throw e;
@@ -222,8 +230,8 @@ public class DeadLetterService {
                 .orElseThrow(() -> new DeadLetterNotFoundException("no dead letter " + id + " for route " + routeId));
     }
 
-    /** Removes the dead letter for good. */
-    public void delete(String routeId, String id) {
+    /** Removes the dead letter for good. The message history gets the user name. */
+    public void delete(String routeId, String id, String username) {
         boolean found;
         try {
             found = store(routeId).take(id, deadLetter -> { });
@@ -235,6 +243,7 @@ public class DeadLetterService {
         if (!found) {
             throw new DeadLetterNotFoundException("no dead letter " + id + " for route " + routeId);
         }
+        history.recordDeadLetterAction(MessageEvent.Type.DELETED, routeId, id, username, null);
         LOG.info("Deleted dead letter {} of route {}", id, routeId);
     }
 
