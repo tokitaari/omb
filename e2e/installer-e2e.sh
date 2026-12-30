@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # End-to-end test of the installer omb-install (deploy/installer). See docs/testing/test-catalog.md
-# (T-293 to T-297, T-303 to T-306, T-326, T-339, T-347 and T-385).
+# (T-293 to T-297, T-303 to T-306, T-326, T-339, T-347, T-385 and T-386).
 #
 # The script starts new servers as systemd containers (e2e/installer/Dockerfile) and installs the
 # bridge from the archives in ARCHIVES. A RabbitMQ container is the message system.
 #   MODE=online    T-293 install with an answer file, T-294 change and repeat, T-295 failed run
-#   MODE=offline   T-296 install without network access from the offline archive
+#   MODE=offline   T-296 install without network access from the offline archive, T-386 failed start of the database
 #   MODE=ssh       T-297 install from this computer over SSH, with and without a sudo password
 #                  T-306 remove the bridge and its data over SSH
 #   MODE=update    T-303 failed update, T-304 interrupted and correct update, T-305 uninstall and install again
@@ -304,6 +304,24 @@ offline() {
   fi
   on "$FOLDER/omb-install" status || fail "the status is not good"
   pass "T-296 images from the archive, bridge and restart without network access"
+
+  step "T-386 The bridge starts also when the first start of the database fails"
+  on systemctl stop omb.service omb-postgres.service
+  on sh -c 'mkdir -p /etc/systemd/system/omb-postgres.service.d && cat > /etc/systemd/system/omb-postgres.service.d/e2e.conf && systemctl daemon-reload' <<'EOF'
+[Service]
+ExecStartPre=/bin/sh -c 'test -e /run/e2e-failed || { touch /run/e2e-failed; exit 1; }'
+EOF
+  # As at the start of the host: the services start, and nobody waits for the result.
+  on systemctl start --no-block omb-postgres.service omb.service
+  eventually 20 on test -e /run/e2e-failed || fail "the start of the database did not fail"
+  eventually 120 on systemctl is-active -q omb.service || { on systemctl status --no-pager omb-postgres.service omb.service || true; fail "the bridge stays off"; }
+  message 2
+  on "$FOLDER/omb-install" status || fail "the status is not good"
+  on systemctl stop omb-postgres.service
+  if on systemctl is-active -q omb.service; then fail "a stop of the database does not stop the bridge"; fi
+  on sh -c 'rm -r /etc/systemd/system/omb-postgres.service.d && systemctl daemon-reload && systemctl start omb.service' || fail "the bridge does not start again"
+  message 3
+  pass "T-386 the bridge starts after a failed first start of the database, and stops together with the database"
 }
 
 over_ssh() {

@@ -2845,6 +2845,12 @@ The unit tests use a fake bridge host. Run them with
 - First run on Rocky Linux 10: failed. With crun 1.31, a container with a read-only root filesystem and a secret in `/run/secrets` does not start. The key is now directly in `/run`.
 - Result (2026-12-30): passed on Rocky Linux 8.10, 9.9 and 10.3 and on Ubuntu 26.04 (x86_64 containers). The run was repeated with the additional users of the web UI (T-336) and passed on the same systems. T-293 to T-297, T-303 to T-306, T-326, T-339 and T-347 passed on Rocky Linux 9.9. SELinux is not enforcing in these containers. The run on a VM with SELinux is open.
 
+### T-386 A failed first start of the database
+- Class: `test_omb_rhel.QuadletUnitTest`, method `test_a_failed_first_start_of_the_database_does_not_keep_the_bridge_off`. Script: `MODE=offline e2e/installer-e2e.sh`.
+- Expected: the first start of the database fails, and systemd starts it again. The bridge then also starts and delivers a message. A stop of the database also stops the bridge. systemd waits 5 seconds between two starts, thus it never stops the retries.
+- First run: failed on Rocky Linux 8.10 and 9.9. The bridge stayed off with the message `Dependency failed`.
+- Result (2026-12-30): passed on Rocky Linux 8.10, 9.9 and 10.3 and on Ubuntu 26.04 (x86_64 containers). T-293 to T-296 and T-303 to T-305 passed again on Rocky Linux 8.10 and 9.9, and T-385 on Rocky Linux 9.9.
+
 ## Message history
 
 ### T-360 A failed history write does not stop a delivery

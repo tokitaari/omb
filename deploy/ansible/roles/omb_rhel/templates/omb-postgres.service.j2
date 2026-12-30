@@ -31,6 +31,8 @@ ExecStartPost=/bin/sh -c 'until podman exec omb-postgres pg_isready -U omb -d om
 ExecStop=/usr/bin/podman stop --ignore --cidfile=%t/%n.ctr-id
 ExecStopPost=/usr/bin/podman rm --force --ignore --cidfile=%t/%n.ctr-id
 Restart=always
+# systemd stops after five quick failures. With this delay, it tries again until the start is correct.
+RestartSec=5
 TimeoutStartSec=300
 TimeoutStopSec=70
 
