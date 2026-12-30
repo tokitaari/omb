@@ -944,12 +944,20 @@ class UsersTest(HostTest):
                 ("[users]\n", "unknown section [users]"),
                 ("[user anna]\nrole = viewer\n[user anna]\nrole = viewer\n", "answer file"),
                 ("[user anna]\nrole = viewer\n[user Anna]\nrole = viewer\n", "two web UI users have the name anna"),
+                ("[user anna]\nrole = viewer\n[user anna ]\nrole = admin\n", "two sections [user anna]"),
+                ("[user %s]\nrole = viewer\n" % ("a" + "." * 57), "too many of the characters . _ @ -"),
                 ("[user Admin]\nrole = viewer\n", "two web UI users have the name admin"),
                 ("[secrets]\nWEB_USER_ANNA_PASSWORD =\n", "sets this variable itself"),
                 ("[secrets]\nOMB_WEB_USER_ANNA_PASSWORD_HASH =\n", "sets this variable itself")):
             with self.subTest(text), self.assertRaises(InstallError) as caught:
                 Answers.parse("[database]\ntype = container\n" + text).complete()
             self.assertIn(message, str(caught.exception))
+
+    def test_the_longest_names_fit_into_a_kubernetes_secret(self):
+        for name in ("a" * 64, "a" + "." * 55):
+            answers = Answers.parse("[user %s]\nrole = viewer\n" % name)
+            self.assertLessEqual(len(omb_install.hash_variable(omb_install.user_password(name))), 253)
+            self.assertEqual([name], list(answers.users))
 
     def test_two_names_never_have_the_same_variable(self):
         names = ["a.b", "a-b", "a_b", "a@b", "ab", "a_2e_b", "a2eb", "a__b", "a._b", "a_.b", "_ab", "ab_"]
@@ -1007,6 +1015,33 @@ class UsersTest(HostTest):
         self.assertIn("omb-omb-web-user-anna-password-hash", self.system.stored)
         self.assertNotIn("omb-omb-web-user-eva-2e-smith-password-hash", self.system.stored)
 
+    def remove_eva_in_a_run_that_fails(self):
+        self.run_with(USERS, USER_PASSWORDS)
+        self.system.role_code = 2
+        with self.assertRaises(InstallError):
+            self.run_with(USERS.split("[user Eva")[0], {})
+        self.system.role_code = 0
+        self.assertIn("omb-omb-web-user-eva-2e-smith-password-hash", self.system.stored)
+
+    def test_the_run_after_a_failure_removes_the_password(self):
+        self.remove_eva_in_a_run_that_fails()
+        self.run_with(USERS.split("[user Eva")[0], {})
+        self.assertNotIn("omb-omb-web-user-eva-2e-smith-password-hash", self.system.stored)
+        self.assertNotIn("obsolete", json.loads(self.state_file("state.json")))
+        with self.assertRaisesRegex(InstallError, "missing passwords: WEB_USER_EVA"):
+            self.run_with(USERS, {})
+
+    def test_a_removed_user_can_come_back_after_a_failure(self):
+        self.remove_eva_in_a_run_that_fails()
+        self.run_with(USERS, {})
+        self.assertIn("omb-omb-web-user-eva-2e-smith-password-hash", self.system.stored)
+        self.assertNotIn("obsolete", json.loads(self.state_file("state.json")))
+
+    def test_uninstall_after_a_failure_removes_the_password(self):
+        self.remove_eva_in_a_run_that_fails()
+        self.installer().uninstall(yes=True)
+        self.assertFalse([name for name in self.system.stored if "web-user" in name])
+
     def test_uninstall_removes_the_passwords(self):
         self.run_with(USERS, USER_PASSWORDS)
         self.installer().uninstall(yes=True)
@@ -1026,6 +1061,13 @@ class UsersTest(HostTest):
             self.installer(terminal).install()
             self.assertEqual(([], []), (terminal.lines, terminal.passwords))
             self.assertEqual(users, list(Answers.parse(self.state_file("answers.ini")).users))
+
+    def test_the_questions_find_a_user_with_other_capital_letters(self):
+        self.run_with(USERS, USER_PASSWORDS)
+        terminal = FakeTerminal([""] * 5 + ["Anna Eva.Smith", "", "", "", "y"], ["", "", ""])
+        self.installer(terminal).install()
+        self.assertEqual("operator", Answers.parse(self.state_file("answers.ini")).users["Anna"]["role"])
+        self.assertNotIn("REMOVE these users", terminal.output())
 
 
 SETTINGS = """# comment

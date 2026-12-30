@@ -2764,11 +2764,11 @@ The unit tests use a fake bridge host. Run them with
 
 ### T-336 More users in the answer file
 - Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods for sections, passwords, variables and questions.
-- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name, an unknown key, and two names that are different only in capital letters. Two different names never have the same variable. The questions keep, change and remove users. The saved answers contain no names of password files.
+- Expected: a section `[user <name>]` gives a role and a password file. The installer refuses a wrong role, a wrong name and an unknown key. It also refuses two sections with the same name, and two names that are different only in capital letters. A name that is too long for the Secret of Kubernetes is also refused. Two different names never have the same variable. The questions keep, change and remove users. They find a user also with other capital letters. The saved answers contain no names of password files.
 
 ### T-337 More users on Linux
 - Class: `deploy/installer/tests/test_omb_install.UsersTest`, the methods with a run of the installer.
-- Expected: the role gets the names, the roles and only the hashes of the passwords. A new user without a password stops the run before the first change. The next run and an update keep the users and their hashes. A user without a section is removed with the Podman secret, and the plan shows the name. `uninstall` removes all hashes.
+- Expected: the role gets the names, the roles and only the hashes of the passwords. A new user without a password stops the run before the first change. The next run and an update keep the users and their hashes. A user without a section is removed with the Podman secret, and the plan shows the name. After a failed run, the next run or `uninstall` removes this secret. `uninstall` removes all hashes.
 
 ### T-338 More users on Kubernetes
 - Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesInstallTest`, method `test_more_users_of_the_web_ui`.

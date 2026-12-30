@@ -178,6 +178,8 @@ class Answers:
 
     def add_user(self, name, keys, where="answer file"):
         check_user_name(name)
+        if name in self.users:
+            raise InstallError("%s: two sections [user %s]" % (where, name))
         for key in keys:
             if key not in ("role", "password-file"):
                 raise InstallError("%s: unknown key %s in [user %s] (keys: role, password-file)" % (where, key, name))
@@ -232,6 +234,9 @@ def check_value(section, key, value):
 def check_user_name(name):
     if not re.fullmatch(USER_NAME, name) or len(name) > 64:
         raise InstallError("[user %s]: a user name has a maximum of 64 letters, digits and the characters . _ @ -" % name)
+    # The Secret of Kubernetes has this limit. The same answer file is correct on all targets.
+    if len(hash_variable(user_password(name))) > 253:
+        raise InstallError("[user %s]: the name has too many of the characters . _ @ -" % name)
 
 
 def check_different_users(names):
@@ -513,9 +518,9 @@ def ask_users(terminal, answers):
             break
         except InstallError as error:
             terminal.say("    %s" % error)
-    old, answers.users = answers.users, {}
+    old, answers.users = {name.lower(): user for name, user in answers.users.items()}, {}
     for name in names:
-        user = old.get(name, {"role": "viewer", "password-file": ""})
+        user = old.get(name.lower(), {"role": "viewer", "password-file": ""})
         while True:
             role = terminal.line("    Role of %s (%s) [%s]: " % (name, ", ".join(ROLES), user["role"])) or user["role"]
             if role in ROLES:
@@ -823,10 +828,11 @@ class Installer:
             f.write(text)
         os.replace(temporary, os.path.join(self.state_dir, name))
 
-    def save(self, answers, status, version=None):
+    def save(self, answers, status, version=None, obsolete=None):
         """Status "installing" or "updating" stays after a run that did not end.
 
         "completed" is the last version that became healthy, and "postgres" is the version of its database container.
+        "obsolete" has the variables of secrets that a later step or run must remove. None keeps the list.
         """
         version, old = version or self.release.version, self.state()
         completed, postgres = old.get("completed"), old.get("postgres")
@@ -834,11 +840,14 @@ class Installer:
             completed, postgres = version, None
         if answers.get("database", "type") == "container":
             postgres = postgres or self.release.images["postgres"]["tag"]
+        state = {"version": version, "status": status, "completed": completed,
+                 "database": answers.get("database", "type"), "postgres": postgres,
+                 "changed": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+        obsolete = old.get("obsolete") if obsolete is None else sorted(obsolete)
+        if obsolete:
+            state["obsolete"] = obsolete
         self.write("answers.ini", answers.text())
-        self.write("state.json", json.dumps({
-            "version": version, "status": status, "completed": completed,
-            "database": answers.get("database", "type"), "postgres": postgres,
-            "changed": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, indent=2) + "\n")
+        self.write("state.json", json.dumps(state, indent=2) + "\n")
 
     def secret_exists(self, variable):
         name = secret_name(hash_variable(variable) or variable)
@@ -1158,7 +1167,8 @@ class Installer:
         roles = {name: user["role"] for name, user in answers.users.items()}
         if roles:
             self.terminal.say("  - more users of the web UI: " + ", ".join("%s (%s)" % user for user in roles.items()))
-        removed = [name for name in previous.users if name not in roles] if previous else []
+        kept = {name.lower() for name in roles}
+        removed = [name for name in previous.users if name.lower() not in kept] if previous else []
         if removed:
             self.terminal.say("  - REMOVE these users of the web UI, because the answers do not have them: " + ", ".join(removed))
 
@@ -1196,14 +1206,16 @@ class Installer:
         # Read the current secrets before the first change of the bridge.
         passwords = self.secrets(answers, given, new_database)
         previous = self.saved_answers()
-        self.save(answers, "installing")
+        obsolete = set(self.state().get("obsolete", [])) | set(self.variables(previous) if previous else [])
+        obsolete -= set(self.variables(answers))
+        self.save(answers, "installing", obsolete=obsolete)
         self.run_role(role_variables(answers, images), passwords, answers.branding)
         if previous:
             self.close_ports(self.open_ports(previous) - self.open_ports(answers))
             self.delete_ufw_rules(self.container_ports(previous) - self.container_ports(answers))
-            for variable in set(self.variables(previous)) - set(self.variables(answers)):
-                self.remove("secret", secret_name(variable))
-        self.save(answers, "installed")
+        for variable in sorted(obsolete):
+            self.remove("secret", secret_name(variable))
+        self.save(answers, "installed", obsolete=())
         self.show_result(answers)
         say("Add the routes in the web UI under Configuration.")
 
@@ -1583,7 +1595,7 @@ class Installer:
             self.remove("container", name, "--force")
         self.remove("network", "omb")
         self.remove_images(images)
-        for variable in self.variables(answers):
+        for variable in self.variables(answers) + self.state().get("obsolete", []):
             self.remove("secret", secret_name(variable))
         for service in ("omb.service", "omb-postgres.service"):
             # Only version 8 has these files. systemd generates the services of Quadlet.
@@ -1601,7 +1613,7 @@ class Installer:
         self.close_ports(self.open_ports(answers))
         self.delete_ufw_rules()
         if not delete_data:
-            self.save(answers, "uninstalled", version)
+            self.save(answers, "uninstalled", version, obsolete=())
             say("  OK    the bridge is removed\n\nThe data is still on this host. To use it again, run omb-install install.")
             return
         say("  ...   Delete the data")
