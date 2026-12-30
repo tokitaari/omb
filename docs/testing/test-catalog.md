@@ -2860,3 +2860,28 @@ The unit tests use a fake bridge host. Run them with
 - Hard crashes: four runs of 65 seconds. Each run stopped the bridge three times with SIGKILL and had 1347 messages.
 - Result of the crashes: no message was lost or out of order. The two runs with the history had 2 duplicates in total. The two runs without the history also had 2 duplicates.
 - Limit: a hard crash can cause a duplicate when the target has the message, but the bridge did not store the id yet. The history does not remove this limit, but it shows the message with two `received` records.
+
+### T-375 Filters of the message history
+- Class: `ui.MessageHistoryPageIT`, `filters`, `searchPage`, `receiptTime`, `sameDeadLetterInTwoRoutes` and `nulCharacter`.
+- Expected: the filters for route, time, text and result find the correct messages. The characters `%`, `_` and `\` in the text have no special meaning. An ID with HTML code shows as text. A wrong value in the address gives an error message and the status 400.
+- Expected for details: a search for an ID at the target shows the time of the receipt, not the time of the delivery. Dead letters with the same file name in two routes stay separate. A NUL character in the text does not stop the search.
+- First run: `receiptTime`, `sameDeadLetterInTwoRoutes` and `nulCharacter` failed. The automatic review of the pull request found the problems.
+
+### T-376 Pages of the message history
+- Class: `ui.MessageHistoryPageIT`, `pages`.
+- Expected: 250 messages with the same time are on three pages, and each message is on exactly one page.
+
+### T-377 All records of one message
+- Class: `ui.MessageHistoryPageIT`, `oneMessage` and `slowDatabase`.
+- Expected: the page shows the records in their sequence, also the resend and its user. It shows the same message in the next route and after a resend. An unknown message gives the status 404. If the search for messages with the same ID takes too long, the page still shows the records.
+- First run: `slowDatabase` failed. The page gave an internal error.
+
+### T-378 CSV export of the message history
+- Class: `ui.MessageHistoryPageIT`, `export` and `largeExport`.
+- Expected: the file has the same messages as the page. A cell that starts with `=` gets an apostrophe. With more than 100,000 messages, the file has the newest 100,000, and its name ends with `-incomplete`.
+- First run: `largeExport` failed. PostgreSQL used a slow plan for each part of the file. Now it makes a plan for each search, and the export needs seconds.
+- Measurement with 900,000 messages: the filter for dead letters over all routes needs 0.1 seconds. Before the correction, a filter for one result needed 13 seconds.
+
+### T-379 Role and audit log of the message history
+- Class: `ui.MessageHistoryPageIT`, `roleAndAuditLog`.
+- Expected: the role `viewer` sees no link and gets the status 403. The audit log has one entry with the filters for each search, view and export.

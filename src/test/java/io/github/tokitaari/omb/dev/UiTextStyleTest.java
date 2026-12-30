@@ -44,7 +44,7 @@ class UiTextStyleTest {
             "(?s)\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\])'|//[^\\n]*|/\\*.*?\\*/");
     private static final Pattern JOIN = Pattern.compile("\\s*\\+\\s*");
     private static final Pattern JOIN_EXPRESSION = Pattern.compile("\\s*\\+\\s*[\\w.]+(\\([^\"()]*\\))*\\s*\\+\\s*");
-    private static final Pattern SQL = Pattern.compile("(?i)^\\s*(select|insert|update|delete|create|alter|drop|with)\\b.*");
+    private static final Pattern SQL = Pattern.compile("(?i)^\\s*(select|insert|update|delete|create|alter|drop|with|left join)\\b.*");
     private static final Pattern WORD = Pattern.compile("[A-Za-z][a-z'-]*[,.:;]?");
 
     // T-230 Visible texts of the web UI
