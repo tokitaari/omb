@@ -2773,6 +2773,7 @@ The unit tests use a fake bridge host. Run them with
 ### T-338 More users on Kubernetes
 - Class: `deploy/installer/tests/test_omb_install_kubernetes.KubernetesInstallTest`, method `test_more_users_of_the_web_ui`.
 - Expected: the hash is only in the Secret, and the pod gets it as a variable. A second run changes nothing. A user without a section goes out of the Secret.
+- Manual check: in a kind cluster, a user logged in as viewer, became an administrator with the old password, and then lost the access. A run without a change did not restart the pod (Kubernetes 1.36, Helm 3.22, x86_64, 2026-12-30).
 
 ### T-339 Live check: more users on a new server
 - Script: `MODE=users e2e/installer-e2e.sh`.
