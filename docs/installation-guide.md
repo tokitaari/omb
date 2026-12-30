@@ -548,11 +548,47 @@ write them to a file on the host.
 | `[rabbitmq]` | `enabled`, `host`, `port`, `virtual-host`, `user`, `password-file` |
 | `[ibmmq]` | `enabled`, `connection`, `queue-manager`, `channel`, `user`, `password-file` |
 | `[web]` | `port`, `management-port`, `management-address`, `open-firewall`, `admin-user`, `admin-password-file` |
+| `[user <name>]` | `role`, `password-file`: one section for each [additional user](#add-more-users) of the web UI |
 | `[branding]` | `folder`: the folder with [your own branding](#use-your-own-branding) of the web UI |
 | `[images]` | `bridge`, `postgres`: image names in a registry mirror, without a tag |
 | `[secrets]` | One variable for each password of a named connection, for example `OMB_SMB_NAS_PASSWORD = passwords/nas` |
 
 A password cannot contain `${` or a line break.
+
+### Add more users
+
+The installer makes the first administrator. For each additional user of the web UI, add a section to the
+answer file. The steps are the same for Linux and Kubernetes.
+
+1. Write the section. The role is `viewer`, `operator` or `admin` (refer to
+   [Manage users and roles](administration-guide.md#manage-users-and-roles)):
+
+```ini
+[user anna]
+role = operator
+password-file = passwords/anna
+```
+
+2. Put the password into the file.
+3. Run `omb-install install`. Without an answer file, the installer asks for the names, the roles and
+   the passwords.
+
+- The installer keeps only a hash of the password. On Linux, the hash is in a Podman secret. On
+  Kubernetes, it is in the Secret of the bridge.
+- `update` keeps the users.
+- To change a role or a password, change the section or the file and run `install` again. This restarts the
+  bridge. Without a password file, the current password stays.
+- An answer file without the section removes the user. In the questions, an empty answer keeps the users,
+  and `none` removes them.
+- A name has letters, digits and the characters `.`, `_`, `@` and `-`. Capital and small letters are not
+  different: `Anna` and `anna` are the same user.
+- In place of a password file, you can set a variable. For `anna`, it is
+  `OMB_INSTALL_WEB_USER_ANNA_PASSWORD`. If a password is missing, the installer shows the name of its
+  variable.
+- The installer writes `/etc/omb/application.yml` again in each run. If you added users to this file by
+  hand, add them to the answer file before the next run.
+- An installer before version 0.7.0 does not know these sections. Remove the users before you go back to
+  such a version with `update --allow-older`.
 
 ### Use your own branding
 
@@ -662,6 +698,7 @@ keeps the current password. Do this for these tasks:
 - Add a variable for the password of a new named connection. Then use it as `${OMB_SMB_NAS_PASSWORD}`
   in the web UI.
 - Change the address of a message system, the port or the password of the administrator.
+- Add or remove users of the web UI.
 
 The routes, the database and its password stay. A run without a change does not restart the bridge.
 The installer does not change the type of the database.

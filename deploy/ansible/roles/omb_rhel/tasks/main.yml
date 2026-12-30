@@ -252,7 +252,7 @@
 - name: Start the bridge
   ansible.builtin.systemd_service:
     name: omb.service
-    state: started
+    state: "{{ 'restarted' if omb_restart else 'started' }}"
   register: omb_started
 
 - name: Start the services with the host (version 8)

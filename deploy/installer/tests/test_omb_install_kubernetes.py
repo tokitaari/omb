@@ -205,6 +205,23 @@ class KubernetesInstallTest(ClusterTest):
             self.assertNotIn(secret, text)
             self.assertNotIn(base64.b64encode(secret.encode()).decode(), text)
 
+    def test_more_users_of_the_web_ui(self):
+        """T-338"""
+        answers = Answers.parse("[database]\nurl = jdbc:postgresql://db/omb\n[user anna]\nrole = operator\n")
+        given = {"DB_PASSWORD": "d", "ADMIN_PASSWORD": "a", "WEB_USER_ANNA_PASSWORD": "anna-secret"}
+        self.installer().install(answers, given, yes=True)
+        first, before = self.values(), self.cluster.secret()
+        self.assertIn('username: "anna"\n        password: "${OMB_WEB_USER_ANNA_PASSWORD_HASH}"\n        roles: [operator]', first["config"])
+        self.assertEqual(["OMB_ADMIN_PASSWORD_HASH", "OMB_WEB_USER_ANNA_PASSWORD_HASH"], first["secrets"]["extraEnv"])
+        self.assertTrue(before["OMB_WEB_USER_ANNA_PASSWORD_HASH"].startswith("{pbkdf2"))
+        self.assertNotIn("anna-secret", json.dumps([self.cluster.calls, self.cluster.inputs]) + self.terminal.output())
+        self.installer().install(answers, {}, yes=True)
+        self.assertEqual((first, before), (self.values(), self.cluster.secret()))
+        answers.users.clear()
+        self.installer().install(answers, {}, yes=True)
+        self.assertIn("REMOVE these users", self.terminal.output())
+        self.assertNotIn("OMB_WEB_USER_ANNA_PASSWORD_HASH", self.cluster.secret())
+
     def test_a_database_in_the_cluster(self):
         answers = {"database": {"type": "cloudnativepg"}, "kubernetes": {"database-instances": "3", "storage-class": "fast"}}
         with self.assertRaisesRegex(InstallError, "Nothing changed"):
@@ -234,7 +251,7 @@ class KubernetesInstallTest(ClusterTest):
     def test_the_questions(self):
         self.cluster.resources = OPERATOR
         # Database, instances, size, no RabbitMQ, no IBM MQ, variables, administrator, branding, continue.
-        terminal = FakeTerminal(["2", "", "10Gi", "n", "n", "", "", "", "y"], ["a", "a"])
+        terminal = FakeTerminal(["2", "", "10Gi", "n", "n", "", "", "", "", "y"], ["a", "a"])
         self.installer(terminal).install()
         self.assertEqual(([], []), (terminal.lines, terminal.passwords))
         self.assertEqual("10Gi", self.values()["postgresql"]["storage"]["size"])
@@ -302,6 +319,37 @@ class KubernetesFailureTest(ClusterTest):
         self.cluster.revisions = [{"revision": 1, "status": "pending-install", "image": "x"}]
         self.install(given={})
         self.assertEqual(1, len(self.cluster.commands("uninstall omb")))
+
+    def test_a_killed_run_keeps_the_passwords_of_the_old_pod(self):
+        """T-346: no pod starts without a key that its revision needs, also when nothing goes back."""
+        class Killed(BaseException):
+            """The process ends, thus no code of the installer runs after it."""
+
+        def helm(namespace, args, rest, input):
+            if args[0] not in ("upgrade", "rollback"):
+                return helm_of_the_cluster(namespace, args, rest, input)
+            seen.append((args[0], self.cluster.secret()))
+            if killed and args[0] == "upgrade":
+                self.cluster.revisions.append({"revision": 2, "status": "pending-upgrade", "image": "0.4.0"})
+                raise Killed
+            self.assertEqual(args[0] == "upgrade", "--wait" in args)
+            return helm_of_the_cluster(namespace, args, rest, input)
+        answers = Answers.parse("[database]\nurl = jdbc:postgresql://db/omb\n[user anna]\nrole = operator\n")
+        self.installer().install(answers, {"DB_PASSWORD": "d", "ADMIN_PASSWORD": "a", "WEB_USER_ANNA_PASSWORD": "x"}, yes=True)
+        old, seen, killed = self.cluster.secret(), [], True
+        helm_of_the_cluster, self.cluster.helm = self.cluster.helm, helm
+        answers.users.clear()
+        with self.assertRaises(Killed):
+            self.installer().install(answers, {"ADMIN_PASSWORD": "new"}, yes=True)
+        killed = False
+        self.installer().install(answers, {}, yes=True)
+        self.assertEqual(["upgrade", "rollback", "upgrade"], [verb for verb, _ in seen])
+        for _, secret in seen:
+            self.assertEqual(set(old), set(secret))
+            self.assertNotEqual(old["OMB_ADMIN_PASSWORD_HASH"], secret["OMB_ADMIN_PASSWORD_HASH"])
+        self.assertEqual({"OMB_ADMIN_PASSWORD_HASH"}, set(old) - {"OMB_WEB_USER_ANNA_PASSWORD_HASH"} - {k8s.DATABASE})
+        self.assertNotIn("OMB_WEB_USER_ANNA_PASSWORD_HASH", self.cluster.secret())
+        self.assertEqual("installed", self.state()["status"])
 
 
 class KubernetesBrandingTest(ClusterTest):
