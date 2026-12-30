@@ -107,7 +107,7 @@ public class HistoryController {
                     describe(query) + ": " + shown.size() + " messages shown");
             model.addAttribute("messages", shown);
             model.addAttribute("count", count);
-            model.addAttribute("next", more ? cursor(shown.get(shown.size() - 1).cursor()) : null);
+            model.addAttribute("next", more ? cursor(shown.get(shown.size() - 1).position()) : null);
             model.addAttribute("later", after != null);
         } catch (InvalidSearch e) {
             response.setStatus(HttpStatus.BAD_REQUEST.value());
@@ -120,8 +120,14 @@ public class HistoryController {
     }
 
     @GetMapping("/history/message")
-    String message(@RequestParam String id, Model model, Principal user) {
-        List<MessageEvent> events = history.events(id);
+    String message(@RequestParam String route, @RequestParam String id, Model model, Principal user) {
+        List<MessageEvent> events;
+        try {
+            events = id.indexOf('\0') >= 0 || route.indexOf('\0') >= 0 ? List.of() : history.events(route, id);
+        } catch (QueryTimeoutException e) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "The search took too long. Open the page again.");
+        }
         if (events.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "no records with this id");
         }
@@ -129,7 +135,12 @@ public class HistoryController {
         auditLog.record(user.getName(), "history.view", first.routeId(), first.messageId(), true, null);
         model.addAttribute("first", first);
         model.addAttribute("events", events);
-        model.addAttribute("related", history.related(id, RELATED));
+        try {
+            model.addAttribute("related", history.related(route, id, RELATED));
+        } catch (QueryTimeoutException e) {
+            model.addAttribute("related", List.of());
+            model.addAttribute("relatedFailed", true);
+        }
         return "history-message";
     }
 
@@ -178,7 +189,7 @@ public class HistoryController {
                 break;
             }
             left -= limit;
-            after = batch.get(limit - 1).cursor();
+            after = batch.get(limit - 1).position();
         }
     }
 
@@ -211,7 +222,8 @@ public class HistoryController {
         if (!start.isBefore(end)) {
             throw new InvalidSearch("The start time must be before the end time.");
         }
-        String part = text.strip();
+        // PostgreSQL does not accept this character.
+        String part = text.replace("\u0000", "").strip();
         if (part.length() > MAX_TEXT) {
             throw new InvalidSearch("The search text has a maximum of " + MAX_TEXT + " characters.");
         }
@@ -264,7 +276,8 @@ public class HistoryController {
         MessageEvent received = message.received();
         MessageEvent outcome = message.outcome();
         MessageEvent action = message.action();
-        Object[] cells = {time(received), received.routeId(), received.messageId(), received.correlationId(),
+        // The receipt has no record if the write failed. Another time must not look like the receipt.
+        Object[] cells = {received.type() == MessageEvent.Type.RECEIVED ? time(received) : null, received.routeId(), received.messageId(), received.correlationId(),
                 received.source(), received.sizeBytes(), message.result().value(), time(outcome),
                 outcome == null ? null : outcome.target(), outcome == null ? null : outcome.targetMessageId(),
                 outcome == null ? null : outcome.attempts(), outcome == null ? null : outcome.error(),

@@ -2862,16 +2862,19 @@ The unit tests use a fake bridge host. Run them with
 - Limit: a hard crash can cause a duplicate when the target has the message, but the bridge did not store the id yet. The history does not remove this limit, but it shows the message with two `received` records.
 
 ### T-375 Filters of the message history
-- Class: `ui.MessageHistoryPageIT`, `filters` and `searchPage`.
+- Class: `ui.MessageHistoryPageIT`, `filters`, `searchPage`, `receiptTime`, `sameDeadLetterInTwoRoutes` and `nulCharacter`.
 - Expected: the filters for route, time, text and result find the correct messages. The characters `%`, `_` and `\` in the text have no special meaning. An ID with HTML code shows as text. A wrong value in the address gives an error message and the status 400.
+- Expected for details: a search for an ID at the target shows the time of the receipt, not the time of the delivery. Dead letters with the same file name in two routes stay separate. A NUL character in the text does not stop the search.
+- First run: `receiptTime`, `sameDeadLetterInTwoRoutes` and `nulCharacter` failed. The automatic review of the pull request found the problems.
 
 ### T-376 Pages of the message history
 - Class: `ui.MessageHistoryPageIT`, `pages`.
 - Expected: 250 messages with the same time are on three pages, and each message is on exactly one page.
 
 ### T-377 All records of one message
-- Class: `ui.MessageHistoryPageIT`, `oneMessage`.
-- Expected: the page shows the records in their sequence, also the resend and its user. It shows the same message in the next route and after a resend. An unknown message gives the status 404.
+- Class: `ui.MessageHistoryPageIT`, `oneMessage` and `slowDatabase`.
+- Expected: the page shows the records in their sequence, also the resend and its user. It shows the same message in the next route and after a resend. An unknown message gives the status 404. If the search for messages with the same ID takes too long, the page still shows the records.
+- First run: `slowDatabase` failed. The page gave an internal error.
 
 ### T-378 CSV export of the message history
 - Class: `ui.MessageHistoryPageIT`, `export` and `largeExport`.

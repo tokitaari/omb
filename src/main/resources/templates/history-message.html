@@ -30,6 +30,7 @@
   </table>
   <p class="hint" th:if="${events.size() == 1 and events[0].type.value == 'received'}">There is no record of a result.
     The bridge still tries to deliver the message, it stopped during the delivery, or it failed to write the record.</p>
+  <p class="flash warning" th:if="${relatedFailed}">The search for messages with the same ID took too long. Open the page again.</p>
   <th:block th:unless="${related.isEmpty()}">
     <h3>Messages with the same ID</h3>
     <p class="hint">For example the next route, a resent dead letter or a duplicate. Oldest first.</p>

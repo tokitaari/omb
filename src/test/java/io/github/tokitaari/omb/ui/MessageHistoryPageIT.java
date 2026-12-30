@@ -1,6 +1,9 @@
 package io.github.tokitaari.omb.ui;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -14,6 +17,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import io.github.tokitaari.omb.history.MessageEvent;
 import io.github.tokitaari.omb.history.MessageHistorySearch;
 import io.github.tokitaari.omb.history.MessageHistorySearch.Message;
 import io.github.tokitaari.omb.history.MessageHistorySearch.Query;
@@ -24,11 +28,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.ui.ExtendedModelMap;
 
 /**
  * The page "Message history": filters, pages, the records of one message, the CSV file, the role
@@ -51,6 +57,9 @@ class MessageHistoryPageIT {
 
     @Autowired
     MessageHistorySearch search;
+
+    @Autowired
+    AuditLog auditLog;
 
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry registry) {
@@ -139,6 +148,45 @@ class MessageHistoryPageIT {
         }
     }
 
+    // T-375 A search for a later record shows the time of the receipt
+    @Test
+    void receiptTime() throws Exception {
+        assertThat(open("/history/export?route=page-a&text=hop-1&" + RANGE).getContentAsString())
+                .contains("2026-03-01 10:00:00.000,page-a,ID:414D51aa,ORDER-1,ibmmq:IN,,delivered,2026-03-01 10:00:01.000,");
+        assertThat(open("/history?route=page-a&text=hop-1&" + RANGE).getContentAsString())
+                .contains("2026-03-01 10:00:00<").doesNotContain("2026-03-01 10:00:01<");
+        // The receipt of this message has no record, so the file has no time for it.
+        assertThat(open("/history/export?route=page-gone&" + RANGE).getContentAsString())
+                .contains("\r\n,page-gone,,,ibmmq:IN,,dead-lettered,");
+    }
+
+    // T-375 Dead letters with the same file name in two routes stay separate
+    @Test
+    void sameDeadLetterInTwoRoutes() throws Exception {
+        add("15:00:00", "dead-letter:report.csv", "page-x", "deleted", null, null, null, "report.csv", "olga");
+        add("15:00:01", "dead-letter:report.csv", "page-y", "resent", null, null, null, "report.csv", "otto");
+
+        List<Message> found = search.find(new Query(null, FROM, TO, "report.csv", Set.of(Result.DEAD_LETTERED)), null, 10);
+
+        assertThat(found).extracting(m -> m.received().routeId() + " " + m.action().username())
+                .containsExactly("page-y otto", "page-x olga");
+        assertThat(open("/history/message?route=page-x&id=dead-letter:report.csv").getContentAsString())
+                .contains("deleted").doesNotContain("otto");
+    }
+
+    // T-375 A character that PostgreSQL does not accept
+    @Test
+    void nulCharacter() throws Exception {
+        for (String address : List.of("/history", "/history/export")) {
+            MockHttpServletResponse response = mvc.perform(get(address).param("text", "order\0-1").param("from", "2026-03-01T00:00")
+                    .param("to", "2026-03-02T00:00").with(user("olga").roles("OPERATOR"))).andReturn().getResponse();
+            assertThat(response.getStatus()).isEqualTo(200);
+            assertThat(response.getContentAsString()).contains("ID:414D51aa");
+        }
+        assertThat(mvc.perform(get("/history/message").param("route", "page-a").param("id", "p\0")
+                .with(user("olga").roles("OPERATOR"))).andReturn().getResponse().getStatus()).isEqualTo(404);
+    }
+
     // T-376 Each message is on exactly one page, also when many messages have the same time
     @Test
     void pages() throws Exception {
@@ -166,13 +214,30 @@ class MessageHistoryPageIT {
     // T-377 All records of one message, and the messages with the same id
     @Test
     void oneMessage() throws Exception {
-        String page = open("/history/message?id=p3").getContentAsString();
+        String page = open("/history/message?route=page-a&id=p3").getContentAsString();
         assertThat(page).containsSubsequence("received", "dead-lettered", "resent", "olga", "Messages with the same ID", "again-3");
-        assertThat(search.related("p1", 10)).extracting(m -> m.received().processingId()).containsExactly("p2");
-        assertThat(search.related("p2", 10)).extracting(m -> m.received().processingId()).containsExactly("p1");
-        assertThat(search.related("p4", 10)).extracting(m -> m.received().processingId()).containsExactly("p3");
-        assertThat(open("/history/message?id=p2").getContentAsString()).contains("There is no record of a result.");
-        assertThat(open("/history/message?id=missing").getStatus()).isEqualTo(404);
+        assertThat(search.related("page-a", "p1", 10)).extracting(m -> m.received().processingId()).containsExactly("p2");
+        assertThat(search.related("page-b", "p2", 10)).extracting(m -> m.received().processingId()).containsExactly("p1");
+        assertThat(search.related("page-a", "p4", 10)).extracting(m -> m.received().processingId()).containsExactly("p3");
+        assertThat(open("/history/message?route=page-b&id=p2").getContentAsString()).contains("There is no record of a result.");
+        assertThat(open("/history/message?route=page-a&id=missing").getStatus()).isEqualTo(404);
+    }
+
+    // T-377 A search that takes too long gives a message, and the records stay visible
+    @Test
+    void slowDatabase() {
+        MessageEvent event = search.events("page-b", "p2").get(0);
+        MessageHistorySearch slow = mock(MessageHistorySearch.class);
+        when(slow.events("page-b", "p2")).thenReturn(List.of(event));
+        when(slow.related("page-b", "p2", HistoryController.RELATED)).thenThrow(new QueryTimeoutException("slow"));
+        when(slow.events("page-b", "p3")).thenThrow(new QueryTimeoutException("slow"));
+        HistoryController controller = new HistoryController(slow, null, null, auditLog);
+        ExtendedModelMap model = new ExtendedModelMap();
+
+        assertThat(controller.message("page-b", "p2", model, () -> "olga")).isEqualTo("history-message");
+        assertThat(model).containsEntry("events", List.of(event)).containsEntry("relatedFailed", true);
+        assertThatThrownBy(() -> controller.message("page-b", "p3", model, () -> "olga"))
+                .hasMessageContaining("503").hasMessageContaining("took too long");
     }
 
     // T-378 The CSV file has the same messages, and no cell is a formula
@@ -213,7 +278,7 @@ class MessageHistoryPageIT {
     @Test
     void roleAndAuditLog() throws Exception {
         jdbc.update("DELETE FROM OMB_AUDIT_LOG WHERE action LIKE 'history.%'");
-        for (String address : List.of("/history", "/history/message?id=p1", "/history/export")) {
+        for (String address : List.of("/history", "/history/message?route=page-a&id=p1", "/history/export")) {
             mvc.perform(get(address)).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
             mvc.perform(get(address).with(user("vera").roles("VIEWER"))).andExpect(status().isForbidden());
         }
@@ -224,7 +289,7 @@ class MessageHistoryPageIT {
                 .isZero();
 
         open("/history?route=page-a&text=order-1&result=delivered&" + RANGE);
-        open("/history/message?id=p1");
+        open("/history/message?route=page-a&id=p1");
         open("/history/export?" + RANGE);
 
         assertThat(jdbc.queryForList("SELECT username || ' ' || action || ' ' || COALESCE(route_id, '-') || ' '"

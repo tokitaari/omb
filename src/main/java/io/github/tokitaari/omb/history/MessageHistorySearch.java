@@ -79,18 +79,13 @@ public class MessageHistorySearch {
     /**
      * One message that the bridge read one time, with its result and the last action on its dead letter.
      *
-     * @param id       the id of its first record that agrees with the search
-     * @param received the first record that agrees with the search
+     * @param position the first record that agrees with the search
+     * @param received the first record of the message. Usually, this is its receipt
      * @param result   the result
      * @param outcome  the record of the result, or null
      * @param action   the last record of a resend, a deletion or an expiry, or null
      */
-    public record Message(long id, MessageEvent received, Result result, MessageEvent outcome, MessageEvent action) {
-
-        /** The position after this entry. */
-        public Cursor cursor() {
-            return new Cursor(received.at(), id);
-        }
+    public record Message(Cursor position, MessageEvent received, Result result, MessageEvent outcome, MessageEvent action) {
     }
 
     static final int MAX_SEARCHES = 2;
@@ -107,13 +102,20 @@ public class MessageHistorySearch {
     /** A dead letter with an action was dead-lettered, also if the record of that is missing. */
     private static final String RESULT = "COALESCE(r.event, CASE WHEN a.event IS NULL THEN 'none' ELSE 'dead-lettered' END)";
 
-    private static final String MESSAGE_COLUMNS = COLUMNS.formatted("e") + ", " + COLUMNS.formatted("r") + ", "
+    private static final String MESSAGE_COLUMNS = "e.at AS e_at, e.id AS e_id, " + COLUMNS.formatted("b") + ", " + COLUMNS.formatted("r") + ", "
             + COLUMNS.formatted("a") + ", " + RESULT + " AS result";
-    /** The newest result and the newest action of the message. */
+    /** The first record of the message. The search can find a later one, for example for an id at the target. */
+    private static final String FIRST = " JOIN LATERAL (SELECT * FROM OMB_MESSAGE_EVENT x"
+            + " WHERE x.processing_id = e.processing_id AND x.route_id = e.route_id ORDER BY x.id LIMIT 1) b ON TRUE";
+    /**
+     * The newest result and the newest action of the message. If the records of a dead letter are
+     * missing, its action has the processing id of the dead letter. On SMB shares, this is a file name.
+     * Two routes can have the same one, so each query also compares the route.
+     */
     private static final String RECORDS = " LEFT JOIN LATERAL (SELECT * FROM OMB_MESSAGE_EVENT x"
-            + " WHERE x.processing_id = e.processing_id AND x.event IN " + OUTCOMES + " ORDER BY x.id DESC LIMIT 1) r ON TRUE"
+            + " WHERE x.processing_id = e.processing_id AND x.route_id = e.route_id AND x.event IN " + OUTCOMES + " ORDER BY x.id DESC LIMIT 1) r ON TRUE"
             + " LEFT JOIN LATERAL (SELECT * FROM OMB_MESSAGE_EVENT x"
-            + " WHERE x.processing_id = e.processing_id AND x.event IN " + ACTIONS + " ORDER BY x.id DESC LIMIT 1) a ON TRUE";
+            + " WHERE x.processing_id = e.processing_id AND x.route_id = e.route_id AND x.event IN " + ACTIONS + " ORDER BY x.id DESC LIMIT 1) a ON TRUE";
 
     private final JdbcTemplate jdbc;
     private final Semaphore searches = new Semaphore(MAX_SEARCHES, true);
@@ -133,7 +135,7 @@ public class MessageHistorySearch {
     /** The newest messages first, from the position of the cursor or from the newest one. */
     public List<Message> find(Query query, Cursor after, int limit) {
         List<Object> values = new ArrayList<>();
-        String sql = "SELECT " + MESSAGE_COLUMNS + from(query, after, values)
+        String sql = "SELECT " + MESSAGE_COLUMNS + from(FIRST, query, after, values)
                 + " ORDER BY e.at DESC, e.id DESC LIMIT ?";
         values.add(limit);
         return limited(() -> jdbc.query(sql, MessageHistorySearch::message, values.toArray()));
@@ -142,34 +144,36 @@ public class MessageHistorySearch {
     /** The number of messages. It stops to count at the limit. */
     public int count(Query query, int limit) {
         List<Object> values = new ArrayList<>();
-        String sql = "SELECT COUNT(*) FROM (SELECT 1" + from(query, null, values) + " LIMIT ?) found";
+        String sql = "SELECT COUNT(*) FROM (SELECT 1" + from("", query, null, values) + " LIMIT ?) found";
         values.add(limit);
         Integer count = limited(() -> jdbc.queryForObject(sql, Integer.class, values.toArray()));
         return count == null ? 0 : count;
     }
 
     /** All records of one message in their sequence. */
-    public List<MessageEvent> events(String processingId) {
+    public List<MessageEvent> events(String routeId, String processingId) {
         return limited(() -> jdbc.query("SELECT " + COLUMNS.formatted("e") + " FROM OMB_MESSAGE_EVENT e"
-                + " WHERE e.processing_id = ? ORDER BY e.id", (rs, row) -> event(rs, "e"), processingId));
+                + " WHERE e.processing_id = ? AND e.route_id = ? ORDER BY e.id", (rs, row) -> event(rs, "e"),
+                processingId, routeId));
     }
 
     /**
      * Other messages with the same id: the next or the previous route, a resent dead letter, a
      * duplicate or a second delivery after a crash. The oldest one comes first.
      */
-    public List<Message> related(String processingId, int limit) {
+    public List<Message> related(String routeId, String processingId, int limit) {
         // The same id at the target is not sufficient, because a target can have a fixed file name.
         return limited(() -> jdbc.query("WITH own AS (SELECT message_id, target_message_id FROM OMB_MESSAGE_EVENT"
-                        + " WHERE processing_id = ?), other AS ("
-                        + "SELECT o.processing_id FROM OMB_MESSAGE_EVENT o JOIN own ON o.message_id = own.message_id"
-                        + " UNION SELECT o.processing_id FROM OMB_MESSAGE_EVENT o JOIN own ON o.message_id = own.target_message_id"
-                        + " UNION SELECT o.processing_id FROM OMB_MESSAGE_EVENT o JOIN own ON o.target_message_id = own.message_id)"
-                        + " SELECT " + MESSAGE_COLUMNS + " FROM OMB_MESSAGE_EVENT e" + RECORDS
-                        + " WHERE e.processing_id IN (SELECT processing_id FROM other) AND e.processing_id <> ?"
+                        + " WHERE processing_id = ? AND route_id = ?), other AS ("
+                        + "SELECT o.processing_id, o.route_id FROM OMB_MESSAGE_EVENT o JOIN own ON o.message_id = own.message_id"
+                        + " UNION SELECT o.processing_id, o.route_id FROM OMB_MESSAGE_EVENT o JOIN own ON o.message_id = own.target_message_id"
+                        + " UNION SELECT o.processing_id, o.route_id FROM OMB_MESSAGE_EVENT o JOIN own ON o.target_message_id = own.message_id)"
+                        + " SELECT " + MESSAGE_COLUMNS + " FROM OMB_MESSAGE_EVENT e" + FIRST + RECORDS
+                        + " WHERE (e.processing_id, e.route_id) IN (SELECT processing_id, route_id FROM other)"
+                        + " AND (e.processing_id, e.route_id) <> (?, ?)"
                         + " AND NOT EXISTS (SELECT 1 FROM OMB_MESSAGE_EVENT f WHERE f.processing_id = e.processing_id"
-                        + " AND f.id < e.id) ORDER BY e.id LIMIT ?",
-                MessageHistorySearch::message, processingId, processingId, limit));
+                        + " AND f.route_id = e.route_id AND f.id < e.id) ORDER BY e.id LIMIT ?",
+                MessageHistorySearch::message, processingId, routeId, processingId, routeId, limit));
     }
 
     /** The routes that have records, also routes that do not exist any more. */
@@ -183,17 +187,17 @@ public class MessageHistorySearch {
     }
 
     /** One row for each message: its first record that agrees with the search. */
-    private static String from(Query query, Cursor after, List<Object> values) {
-        StringBuilder sql = new StringBuilder(" FROM OMB_MESSAGE_EVENT e").append(RECORDS).append(" WHERE ");
+    private static String from(String join, Query query, Cursor after, List<Object> values) {
+        StringBuilder sql = new StringBuilder(" FROM OMB_MESSAGE_EVENT e").append(join).append(RECORDS).append(" WHERE ");
         sql.append(conditions("e", query, values));
         if (query.results().equals(Set.of(Result.NONE))) {
             // Such a message has only the record of its receipt.
             sql.append(" AND e.event = 'received' AND NOT EXISTS (SELECT 1 FROM OMB_MESSAGE_EVENT s"
-                    + " WHERE s.processing_id = e.processing_id AND s.event <> 'received')");
+                    + " WHERE s.processing_id = e.processing_id AND s.route_id = e.route_id AND s.event <> 'received')");
         } else {
             // OFFSET 0 keeps this a lookup for each row. A join reads all records for each page.
             sql.append(" AND NOT EXISTS (SELECT 1 FROM OMB_MESSAGE_EVENT f WHERE f.processing_id = e.processing_id"
-                    + " AND f.id < e.id AND ").append(conditions("f", query, values)).append(" OFFSET 0)");
+                    + " AND f.route_id = e.route_id AND f.id < e.id AND ").append(conditions("f", query, values)).append(" OFFSET 0)");
         }
         if (after != null) {
             sql.append(" AND e.at <= ? AND (e.at, e.id) < (?, ?)");
@@ -219,7 +223,8 @@ public class MessageHistorySearch {
             // The record of the dead letter itself can be missing.
             events.addAll(List.of("resent", "deleted", "expired"));
         }
-        sql.append(" AND e.processing_id IN (SELECT s.processing_id FROM OMB_MESSAGE_EVENT s WHERE s.event IN (")
+        sql.append(" AND (e.processing_id, e.route_id) IN (SELECT s.processing_id, s.route_id FROM OMB_MESSAGE_EVENT s"
+                + " WHERE s.event IN (")
                 .append(String.join(", ", Collections.nCopies(events.size(), "?"))).append(")");
         values.addAll(events);
         if (query.routeId() != null) {
@@ -241,7 +246,7 @@ public class MessageHistorySearch {
             sql.append(" AND (%1$s.message_id ILIKE ? OR %1$s.target_message_id ILIKE ?"
                     + " OR %1$s.correlation_id ILIKE ? OR %1$s.dead_letter_id ILIKE ?)");
             // The characters % and _ have no special meaning for the user.
-            String pattern = "%" + query.text().replace("\u0000", "").replace("\\", "\\\\").replace("%", "\\%")
+            String pattern = "%" + query.text().replace("\\", "\\\\").replace("%", "\\%")
                     .replace("_", "\\_") + "%";
             values.addAll(Collections.nCopies(4, pattern));
         }
@@ -265,7 +270,7 @@ public class MessageHistorySearch {
     }
 
     private static Message message(ResultSet rs, int row) throws SQLException {
-        return new Message(rs.getLong("e_id"), event(rs, "e"), Result.of(rs.getString("result")),
+        return new Message(new Cursor(rs.getTimestamp("e_at").toInstant(), rs.getLong("e_id")), event(rs, "b"), Result.of(rs.getString("result")),
                 event(rs, "r"), event(rs, "a"));
     }
 

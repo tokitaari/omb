@@ -728,7 +728,11 @@ legal proof. For that, send the records to a SIEM with `omb.message-history.log`
 ### Search page
 
 - The page *Message history* shows 100 messages at a time, the newest first. The time of a message is
-  the time of its first record in the time range.
+  the time of its first record, usually its receipt.
+- The filters for time and text apply to each record of a message. Thus a search also finds a message
+  through a later record, for example through its resend. The sequence of the list follows the first
+  record that agrees with the filters.
+- In the CSV file, `received_utc` is empty if the record of the receipt is missing.
 - The search text finds a part of `message_id`, `target_message_id`, `correlation_id` or
   `dead_letter_id`. Capital letters and small letters are equal.
 - A deleted route stays in the list while the bridge has records of it.

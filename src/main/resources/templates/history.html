@@ -45,7 +45,7 @@
       <tr th:each="m : ${messages}">
         <td class="time" th:text="${#temporals.format(m.received.at, 'yyyy-MM-dd HH:mm:ss', 'UTC')}">time</td>
         <td th:text="${m.received.routeId}">route</td>
-        <td><a th:href="@{/history/message(id=${m.received.processingId})}"><code th:text="${m.received.messageId ?: 'unknown'}">id</code></a>
+        <td><a th:href="@{/history/message(route=${m.received.routeId},id=${m.received.processingId})}"><code th:text="${m.received.messageId ?: 'unknown'}">id</code></a>
           <span class="sub" th:if="${m.received.correlationId}">Correlation ID <code th:text="${m.received.correlationId}">id</code></span></td>
         <td><code th:text="${m.received.source}">source</code></td>
         <td><code th:text="${m.outcome?.target}">target</code></td>
