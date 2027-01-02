@@ -57,7 +57,8 @@ class DocsStyleTest {
     private static final Pattern COMMENT = Pattern.compile("(?s)<!--.*?-->");
     private static final Pattern CODE_SPAN = Pattern.compile("`[^`\\n]+`");
     private static final Pattern LINK = Pattern.compile("\\[([^\\]]*)\\]\\(([^)\\s]+)\\)");
-    private static final Pattern PICTURE = Pattern.compile("!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)");
+    private static final Pattern PICTURE = Pattern.compile("!\\[([^\\]]*)\\]\\(\\s*([^)\\s]+)[^)]*\\)");
+    private static final Pattern REFERENCE_PICTURE = Pattern.compile("!\\[[^\\]]*\\]\\[[^\\]]*\\]");
     private static final Pattern HEADING = Pattern.compile("^#{1,6}\\s+(.*)$");
 
     @Test
@@ -92,14 +93,7 @@ class DocsStyleTest {
         List<String> problems = new ArrayList<>();
         Set<Path> shown = new HashSet<>();
         for (Path doc : allMarkdownFiles()) {
-            String text = COMMENT.matcher(FENCE.matcher(Files.readString(doc)).replaceAll("")).replaceAll("");
-            Matcher picture = PICTURE.matcher(CODE_SPAN.matcher(text).replaceAll(""));
-            while (picture.find()) {
-                shown.add(doc.resolveSibling(picture.group(2)).normalize());
-                if (picture.group(1).isBlank()) {
-                    problems.add(doc + ": " + picture.group(2) + " has no alternative text");
-                }
-            }
+            problems.addAll(pictureProblems(doc, Files.readString(doc), shown));
         }
         try (Stream<Path> pictures = Files.list(Path.of("docs/images"))) {
             pictures.filter(p -> !shown.contains(p)).sorted()
@@ -108,6 +102,44 @@ class DocsStyleTest {
 
         assertThat(shown).isNotEmpty();
         assertThat(problems).isEmpty();
+    }
+
+    @Test
+    void thePictureCheckFindsEachFormWithoutAlternativeText() {
+        // Guards the check above, as for the sentence splitter.
+        Set<Path> shown = new HashSet<>();
+
+        List<String> problems = pictureProblems(Path.of("docs/a.md"), String.join("\n",
+                "![](images/a.png)", "![ ](images/b.png )", "![](images/c.png \"A title\")",
+                "![Good](images/d.png )", "![Good][overview]", "`![](images/code.png)`"), shown);
+
+        assertThat(problems).containsExactly(
+                "docs/a.md: images/a.png has no alternative text",
+                "docs/a.md: images/b.png has no alternative text",
+                "docs/a.md: images/c.png has no alternative text",
+                "docs/a.md: ![Good][overview] must be a picture with its path in the same line");
+        assertThat(shown).extracting(Path::toString).containsExactlyInAnyOrder(
+                "docs/images/a.png", "docs/images/b.png", "docs/images/c.png", "docs/images/d.png");
+    }
+
+    /** Adds the pictures of a document to {@code shown} and returns the problems of these pictures. */
+    private static List<String> pictureProblems(Path doc, String markdown, Set<Path> shown) {
+        List<String> problems = new ArrayList<>();
+        String text = CODE_SPAN.matcher(COMMENT.matcher(FENCE.matcher(markdown).replaceAll("")).replaceAll(""))
+                .replaceAll("");
+        Matcher picture = PICTURE.matcher(text);
+        while (picture.find()) {
+            shown.add(doc.resolveSibling(picture.group(2)).normalize());
+            if (picture.group(1).isBlank()) {
+                problems.add(doc + ": " + picture.group(2) + " has no alternative text");
+            }
+        }
+        // The guides use only inline pictures. The checks here and in T-223 do not read references.
+        Matcher reference = REFERENCE_PICTURE.matcher(text);
+        while (reference.find()) {
+            problems.add(doc + ": " + reference.group() + " must be a picture with its path in the same line");
+        }
+        return problems;
     }
 
     @Test
