@@ -54,7 +54,7 @@ public record SftpConnection(String host, Integer port, String username, String 
     }
 
     /** Text in a value that Camel replaces or reads as a reference, also in {@code RAW(...)}. */
-    private static final Pattern CAMEL_REFERENCE = Pattern.compile("\\{\\{|\\$simple\\{|^#[A-Za-z]+:");
+    private static final Pattern CAMEL_REFERENCE = Pattern.compile("\\{\\{|\\$simple\\{|^#[A-Za-z]+[:(]|^#autowired$");
 
     /**
      * Camel gets these values in a URI, and it cannot take each text there. The route and the connection test

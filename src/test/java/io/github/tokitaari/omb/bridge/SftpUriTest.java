@@ -36,7 +36,8 @@ class SftpUriTest {
                         org.apache.camel.component.file.GenericFileEndpoint.class).getConfiguration();
                 assertThat(configuration.getPassword()).isEqualTo(password);
             }
-            for (String password : new String[] {"a{{x}}b", "a{{b", "a{{?x}}", "$simple{1}", "#bean:x", "a)&b}&c"}) {
+            for (String password : new String[] {"a{{x}}b", "a{{b", "a{{?x}}", "$simple{1}", "#bean:x",
+                    "#valueAs(java.lang.String):changed", "#autowired", "a)&b}&c"}) {
                 assertThatThrownBy(() -> SftpUri.of(connection(password), endpoint, camel)).as(password)
                         .hasMessageStartingWith("the sftp password ").hasMessageNotContaining(password);
                 // The connection test uses this class. It must not accept a password that the route refuses.

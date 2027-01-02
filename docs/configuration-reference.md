@@ -602,9 +602,13 @@ omb:
 
 If a connection has a private key and a password, the bridge tries the key first.
 
-A user name, a password or a key file name cannot contain `{{` or `$simple{`, and it cannot start with text such as
-`#bean:`. Some combinations of `)`, `}` and `&` are also not possible. The route and the connection test then show an
-error.
+These rules apply to a user name, a password and a key file name:
+
+- The value cannot contain `{{` or `$simple{`.
+- It cannot start with text such as `#bean:` or `#valueAs(`.
+- Some combinations of `)`, `}` and `&` are not possible.
+
+If a value is not possible, the route and the connection test show an error.
 
 ### Host key of the server
 
@@ -618,8 +622,15 @@ computer can take the place of the server and read the files and the password.
 3. Write the type and the key into `host-key`, without the host name.
 
 When the operator changes the key, put the new key next to the old key before the change. If the
-server has an unknown key, its routes wait, and no file is lost. The log and the connection test
-show the fingerprint of the new key.
+server has an unknown key, the bridge does not connect, and no file is lost:
+
+- A route from this server waits. The files stay on the server.
+- A route to this server tries again. After the last retry (`max-redeliveries`), the message goes to the
+  dead-letter endpoint. Correct `host-key`, examine the dead letters and resend them.
+
+The log and the connection test show the fingerprint of the new key, if its type is the same as before.
+If the server has only keys of a different type, they show an error without a fingerprint. Then get the
+new key as in step 1, and compare it with the operator.
 
 ### Directories
 
