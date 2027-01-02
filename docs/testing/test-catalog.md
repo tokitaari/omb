@@ -3019,6 +3019,7 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 - A longer freeze: the bridge ended the connection after 46 seconds. A new file arrived 2 seconds after the freeze.
 - Web UI: the form, the connection test with a wrong host key, and the resend of a dead letter passed.
 - Container image: a login with an encrypted Ed25519 key and the transfer of a file passed.
+- Login with only a private key (2027-01-02): the user had no password on the server. The bridge moved 3 files, and the log of the server showed `Accepted publickey`. With a different key, the connection test failed.
 
 ### T-404 Dead letters in a folder with each file name and content
 - Classes: `bridge.SftpBridgeIT` (`handlesDeadLettersWithEachFileNameAndContent`, `parksAFileOnAnSmbShareThatDoesNotAllowItsName`, `doesNotShowTheTargetOfALinkInTheDeadLetterFolder`) and `bridge.SftpUriTest`.

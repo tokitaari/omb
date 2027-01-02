@@ -211,10 +211,20 @@ For all keys, refer to the configuration reference:
    - On Linux, copy the file: `sudo install -m 0644 id_ed25519 /etc/omb/tls/`. Then restart the bridge. Its path in the
      configuration is `/config/tls/id_ed25519`. With Ansible, use `omb_tls_files`.
    - Add the password of the key as in step 2, for example `OMB_SFTP_PARTNER_PRIVATE_KEY_PASSWORD`.
-4. Add the connection under `omb.sftp.<name>`, in the configuration file or in the web UI.
+4. Add the connection under `omb.sftp.<name>`, in the configuration file or in the web UI. This example signs in
+   with a private key:
+
+   ![SFTP connection form with a private key](images/ui-sftp-connection.png)
+
 5. Add routes with `type: sftp` and `connection: partner`. In the web UI, they stay in the draft.
-6. Click *Test connections* on the page *Configuration*. The test uses only the connections of routes. If
-   the host key is incorrect, it shows the fingerprint that the server has.
+6. Click *Test connections* on the page *Configuration*. The test uses only the connections of routes:
+
+   ![Connection test with a correct login](images/ui-sftp-test.png)
+
+   If the host key is incorrect, the test shows the fingerprint that the server has:
+
+   ![Connection test with an incorrect host key](images/ui-sftp-host-key.png)
+
 7. In the web UI, apply the draft.
 
 CAUTION: On Linux, all users of the host can read the files in `/etc/omb/tls`. Thus always use a private
