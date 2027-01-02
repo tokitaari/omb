@@ -3010,3 +3010,11 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 ### T-402 SFTP in the configuration editor
 - Class: `configstore.ConfigEditorIT`, `sftpConnectionsAndEndpointsCanBeEditedWithTheForms`.
 - Expected: the forms add, change and remove a connection and a route. A connection without `host-key` shows an error and keeps the other fields.
+
+### T-403 Live check: SFTP servers
+- Setup: the packaged bridge in database mode, and the SFTP server of `docker-compose.yml`. Each route reads and writes on the server.
+- Load: 300 files, with three files in each second of the file time. The server was frozen for 55 seconds after 36 files.
+- Result: passed. The bridge continued 4 seconds after the freeze at the latest. All 300 files arrived one time and in order.
+- A longer freeze: the bridge ended the connection after 46 seconds. A new file arrived 2 seconds after the freeze.
+- Web UI: the form, the connection test with a wrong host key, and the resend of a dead letter passed.
+- Container image: a login with an encrypted Ed25519 key and the transfer of a file passed.

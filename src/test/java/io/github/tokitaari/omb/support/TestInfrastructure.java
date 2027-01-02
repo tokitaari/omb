@@ -54,6 +54,8 @@ public final class TestInfrastructure {
 
     public static final PostgreSQLContainer POSTGRES =
             new PostgreSQLContainer(DockerImageName.parse("postgres:18.7"))
+                    // Spring keeps the contexts of the test classes, each with 10 connections. The default is 100.
+                    .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300")
                     .withDatabaseName("omb")
                     .withUsername("omb")
                     .withPassword("omb-secret");
