@@ -2981,7 +2981,7 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 ### T-395 SFTP target
 - Class: `bridge.SftpBridgeIT`, `writesFilesAndParksAFileNameThatLeavesTheDirectory`.
 - Expected: the bridge writes into an absolute directory with special characters, and it replaces a file with the same name. A file name with `..` goes to the dead-letter directory immediately.
-- First run: failed. The component of Camel made the absolute path relative, and the files went to a wrong folder. The list of host key algorithms also applied to the key of the user, so the login with a key failed.
+- First run: failed. The component of Camel made the absolute path relative, and the files went to a wrong folder. The list of host key algorithms also applied to the key of the user, so the login with a key failed. Later, the review of the pull request found that a directory name with `{` or `|` stopped the route. The test now uses such a name.
 
 ### T-396 Dead letters on an SFTP server
 - Class: `bridge.SftpBridgeIT`, `parksFilesAndResendsThemToTheSource`.

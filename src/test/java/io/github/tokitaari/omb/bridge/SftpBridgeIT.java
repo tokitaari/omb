@@ -49,7 +49,7 @@ import org.springframework.test.context.DynamicPropertySource;
         "omb.routes[1].source.queue=omb.sftp.in",
         "omb.routes[1].target.type=sftp",
         "omb.routes[1].target.connection=bykey",
-        "omb.routes[1].target.directory=/home/omb/out box/ä #1%",
+        "omb.routes[1].target.directory=/home/omb/out box/ä #1% {a}|^[b]`+",
         "omb.routes[1].target.file-name=$simple{header.name}",
         "omb.routes[1].redelivery.max-redeliveries=0",
         "omb.routes[1].dead-letter.type=sftp",
@@ -161,12 +161,12 @@ class SftpBridgeIT {
     void writesFilesAndParksAFileNameThatLeavesTheDirectory() {
         brokers.publishToRabbitWithHeaders("omb.sftp.in", "one", Map.of("name", "sub:1/a b.txt"));
         await().atMost(Duration.ofSeconds(20)).until(
-                () -> SftpServer.files("out box/ä #1%").equals(List.of("sub:1/a b.txt")));
-        assertThat(SftpServer.read("out box/ä #1%/sub:1", "a b.txt")).isEqualTo("one");
+                () -> SftpServer.files("out box/ä #1% {a}|^[b]`+").equals(List.of("sub:1/a b.txt")));
+        assertThat(SftpServer.read("out box/ä #1% {a}|^[b]`+/sub:1", "a b.txt")).isEqualTo("one");
         // The same name again replaces the file.
         brokers.publishToRabbitWithHeaders("omb.sftp.in", "two", Map.of("name", "sub:1/a b.txt"));
         await().atMost(Duration.ofSeconds(20)).ignoreExceptions().until(
-                () -> SftpServer.read("out box/ä #1%/sub:1", "a b.txt").equals("two"));
+                () -> SftpServer.read("out box/ä #1% {a}|^[b]`+/sub:1", "a b.txt").equals("two"));
 
         brokers.publishToRabbitWithHeaders("omb.sftp.in", "bad", Map.of("name", "../../escape.txt"));
         await().atMost(Duration.ofSeconds(20)).until(() -> deadLetters.list("sftp-out", 10).size() == 1);
@@ -210,7 +210,7 @@ class SftpBridgeIT {
         assertThat(checks).filteredOn(c -> c.route().equals("sftp-out") && c.role().equals("target"))
                 .singleElement().satisfies(check -> {
                     assertThat(check.ok()).isTrue();
-                    assertThat(check.endpoint()).isEqualTo("sftp:bykey:/home/omb/out box/ä #1%");
+                    assertThat(check.endpoint()).isEqualTo("sftp:bykey:/home/omb/out box/ä #1% {a}|^[b]`+");
                 });
     }
 

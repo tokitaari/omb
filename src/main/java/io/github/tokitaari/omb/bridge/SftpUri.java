@@ -48,9 +48,14 @@ final class SftpUri {
         return uri.toString();
     }
 
-    /** The path in a URI: only the characters that have a meaning in a URI are encoded. */
+    /** The path in a URI: each ASCII character that a URI path cannot have is encoded. */
     private static String path(String directory) {
-        return directory.replace("%", "%25").replace("?", "%3F").replace("#", "%23").replace(" ", "%20");
+        StringBuilder path = new StringBuilder();
+        directory.chars().forEach(c -> {
+            boolean allowed = c > 127 || Character.isLetterOrDigit(c) || "/-._~!$&'()*+,;=:@".indexOf(c) >= 0;
+            path.append(allowed ? String.valueOf((char) c) : "%%%02X".formatted(c));
+        });
+        return path.toString();
     }
 
     /** A value that Camel does not decode. Camel looks for the end of the value, so the value must not have it. */
