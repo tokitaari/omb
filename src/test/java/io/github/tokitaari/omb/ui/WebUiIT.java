@@ -210,10 +210,10 @@ class WebUiIT {
         assertThat(page).contains("keep me", "drop me", "unroutable", parked.get(0).id());
 
         brokers.declareRabbitQueue("omb.ui.out");
-        mvc.perform(post("/routes/ui-rabbit/dead-letters/{id}/resend", parked.get(0).id())
+        mvc.perform(post("/routes/ui-rabbit/dead-letters/resend?id={id}", parked.get(0).id())
                         .with(csrf()).with(user("olga").roles("OPERATOR")))
                 .andExpect(status().is3xxRedirection());
-        mvc.perform(post("/routes/ui-rabbit/dead-letters/{id}/delete", parked.get(1).id())
+        mvc.perform(post("/routes/ui-rabbit/dead-letters/delete?id={id}", parked.get(1).id())
                         .with(csrf()).with(user("olga").roles("OPERATOR")))
                 .andExpect(status().is3xxRedirection());
 

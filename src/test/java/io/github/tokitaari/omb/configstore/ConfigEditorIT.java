@@ -148,7 +148,7 @@ class ConfigEditorIT {
                 added.indexOf("spellcheck=\"false\">") + 19, added.indexOf("</textarea>")));
 
         assertThat(html(draft("/config/draft/sftp-form", draft).param("name", "partner")))
-                .contains("SFTP connection partner", "value=\"/keys/id\"", key);
+                .contains("SFTP connection partner", "value=\"/keys/id\"", key + "</textarea>");
         assertThat(html(draft("/config/draft/route-form", draft)))
                 .contains("<option value=\"sftp\">sftp</option>", "<option value=\"partner\">partner</option>");
         String route = html(draft("/config/draft/route", draft).param("originalId", "")

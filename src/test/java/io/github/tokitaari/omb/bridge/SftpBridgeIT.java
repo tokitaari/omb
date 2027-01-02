@@ -2,6 +2,8 @@ package io.github.tokitaari.omb.bridge;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -33,7 +35,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * Routes with SFTP sources, targets and dead letters at a real OpenSSH server. See
- * docs/testing/test-catalog.md (T-394 to T-400).
+ * docs/testing/test-catalog.md (T-394 to T-400, T-404).
  */
 @SpringBootTest(properties = {
         "omb.routes[0].id=sftp-in",
@@ -55,6 +57,7 @@ import org.springframework.test.context.DynamicPropertySource;
         "omb.routes[1].dead-letter.type=sftp",
         "omb.routes[1].dead-letter.connection=partner",
         "omb.routes[1].dead-letter.directory=errors-out",
+        "omb.routes[1].dead-letter.file-name=$simple{header.name}",
         // The target queue does not exist at first, so each file becomes a dead letter.
         "omb.routes[2].id=sftp-failing",
         "omb.routes[2].source.type=sftp",
@@ -76,6 +79,12 @@ import org.springframework.test.context.DynamicPropertySource;
         "omb.routes[3].source.directory=impostor",
         "omb.routes[3].target.type=rabbitmq",
         "omb.routes[3].target.queue=omb.sftp.out",
+        "omb.routes[5].id=sftp-file-as-directory",
+        "omb.routes[5].source.type=sftp",
+        "omb.routes[5].source.connection=partner",
+        "omb.routes[5].source.directory=impostor/secret.txt",
+        "omb.routes[5].target.type=rabbitmq",
+        "omb.routes[5].target.queue=omb.sftp.out",
         "omb.routes[4].id=sftp-to-smb",
         "omb.routes[4].source.type=sftp",
         "omb.routes[4].source.connection=partner",
@@ -85,10 +94,14 @@ import org.springframework.test.context.DynamicPropertySource;
         "omb.routes[4].target.directory=from-sftp",
         "omb.done-retention.initial-delay=1h"
 })
+@org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 @DirtiesContext
 class SftpBridgeIT {
 
     private static BrokerClient brokers;
+
+    @Autowired
+    org.springframework.test.web.servlet.MockMvc mvc;
 
     @Autowired
     DeadLetterService deadLetters;
@@ -172,6 +185,8 @@ class SftpBridgeIT {
         await().atMost(Duration.ofSeconds(20)).until(() -> deadLetters.list("sftp-out", 10).size() == 1);
         DeadLetter parked = deadLetters.list("sftp-out", 10).get(0);
         assertThat(parked.bodyText()).isEqualTo("bad");
+        // A dead letter is always directly in its directory.
+        assertThat(parked.id()).isEqualTo("_.._.._escape.txt");
         deadLetters.delete("sftp-out", parked.id(), "ada");
         assertThat(deadLetters.list("sftp-out", 10)).isEmpty();
         assertThat(SftpServer.files("errors-out")).isEmpty();
@@ -184,7 +199,7 @@ class SftpBridgeIT {
         Instant old = Instant.now().minusSeconds(600);
         SftpServer.write("failing in", "order 1.xml", "<o/>", old);
         await().atMost(Duration.ofSeconds(20)).until(() -> deadLetters.list("sftp-failing", 10).size() == 1);
-        assertThat(SftpServer.files("failing in")).isEmpty();
+        await().atMost(Duration.ofSeconds(20)).until(() -> SftpServer.files("failing in").isEmpty());
         assertThat(deadLetters.find("sftp-failing", "order 1.xml").bodyText()).isEqualTo("<o/>");
 
         brokers.declareRabbitQueue("omb.sftp.late");
@@ -192,6 +207,41 @@ class SftpBridgeIT {
         assertThat(brokers.receiveFromRabbit("omb.sftp.late", 1, 20_000)).containsExactly("<o/>");
         assertThat(deadLetters.list("sftp-failing", 10)).isEmpty();
         assertThat(SftpServer.files("errors")).isEmpty();
+        brokers.deleteRabbitQueue("omb.sftp.late");
+    }
+
+    /** T-404 */
+    @Test
+    void handlesDeadLettersWithEachFileNameAndContent() throws Exception {
+        // Not valid UTF-8, so a conversion to text changes it.
+        SftpServer.run("cd /home/omb && mkdir -p 'failing in' && printf 'PK\\303\\050\\377' > .b && chown -R omb . && mv .b \"$1\"",
+                "failing in/position-1 ä?;100%.zip");
+        await().atMost(Duration.ofSeconds(20)).until(() -> deadLetters.list("sftp-failing", 10).size() == 1);
+        DeadLetter parked = deadLetters.find("sftp-failing", "position-1 ä?;100%.zip");
+        assertThat(parked.text()).isFalse();
+        // The link of the page works for this name.
+        String page = mvc.perform(get("/routes/sftp-failing/dead-letters").with(user("olga").roles("OPERATOR")))
+                .andReturn().getResponse().getContentAsString();
+        var link = java.util.regex.Pattern.compile("href=\"([^\"]*/content[^\"]*)\"").matcher(page);
+        assertThat(link.find()).isTrue();
+        assertThat(mvc.perform(get(java.net.URI.create(link.group(1).replace("&amp;", "&")))
+                .with(user("olga").roles("OPERATOR"))).andReturn().getResponse().getContentAsByteArray())
+                .isEqualTo(parked.body());
+
+        brokers.declareRabbitQueue("omb.sftp.late");
+        deadLetters.resend("sftp-failing", parked.id(), "ada");
+        assertThat(brokers.receiveBytesFromRabbit("omb.sftp.late", 20_000))
+                .isEqualTo(new byte[] {'P', 'K', (byte) 0xC3, 0x28, (byte) 0xFF});
+        brokers.deleteRabbitQueue("omb.sftp.late");
+
+        SftpServer.write("failing in", "position-2?.xml", "x", Instant.now().minusSeconds(600));
+        await().atMost(Duration.ofSeconds(20)).until(() -> deadLetters.list("sftp-failing", 10).size() == 1);
+        assertThat(deadLetters.expire("sftp-failing", Instant.now().plusSeconds(60))).isEqualTo(1);
+        assertThat(SftpServer.files("errors")).isEmpty();
+        for (String bad : List.of("../in/x", "a/b", ".hidden", "..", "a\\b", " ")) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> deadLetters.find("sftp-failing", bad))
+                    .as(bad).hasMessage("invalid dead-letter id");
+        }
     }
 
     /** T-397 */
@@ -206,6 +256,11 @@ class SftpBridgeIT {
                 .singleElement().satisfies(check -> {
                     assertThat(check.ok()).isFalse();
                     assertThat(check.detail()).contains("SHA256:", "Ask the operator of the server");
+                });
+        assertThat(checks).filteredOn(c -> c.route().equals("sftp-file-as-directory") && c.role().equals("source"))
+                .singleElement().satisfies(check -> {
+                    assertThat(check.ok()).isFalse();
+                    assertThat(check.detail()).contains("is a file, not a directory");
                 });
         assertThat(checks).filteredOn(c -> c.route().equals("sftp-out") && c.role().equals("target"))
                 .singleElement().satisfies(check -> {

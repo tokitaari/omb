@@ -243,15 +243,15 @@ class DeadLetterScenario(Stoppable):
         while idle_rounds < 3:
             page = timed(self.log, "operator", "GET /routes/*/dead-letters",
                          lambda: self.s.get(self.base + "/routes/%s/dead-letters" % self.ROUTE, timeout=60))
-            ids = re.findall(r'/routes/%s/dead-letters/([^/"]+)/resend' % re.escape(self.ROUTE), page.text) if page else []
+            ids = re.findall(r'/routes/%s/dead-letters/resend\?id=([^&"]+)"' % re.escape(self.ROUTE), page.text) if page else []
             if not ids:
                 idle_rounds += 1
                 time.sleep(5)
                 continue
             idle_rounds = 0
             for dead_letter in ids:
-                response = timed(self.log, "operator", "POST /routes/*/dead-letters/*/resend", lambda: self.s.post(
-                    self.base + "/routes/%s/dead-letters/%s/resend" % (self.ROUTE, dead_letter),
+                response = timed(self.log, "operator", "POST /routes/*/dead-letters/resend", lambda: self.s.post(
+                    self.base + "/routes/%s/dead-letters/resend?id=%s" % (self.ROUTE, dead_letter),
                     allow_redirects=False, timeout=60), ok=(302,))
                 if response is not None and "error" not in response.headers.get("Location", ""):
                     self.resent.append(dead_letter)

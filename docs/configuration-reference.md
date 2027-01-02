@@ -793,7 +793,7 @@ The other columns:
 The records never contain the message body, the headers or the text of an error. An error text can
 contain a part of the message. File names and correlation ids can contain personal data.
 
-A dead letter on an SMB share or an SFTP server has its file name as id. If two dead letters have the same file name,
+A dead letter on an SMB share or an SFTP server has its file name as id. It is always directly in the dead-letter directory: the bridge writes `_` in place of each `/` in the name. If two dead letters have the same file name,
 the second one overwrites the first one. If the bridge then fails to write the record of the second
 one, a resend or a deletion shows the ids of the first one. To prevent this, use a unique
 `file-name` for the dead letters.

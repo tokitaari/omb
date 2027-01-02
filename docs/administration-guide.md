@@ -212,9 +212,10 @@ For all keys, refer to the configuration reference:
      configuration is `/config/tls/id_ed25519`. With Ansible, use `omb_tls_files`.
    - Add the password of the key as in step 2, for example `OMB_SFTP_PARTNER_PRIVATE_KEY_PASSWORD`.
 4. Add the connection under `omb.sftp.<name>`, in the configuration file or in the web UI.
-5. Click *Test connections* on the page *Configuration*. If the host key is incorrect, the test shows
-   the fingerprint that the server has.
-6. Add routes with `type: sftp` and `connection: partner`.
+5. Add routes with `type: sftp` and `connection: partner`. In the web UI, they stay in the draft.
+6. Click *Test connections* on the page *Configuration*. The test uses only the connections of routes. If
+   the host key is incorrect, it shows the fingerprint that the server has.
+7. In the web UI, apply the draft.
 
 CAUTION: On Linux, all users of the host can read the files in `/etc/omb/tls`. Thus always use a private
 key with a password.

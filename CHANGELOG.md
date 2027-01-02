@@ -67,6 +67,13 @@ change.
 - `omb-install status` shows the address of the web UI (#97).
 
 ### Fixed
+- The bridge can resend, download and delete each dead letter in a folder (#102). Before, it listed a file with a
+  name such as `ä.xml` or `order?.xml`, but refused these actions.
+- A resend from a dead-letter folder does not change a binary file (#102). Before, the bridge changed all content
+  that was not valid UTF-8, for example in a ZIP file.
+- A dead letter is always directly in its dead-letter folder (#102). Before, a `file-name` with a `/` put it into
+  another folder, and the web UI did not show it. The bridge now writes `_` in place of `/`.
+- The retention also deletes dead-letter files with a name that starts with `position-` (#102).
 - On Linux, a run of the installer that stopped before the restart of the bridge left the old configuration
   active (#96). The next run saw no change and reported success. It now restarts the bridge.
 - After a failed run, the installer on Linux left the password of a removed connection on the host (#96).

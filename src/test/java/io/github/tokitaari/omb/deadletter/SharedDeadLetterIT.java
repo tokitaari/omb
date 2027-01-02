@@ -187,7 +187,7 @@ class SharedDeadLetterIT {
                 "1 message in this queue belongs to none of these routes").doesNotContain("mq-b1");
 
         // Through the web UI as well, another route's dead letter is not found.
-        mvc.perform(post("/routes/sh-mq-a/dead-letters/{id}/delete", b.id())
+        mvc.perform(post("/routes/sh-mq-a/dead-letters/delete?id={id}", b.id())
                         .with(csrf()).with(user("olga").roles("OPERATOR")))
                 .andExpect(status().is3xxRedirection());
         assertThat(deadLetters.list("sh-mq-b", 10)).hasSize(1);

@@ -25,7 +25,7 @@ final class SftpUri {
         if (camel.getRegistry().lookupByName(checkName) == null) {
             camel.getRegistry().bind(checkName, check);
         }
-        StringBuilder uri = new StringBuilder("mina-sftp:").append(connection.host()).append(':')
+        StringBuilder uri = new StringBuilder("mina-sftp:").append(host(connection.host())).append(':')
                 .append(connection.port()).append('/').append(path(SftpPaths.normalize(endpoint.directory())))
                 .append("?username=").append(raw(connection.username()))
                 .append("&serverKeyVerifier=#").append(checkName)
@@ -46,6 +46,11 @@ final class SftpUri {
             }
         }
         return uri.toString();
+    }
+
+    /** The host in a URI: an IPv6 address needs brackets, or its colons look like the start of the port. */
+    private static String host(String host) {
+        return host.contains(":") && !host.startsWith("[") ? "[" + host + "]" : host;
     }
 
     /** The path in a URI: each ASCII character that a URI path cannot have is encoded. */

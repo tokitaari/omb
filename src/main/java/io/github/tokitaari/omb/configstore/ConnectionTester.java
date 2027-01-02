@@ -190,6 +190,9 @@ public class ConnectionTester {
     private String sftp(OmbProperties config, EndpointDefinition endpoint) {
         String server = "server " + config.sftp().get(endpoint.connection()).host() + " reachable";
         try (FileShare share = FileShare.open(config, endpoint)) {
+            if (share.fileExists(FileShare.directory(endpoint))) {
+                throw new IllegalStateException(endpoint.directory() + " is a file, not a directory");
+            }
             return share.folderExists(FileShare.directory(endpoint))
                     ? server + ", directory " + endpoint.directory() + " exists"
                     : server + "; directory " + endpoint.directory() + " does not exist yet and is created on first use";

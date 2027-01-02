@@ -76,7 +76,7 @@ services:
     profiles: ["sftp"]
     command: ["omb:omb-secret:1001::outbox,archive"]
     ports:
-      - "2222:22"
+      - "127.0.0.1:2222:22"
     healthcheck:
       test: ["CMD-SHELL", "nc -z localhost 22"]
       interval: 5s

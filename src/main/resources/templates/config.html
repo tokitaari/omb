@@ -345,8 +345,8 @@
                placeholder="/config/tls/partner-sftp/id_ed25519"></label>
         <label>Private key password reference <input name="sftp.private-key-password" th:value="${fields['private-key-password']}"
                placeholder="${OMB_SFTP_PARTNER_PRIVATE_KEY_PASSWORD}"></label>
-        <label>Host key of the server <input name="sftp.host-key" th:value="${fields['host-key']}"
-               placeholder="ssh-ed25519 AAAA..."></label>
+        <label class="wide">Host key of the server (one key in each line) <textarea name="sftp.host-key" rows="3"
+               placeholder="ssh-ed25519 AAAA..." th:text="${fields['host-key']}"></textarea></label>
       </div>
       <p class="hint">Write a password, a private key file, or the two of them. Get the host key from the operator of the server.
         The bridge connects only to a server with this key. Put the password into the Kubernetes Secret and write only the variable here.</p>

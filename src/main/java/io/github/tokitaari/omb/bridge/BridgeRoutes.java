@@ -104,7 +104,7 @@ public class BridgeRoutes extends RouteBuilder {
                     .log(LoggingLevel.WARN, "Moving message to dead letter after failure: ${exception.message}");
             DeadLetterDetails details = new DeadLetterDetails(route, meterRegistry, clock);
             deadLetter = deadLetter.process(details::addHeaders);
-            deliver(deadLetter, asDeadLetterTarget(route.deadLetter()), route.id());
+            deliver(deadLetter, asDeadLetterTarget(route.deadLetter()), route.id(), true);
             // Reached only when the dead-letter endpoint accepted the message.
             deadLetter.process(exchange -> details.count()).process(routeHistory::deadLettered);
 
@@ -123,7 +123,7 @@ public class BridgeRoutes extends RouteBuilder {
                         }
                     })
                     .removeHeaders(DeadLetterDetails.PREFIX + "*");
-            deliver(resend, route.source(), route.id());
+            deliver(resend, route.source(), route.id(), false);
             resend.process(routeHistory::resent);
         }
 
@@ -144,7 +144,7 @@ public class BridgeRoutes extends RouteBuilder {
             pipeline = pipeline.transform(MessageErrorGuards.expression(
                     getContext().resolveLanguage("simple").createExpression(route.transform()), "transform"));
         }
-        deliver(pipeline, route.target(), route.id());
+        deliver(pipeline, route.target(), route.id(), false);
         pipeline.process(routeHistory::accepted);
         // After the blocks of the duplicate check and the filter. Thus this also runs for duplicates
         // and filtered messages.
@@ -226,7 +226,7 @@ public class BridgeRoutes extends RouteBuilder {
     /** IBM MQ gives the message a new id. Camel puts it into the header JMSMessageID, for the message history. */
     private static final String SENT_ID = "includeSentJMSMessageID=true";
 
-    private void deliver(ProcessorDefinition<?> pipeline, EndpointDefinition target, String routeId) {
+    private void deliver(ProcessorDefinition<?> pipeline, EndpointDefinition target, String routeId, boolean deadLetter) {
         switch (target.type()) {
             case IBMMQ -> {
                 String component = connections.ibmMq(target, properties).component();
@@ -256,6 +256,10 @@ public class BridgeRoutes extends RouteBuilder {
                         }
                     });
                 }
+                if (deadLetter) {
+                    pipeline = pipeline.process(exchange -> exchange.getMessage().setHeader(Exchange.FILE_NAME,
+                            deadLetterFileName(exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class))));
+                }
                 pipeline = pipeline.process(exchange ->
                         validateFileName(target.type(), exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class)));
                 // Written under a hidden temporary name and renamed when complete, so readers never see partial files.
@@ -279,6 +283,18 @@ public class BridgeRoutes extends RouteBuilder {
 
     /** A backslash is a separator for some servers, so the name can leave the target directory. */
     private static final java.util.regex.Pattern INVALID_SFTP_NAME = java.util.regex.Pattern.compile("[\\\\\\p{Cntrl}]");
+
+    /**
+     * A dead letter must be directly in its directory and not hidden. The web UI and the retention do not
+     * look into other folders.
+     */
+    static String deadLetterFileName(String fileName) {
+        if (fileName == null) {
+            return null;
+        }
+        String name = fileName.replace('/', '_');
+        return name.startsWith(".") ? "_" + name : name;
+    }
 
     static void validateSmbFileName(String fileName) {
         validateFileName(EndpointType.SMB, fileName);

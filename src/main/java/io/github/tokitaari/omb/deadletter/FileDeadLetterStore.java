@@ -1,8 +1,12 @@
 package io.github.tokitaari.omb.deadletter;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 import io.github.tokitaari.omb.files.FileShare;
@@ -47,8 +51,24 @@ class FileDeadLetterStore implements DeadLetterStore {
     }
 
     @Override
+    public Optional<DeadLetter> find(String id) {
+        checkName(id);
+        try (FileShare share = shares.get()) {
+            return share.fileExists(FileShare.join(directory, id)) ? Optional.of(read(share, id)) : Optional.empty();
+        }
+    }
+
+    /** A file name can have more characters than the id of a queue message, but it must stay in the directory. */
+    private static void checkName(String name) {
+        if (name == null || name.isBlank() || name.length() > 255 || name.startsWith(".")
+                || name.chars().anyMatch(c -> c == '/' || c == '\\' || Character.isISOControl(c))) {
+            throw new IllegalArgumentException("invalid dead-letter id");
+        }
+    }
+
+    @Override
     public boolean take(String id, Action action) throws Exception {
-        DeadLetterStore.checkId(id);
+        checkName(id);
         try (FileShare share = shares.get()) {
             String path = FileShare.join(directory, id);
             if (!share.folderExists(directory) || !share.fileExists(path)) {
@@ -62,6 +82,17 @@ class FileDeadLetterStore implements DeadLetterStore {
 
     private DeadLetter read(FileShare share, String name) {
         String path = FileShare.join(directory, name);
-        return new DeadLetter(name, share.read(path), true, Map.of(), share.written(path));
+        byte[] body = share.read(path);
+        return new DeadLetter(name, body, isText(body), Map.of(), share.written(path));
+    }
+
+    /** Only valid UTF-8 is text. A resend of other content as text changes its bytes. */
+    private static boolean isText(byte[] body) {
+        try {
+            StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(body));
+            return true;
+        } catch (CharacterCodingException e) {
+            return false;
+        }
     }
 }

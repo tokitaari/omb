@@ -2980,7 +2980,7 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 
 ### T-395 SFTP target
 - Class: `bridge.SftpBridgeIT`, `writesFilesAndParksAFileNameThatLeavesTheDirectory`.
-- Expected: the bridge writes into an absolute directory with special characters, and it replaces a file with the same name. A file name with `..` goes to the dead-letter directory immediately.
+- Expected: the bridge writes into an absolute directory with special characters, and it replaces a file with the same name. A file name with `..` goes to the dead-letter directory immediately, and its slashes become `_` there.
 - First run: failed. The component of Camel made the absolute path relative, and the files went to a wrong folder. The list of host key algorithms also applied to the key of the user, so the login with a key failed. Later, the review of the pull request found that a directory name with `{` or `|` stopped the route. The test now uses such a name.
 
 ### T-396 Dead letters on an SFTP server
@@ -3005,7 +3005,8 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 
 ### T-401 Passwords and file names in SFTP endpoints
 - Class: `bridge.SftpUriTest`.
-- Expected: passwords with special characters stay the same. File names that leave the target directory are message errors.
+- Expected: passwords with special characters stay the same. File names that leave the target directory are message errors. An IPv6 address keeps its port.
+- First run: failed. The review of the pull request asked for brackets around the address. But Camel encoded the brackets, so the bridge connected to port 22.
 
 ### T-402 SFTP in the configuration editor
 - Class: `configstore.ConfigEditorIT`, `sftpConnectionsAndEndpointsCanBeEditedWithTheForms`.
@@ -3018,3 +3019,9 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 - A longer freeze: the bridge ended the connection after 46 seconds. A new file arrived 2 seconds after the freeze.
 - Web UI: the form, the connection test with a wrong host key, and the resend of a dead letter passed.
 - Container image: a login with an encrypted Ed25519 key and the transfer of a file passed.
+
+### T-404 Dead letters in a folder with each file name and content
+- Class: `bridge.SftpBridgeIT`, `handlesDeadLettersWithEachFileNameAndContent`.
+- File names: one with the characters `ä?;%`, and two that start with `position-`.
+- Expected: the download link, the resend and the retention work for these files. A resend does not change a file that is not valid UTF-8. An id with a path to another folder gives an error.
+- Cause: the review of the pull request found that the bridge listed these files but refused their names. It also changed binary files in a resend, for SMB too.

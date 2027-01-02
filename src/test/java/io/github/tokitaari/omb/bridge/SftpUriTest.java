@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.tokitaari.omb.config.EndpointDefinition;
+import io.github.tokitaari.omb.config.SftpConnection;
 import io.github.tokitaari.omb.config.EndpointType;
 import org.junit.jupiter.api.Test;
 
@@ -20,6 +22,25 @@ class SftpUriTest {
             assertThat(parameters).containsEntry("password", password).containsEntry("username", "u");
         }
         assertThatThrownBy(() -> SftpUri.raw("a)&b}&c")).hasMessageContaining("Change the password");
+    }
+
+    /** T-401 */
+    @Test
+    void anIpv6AddressKeepsItsPort() throws Exception {
+        String key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+        EndpointDefinition endpoint = new EndpointDefinition(EndpointType.SFTP, null, null, null, null, "c", "/in",
+                null, null);
+        try (var camel = new org.apache.camel.impl.DefaultCamelContext()) {
+            camel.getRegistry().bind("mina-sftp", new AbsolutePathSftpComponent());
+            for (String host : new String[] {"fd00::1", "[fd00::1]"}) {
+                String uri = SftpUri.of(new SftpConnection(host, 2222, "u", "p", null, null, key), endpoint, camel);
+                var configuration = (org.apache.camel.component.file.remote.RemoteFileConfiguration)
+                        camel.getEndpoint(uri, org.apache.camel.component.file.GenericFileEndpoint.class).getConfiguration();
+                assertThat(configuration.getPort()).isEqualTo(2222);
+                assertThat(java.net.InetAddress.getByName(configuration.getHost()))
+                        .isEqualTo(java.net.InetAddress.getByName("fd00::1"));
+            }
+        }
     }
 
     /** T-401 */

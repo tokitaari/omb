@@ -191,7 +191,8 @@ public class DeadLetterService {
         int expired = 0;
         for (DeadLetter deadLetter : store.list(EXPIRE_BATCH)) {
             if (deadLetter.parkedAt() == null || !deadLetter.parkedAt().isBefore(cutoff)
-                    || deadLetter.id().startsWith("position-")) {
+                    // A file can have such a name, and its name identifies it.
+                    || deadLetter.id().startsWith("position-") && !(store instanceof FileDeadLetterStore)) {
                 continue;
             }
             try {
