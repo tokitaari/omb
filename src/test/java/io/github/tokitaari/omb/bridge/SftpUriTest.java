@@ -77,6 +77,22 @@ class SftpUriTest {
             assertThat((".omb-tmp-" + one).getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isBetween(250, 255);
             BridgeRoutes.validateFileName(EndpointType.SMB, one);
         }
+        // A file can already have the name that the bridge makes for a different file.
+        for (String name : new String[] {"a".repeat(247) + ".xml", "a".repeat(260), "a".repeat(247) + ".xml."}) {
+            for (EndpointType type : new EndpointType[] {EndpointType.SMB, EndpointType.SFTP}) {
+                String cut = BridgeRoutes.deadLetterFileName(type, name);
+                assertThat(cut).contains("~");
+                assertThat(BridgeRoutes.deadLetterFileName(type, cut)).isNotEqualTo(cut);
+            }
+        }
+        String made = "~0f8fad5b-d9cb-469f-a165-70867728950e";
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, "a" + made + ".xml"))
+                .isEqualTo("a%7E" + made.substring(1) + ".xml");
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, "a%7E" + made.substring(1) + ".xml"))
+                .isEqualTo("a%257E" + made.substring(1) + ".xml");
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, made + ".x" + made))
+                .isEqualTo(made + ".x%7E" + made.substring(1));
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, "a~1.xml")).isEqualTo("a~1.xml");
     }
 
     /** T-401 */

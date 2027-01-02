@@ -310,7 +310,8 @@ public class BridgeRoutes extends RouteBuilder {
             // Windows removes a dot or a space at the end of a name.
             boolean last = smb && i == fileName.length() - 1 && (c == '.' || c == ' ');
             // If not, the file "a%2Fb" gets the same name as "a/b".
-            boolean number = fileName.substring(i).matches("(?s)%[0-9A-Fa-f]{2}.*");
+            boolean number = c == '%' && i + 2 < fileName.length()
+                    && isHexDigit(fileName.charAt(i + 1)) && isHexDigit(fileName.charAt(i + 2));
             if (first || last || number || c == '/' || c == '\\' || Character.isISOControl(c)
                     || smb && INVALID_SMB_NAME.matcher(String.valueOf(c)).matches()) {
                 for (byte b : String.valueOf(c).getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
@@ -320,8 +321,19 @@ public class BridgeRoutes extends RouteBuilder {
                 name.append(c);
             }
         }
-        return shorten(name.toString(), fileName);
+        return shorten(SHORTENED_NAME.matcher(name).replaceFirst("%7E$1"), fileName);
     }
+
+    private static boolean isHexDigit(char c) {
+        return c >= '0' && c <= '9' || c >= 'A' && c <= 'F' || c >= 'a' && c <= 'f';
+    }
+
+    /**
+     * The end of a name from {@link #shorten}. Only a shortened name keeps this form. In all other names, the
+     * {@code ~} is replaced. If not, a file with such a name replaces the dead letter with the shortened name.
+     */
+    private static final java.util.regex.Pattern SHORTENED_NAME = java.util.regex.Pattern.compile(
+            "(?i)~([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\\.[^.]{0,19})?)\\z");
 
     /** Most file servers permit 255 bytes. The temporary name is longer than the final name. */
     private static final int MAX_DEAD_LETTER_NAME = 255 - TEMP_PREFIX.length();

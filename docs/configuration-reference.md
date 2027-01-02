@@ -187,6 +187,7 @@ An SMB or SFTP dead-letter directory cannot keep headers. For these, the details
 - If the name already has a `%` with two hexadecimal digits after it, the `%` becomes `%25`. Thus different
   names stay different.
 - The bridge cuts a name that is longer than 246 bytes, and adds `~` and a hash of the full name.
+- If a name already ends with `~` and such a hash, the `~` becomes `%7E`.
 - For example, the file `report_10:30.csv` from an SFTP server becomes `report_10%3A30.csv` on an SMB share.
 - A resend writes the file to the source with the changed name.
 - The bridge ignores symbolic links in an SFTP dead-letter directory, because they can show other files.

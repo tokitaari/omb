@@ -3025,6 +3025,6 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 - File names: one with the characters `ä?;%`, and two that start with `position-`.
 - Expected: the download link, the resend and the retention work for these files. A resend does not change a file that is not valid UTF-8. An id with a path to another folder gives an error.
 - SMB dead-letter folder: the file `report_10:30.csv` gets the name `report_10%3A30.csv`. At first this failed, because Camel used the source name for the temporary file.
-- Names: `a/b` and `a%2Fb` get different names. A name that is too long gets a hash, and the extension stays.
+- Names: `a/b` and `a%2Fb` get different names. A name that is too long gets a hash, and the extension stays. A name that already looks like a shortened name also changes, so it cannot replace a different dead letter.
 - Symbolic links: the list does not show a link, and a request for its name gives an error.
 - Cause: the review of the pull request found that the bridge listed these files but refused their names. It also changed binary files in a resend, for SMB too.
