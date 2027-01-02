@@ -211,6 +211,8 @@ Do not use `-Dspring-boot.run.arguments` for this list. It divides the list at t
 
 Open http://localhost:8080. The password of each user is `<name>-pass`.
 
+![Login page with Keycloak and local users](images/ui-login.png)
+
 | User | How | Role | Can |
 |---|---|---|---|
 | `ada` | local form | admin | all tasks, also the configuration editor and the audit log |
@@ -294,7 +296,9 @@ The route `rabbit-to-files` reads from `omb.to.files`.
 2. Make sure that a file `delivery-<timestamp>.txt` is in `inbox` (`smbclient ... -c 'ls inbox/*'`).
 
 The overview at http://localhost:8080 shows the number of delivered and failed messages for each
-route.
+route:
+
+![Overview with the four example routes after some test messages](images/ui-overview.png)
 
 ### Named RabbitMQ and IBM MQ connections
 
@@ -525,7 +529,10 @@ java -jar target/omb-*.jar --spring.config.additional-location=\
 file:config/dev-tls.yml,file:config/dev-local.yml
 ```
 
-4. Make sure that the overview shows `rabbitmq:secure` and `ibmmq:secure` as UP.
+4. Make sure that the overview shows `rabbitmq:secure` and `ibmmq:secure` as UP:
+
+   ![Overview with the two TLS connections](images/ui-named-connections.png)
+
 5. Send a message through each route:
 
 ```sh

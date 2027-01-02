@@ -2172,7 +2172,7 @@ project files under `omb/load-test/`.
   - The burst time still grows with the files in the folder of the day: 2,500 to 3,000 for each source after 40 minutes. At this rate, one pair moves approximately 108,000 files in a day. This is 10 times the expected volume of 10,000 messages a day.
 
 ### T-223 to T-225 Style and links of the guides
-- Class: `dev.DocsStyleTest` (4 tests). The guides are the files in `STE_GUIDES`:
+- Class: `dev.DocsStyleTest` (6 tests, two of them are T-419). The guides are the files in `STE_GUIDES`:
   - `README.md`, `docs/start-dev.md`, `docs/installation-guide.md`, `docs/administration-guide.md`, `docs/configuration-reference.md` and `docs/releasing.md`.
   - The two ADRs, `docs/testing/rhel-vm.md`, `docs/testing/load-test.md` and `deploy/ansible/README.md`.
   - From 0.3.7: `deploy/ansible/CHANGELOG.md`, `CHANGELOG.md` and `docs/testing/test-catalog.md`.
@@ -2844,6 +2844,13 @@ The unit tests use a fake bridge host. Run them with
 - Expected: `curl` trusts only the certificate of the host and gets the login page. A message goes through a route that the API makes over HTTPS. There is no HTTP port, and the key is in no file of the host outside the Podman secrets. A run without a change does not restart the bridge. A failed update and a correct update keep the certificate. A wrong key stops before the first change. A certificate of an internal CA works, and the way back to HTTP removes the certificate and the key.
 - First run on Rocky Linux 10: failed. With crun 1.31, a container with a read-only root filesystem and a secret in `/run/secrets` does not start. The key is now directly in `/run`.
 - Result (2026-12-30): passed on Rocky Linux 8.10, 9.9 and 10.3 and on Ubuntu 26.04 (x86_64 containers). The run was repeated with the additional users of the web UI (T-336) and passed on the same systems. T-293 to T-297, T-303 to T-306, T-326, T-339 and T-347 passed on Rocky Linux 9.9. SELinux is not enforcing in these containers. The run on a VM with SELinux is open.
+
+### T-419 The pictures of the guides are in use and have an alternative text
+- Class: `dev.DocsStyleTest` (2 tests).
+- Expected: a Markdown file shows each file in `docs/images`. Each picture in a Markdown file has an alternative text. T-223 makes sure that each picture file exists.
+- The guides use only pictures with the path in the same line. The test refuses `![text][reference]`.
+- The second test makes sure that the check finds each form of a picture without an alternative text.
+- First run (2027-01-02): the test failed, because four new pictures were in no guide. After the pictures were in the guides, it passed.
 
 ## Message history
 

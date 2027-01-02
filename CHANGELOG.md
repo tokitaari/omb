@@ -52,6 +52,9 @@ change.
 - The Ansible role `omb_rhel` has the variables `omb_web_certificate` and `omb_web_certificate_key` for
   HTTPS (#97).
 - The metric `omb_tls_certificate_expiry_seconds` also shows the certificate of the web UI (#97).
+- The guides have more screenshots of the web UI (#103). New are the SMB connection form, the result of the
+  connection test, named connections and a shared dead-letter queue. The README, the installation guide and
+  the development guide also show the web UI. Older screenshots now show the current web UI.
 
 ### Changed
 - Two users under `omb.ui.users` with the same name in capital and small letters give a clear error at the
