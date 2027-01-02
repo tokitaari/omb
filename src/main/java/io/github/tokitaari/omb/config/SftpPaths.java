@@ -22,6 +22,10 @@ public final class SftpPaths {
             throw new IllegalArgumentException("sftp directory '" + directory
                     + "' contains a backslash or a control character; write '/' between the directories");
         }
+        // Camel reads the text after a question mark as settings, also when it is encoded.
+        if (directory.contains("?")) {
+            throw new IllegalArgumentException("sftp directory '" + directory + "' must not contain '?'");
+        }
         List<String> parts = new ArrayList<>();
         for (String part : directory.trim().split("/")) {
             if (part.equals("..")) {

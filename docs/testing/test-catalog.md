@@ -2952,7 +2952,7 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 
 ### T-388 Settings of an SFTP endpoint
 - Class: `config.SftpConfigTest`, `anEndpointNeedsAConnectionAndASafeDirectory` and `twoRoutesCannotShareADeadLetterDirectory`.
-- Expected: the bridge refuses `..` in a directory, a `stable-for` of less than one second, and a connection that does not exist. Two routes cannot use the same dead-letter directory, also if its path has a different form.
+- Expected: the bridge refuses `..` and `?` in a directory, a `stable-for` of less than one second, and a connection that does not exist. Two routes cannot use the same dead-letter directory, also if its path has a different form.
 
 ### T-389 SFTP in YAML, JSON and the schema
 - Classes: `config.SftpConfigTest`, `theConfigurationReadsBackUnchanged`, and `config.ConfigSchemaTest`.

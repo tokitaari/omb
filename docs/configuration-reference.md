@@ -615,7 +615,7 @@ show the fingerprint of the new key.
 
 - A `directory` without `/` at the start is in the directory in which the user is after the login.
 - A `directory` with `/` at the start is an absolute path on the server.
-- `..` is not permitted.
+- `..` and `?` are not permitted.
 - The bridge makes a directory that does not exist, if the user has the permission.
 
 ### SFTP as source

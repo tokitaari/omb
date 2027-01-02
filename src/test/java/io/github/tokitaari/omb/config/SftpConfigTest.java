@@ -77,6 +77,7 @@ class SftpConfigTest {
     void anEndpointNeedsAConnectionAndASafeDirectory() {
         assertThat(sftp("in", null).afterRead()).isEqualTo(AfterRead.MOVE);
         assertThatThrownBy(() -> sftp(" ", null)).hasMessage("sftp endpoint requires a directory");
+        assertThatThrownBy(() -> sftp("in?/a", null)).hasMessageContaining("must not contain '?'");
         assertThatThrownBy(() -> sftp("in/../../etc", null)).hasMessageContaining("must not contain '..'");
         assertThatThrownBy(() -> sftp("in\\x", null)).hasMessageContaining("backslash");
         // SFTP file times have full seconds, so a shorter wait can lose a file.
