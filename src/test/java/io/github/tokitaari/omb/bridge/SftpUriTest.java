@@ -59,6 +59,24 @@ class SftpUriTest {
         assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, "report_10:30.csv")).isEqualTo("report_10:30.csv");
         assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, "a/b")).isEqualTo("a%2Fb");
         assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SMB, "März 1,5%.xml")).isEqualTo("März 1,5%.xml");
+        // Different names stay different.
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SMB, "report_10%3A30.csv")).isEqualTo("report_10%253A30.csv");
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, "a%2Fb")).isEqualTo("a%252Fb");
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, "100%.zip")).isEqualTo("100%.zip");
+    }
+
+    /** T-404 */
+    @Test
+    void aLongDeadLetterNameIsCutAndStaysDifferent() {
+        String fits = "b".repeat(242) + ".xml";
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, fits)).isEqualTo(fits);
+        for (String start : new String[] {"../".repeat(7) + "b".repeat(220), "ä".repeat(125), "\uD83D\uDE00".repeat(62)}) {
+            String one = BridgeRoutes.deadLetterFileName(EndpointType.SMB, start + "1.xml");
+            String two = BridgeRoutes.deadLetterFileName(EndpointType.SMB, start + "2.xml");
+            assertThat(one).isNotEqualTo(two).endsWith(".xml").doesNotContain("\uFFFD", "?");
+            assertThat((".omb-tmp-" + one).getBytes(java.nio.charset.StandardCharsets.UTF_8).length).isBetween(250, 255);
+            BridgeRoutes.validateFileName(EndpointType.SMB, one);
+        }
     }
 
     /** T-401 */

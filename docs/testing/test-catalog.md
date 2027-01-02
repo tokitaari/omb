@@ -2980,7 +2980,7 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 
 ### T-395 SFTP target
 - Class: `bridge.SftpBridgeIT`, `writesFilesAndParksAFileNameThatLeavesTheDirectory`.
-- Expected: the bridge writes into an absolute directory with special characters, and it replaces a file with the same name. A file name with `..` goes to the dead-letter directory immediately, and its slashes become `_` there.
+- Expected: the bridge writes into an absolute directory with special characters, and it replaces a file with the same name. A file name with `..` goes to the dead-letter directory immediately, and its name there is `%2E.%2F..%2Fescape.txt`.
 - First run: failed. The component of Camel made the absolute path relative, and the files went to a wrong folder. The list of host key algorithms also applied to the key of the user, so the login with a key failed. Later, the review of the pull request found that a directory name with `{` or `|` stopped the route. The test now uses such a name.
 
 ### T-396 Dead letters on an SFTP server
@@ -3025,5 +3025,6 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 - File names: one with the characters `ä?;%`, and two that start with `position-`.
 - Expected: the download link, the resend and the retention work for these files. A resend does not change a file that is not valid UTF-8. An id with a path to another folder gives an error.
 - SMB dead-letter folder: the file `report_10:30.csv` gets the name `report_10%3A30.csv`. At first this failed, because Camel used the source name for the temporary file.
+- Names: `a/b` and `a%2Fb` get different names. A name that is too long gets a hash, and the extension stays.
 - Symbolic links: the list does not show a link, and a request for its name gives an error.
 - Cause: the review of the pull request found that the bridge listed these files but refused their names. It also changed binary files in a resend, for SMB too.

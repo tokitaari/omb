@@ -283,6 +283,8 @@ public class BridgeRoutes extends RouteBuilder {
         }
     }
 
+    private static final String TEMP_PREFIX = ".omb-tmp-";
+
     /** Characters that SMB does not allow in names. A colon writes an alternate data stream without a warning. */
     private static final java.util.regex.Pattern INVALID_SMB_NAME = java.util.regex.Pattern.compile("[:*?\"<>|\\\\\\p{Cntrl}]");
 
@@ -307,7 +309,9 @@ public class BridgeRoutes extends RouteBuilder {
             boolean first = i == 0 && (c == '.' || device);
             // Windows removes a dot or a space at the end of a name.
             boolean last = smb && i == fileName.length() - 1 && (c == '.' || c == ' ');
-            if (first || last || c == '/' || c == '\\' || Character.isISOControl(c)
+            // If not, the file "a%2Fb" gets the same name as "a/b".
+            boolean number = fileName.substring(i).matches("(?s)%[0-9A-Fa-f]{2}.*");
+            if (first || last || number || c == '/' || c == '\\' || Character.isISOControl(c)
                     || smb && INVALID_SMB_NAME.matcher(String.valueOf(c)).matches()) {
                 for (byte b : String.valueOf(c).getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
                     name.append("%%%02X".formatted(b));
@@ -316,7 +320,35 @@ public class BridgeRoutes extends RouteBuilder {
                 name.append(c);
             }
         }
-        return name.toString();
+        return shorten(name.toString(), fileName);
+    }
+
+    /** Most file servers permit 255 bytes. The temporary name is longer than the final name. */
+    private static final int MAX_DEAD_LETTER_NAME = 255 - TEMP_PREFIX.length();
+
+    /** Cuts a name that is too long. A hash of the original name keeps the names different. */
+    private static String shorten(String name, String original) {
+        if (bytes(name) <= MAX_DEAD_LETTER_NAME) {
+            return name;
+        }
+        int dot = name.lastIndexOf('.');
+        String extension = dot > 0 && bytes(name.substring(dot)) <= 20 ? name.substring(dot) : "";
+        String end = "~" + java.util.UUID.nameUUIDFromBytes(original.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                + extension;
+        StringBuilder start = new StringBuilder();
+        int left = MAX_DEAD_LETTER_NAME - bytes(end);
+        for (int c : name.codePoints().toArray()) {
+            left -= bytes(Character.toString(c));
+            if (left < 0) {
+                break;
+            }
+            start.appendCodePoint(c);
+        }
+        return start + end;
+    }
+
+    private static int bytes(String text) {
+        return text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
     }
 
     static void validateSmbFileName(String fileName) {
@@ -358,7 +390,6 @@ public class BridgeRoutes extends RouteBuilder {
         }
     }
 
-    private static final String TEMP_PREFIX = ".omb-tmp-";
     /** Device names Windows file servers refuse, also with an extension (nul.txt). */
     private static final java.util.regex.Pattern RESERVED_SMB_NAME = java.util.regex.Pattern.compile(
             "(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?");
