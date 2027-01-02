@@ -805,6 +805,8 @@ Spring does not resolve stored configurations. Rules:
   Service Bus connection strings.
 - It must be a variable from the Kubernetes Secret, for example
   `password: ${OMB_SMB_NAS_PASSWORD}`.
+- A password variable alone does not define a connection. You can set the variable before you add the
+  connection.
 - The bridge refuses plain passwords, plain connection strings and defaults such as
   `${OMB_SMB_PASSWORD:omb-secret}`.
 - Camel expressions in `filter`, `transform` and `file-name` can be `${...}` or `$simple{...}`.
