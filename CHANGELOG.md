@@ -60,7 +60,7 @@ change.
 
 ### Fixed
 - The bridge did not start when a connection was only in the database and its password variable had a
-  recommended name (#103). An example is `OMB_SMB_NAS_PASSWORD`. Spring made an incomplete connection from the
+  recommended name (#104). An example is `OMB_SMB_NAS_PASSWORD`. Spring made an incomplete connection from the
   variable. The names `OMB_RABBITMQ_CONNECTIONS_<NAME>_PASSWORD`, `OMB_IBMMQ_CONNECTIONS_<NAME>_PASSWORD`
   and `OMB_SMB_PASSWORD` had the same problem. A password variable alone no longer defines a connection.
 - On Linux, a run of the installer that stopped before the restart of the bridge left the old configuration
