@@ -21,7 +21,7 @@ import org.springframework.core.env.SystemEnvironmentPropertySource;
  * An environment variable that only holds the password of a connection does not define a connection.
  * The names that the guides recommend, such as {@code OMB_SMB_NAS_PASSWORD}, have the form of a
  * setting. Without the rule, Spring makes an incomplete connection from them and the start stops.
- * See docs/testing/test-catalog.md (T-419).
+ * See docs/testing/test-catalog.md (T-420).
  */
 class PasswordVariablesTest {
 

@@ -18,7 +18,7 @@ import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 /**
  * Database mode starts again after an admin added connections in the web UI, with the recommended
- * names of the password variables in the environment. See docs/testing/test-catalog.md (T-420).
+ * names of the password variables in the environment. See docs/testing/test-catalog.md (T-421).
  */
 class PasswordVariableStartIT {
 

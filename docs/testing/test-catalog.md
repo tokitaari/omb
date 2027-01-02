@@ -369,7 +369,7 @@ mocks: each test uses a real broker or share.
 - Class: `configstore.ConfigSeedIT`, `omb.config.source=database`, seed `src/test/resources/config/unsafe-seed.yml` (plain-text SMB password), table `OMB_CONFIG_VERSION` dropped before the start.
 - Expected: the start fails with a message that names the seed file and `omb.smb.nas.password`. The bridge stores no version. Thus a stored version that the bridge cannot run does not block the next start.
 
-### T-419 Password variables do not define a connection (unit test)
+### T-420 Password variables do not define a connection (unit test)
 - Class: `config.PasswordVariablesTest`.
 - Purpose: a variable with a recommended name, such as `OMB_SMB_NAS_PASSWORD`, does not stop the start when its connection is not in the files.
 - Setup: the test binds the settings in the same way as the start. The variables are in the source for environment variables of Spring.
@@ -378,7 +378,7 @@ mocks: each test uses a real broker or share.
 - Expected: a connection that is not complete still stops the start. A route without its connection gives an error with the name of the connection.
 - First run: 7 of 16 cases failed before the correction. One of them was a wrong expectation for Service Bus: its variable holds a complete connection, so this name had no problem.
 
-### T-420 Second start with connections from the web UI
+### T-421 Second start with connections from the web UI
 - Class: `configstore.PasswordVariableStartIT`.
 - Setup: database mode. The environment has the password variables of an SMB, a RabbitMQ and an IBM MQ connection.
 - Steps: start the bridge, apply a configuration with the three connections, stop the bridge and start it again.
