@@ -15,7 +15,7 @@ import org.apache.camel.Message;
  * letters per route.
  *
  * <p>Header names are valid Java identifiers, so IBM MQ keeps them as JMS message properties.
- * RabbitMQ carries them as message headers. Files on an SMB share cannot carry them; the details
+ * RabbitMQ carries them as message headers. Files cannot carry them; the details
  * are then only in the log.
  */
 public final class DeadLetterDetails {
@@ -29,7 +29,7 @@ public final class DeadLetterDetails {
     public static final String ATTEMPTS = PREFIX + "Attempts";
     /** Unique id of the dead letter, used to resend or delete exactly this message. */
     public static final String ID = PREFIX + "Id";
-    /** Name of the source file, when the message came from an SMB share. */
+    /** Name of the source file, when the message came from an SMB share or SFTP server. */
     public static final String FILE_NAME = PREFIX + "FileName";
     /**
      * Why the message was parked: {@value #KIND_MESSAGE_ERROR} (caused by the message itself, parked
@@ -106,7 +106,7 @@ public final class DeadLetterDetails {
                     + (io.github.tokitaari.omb.config.NamedConnections.usesDefault(endpoint) ? ""
                             : io.github.tokitaari.omb.config.NamedConnections.nameOf(endpoint) + ":")
                     + endpoint.queue();
-            case SMB -> "smb:" + endpoint.connection() + ":" + endpoint.directory();
+            case SMB, SFTP -> endpoint.type().name().toLowerCase() + ":" + endpoint.connection() + ":" + endpoint.directory();
             case SERVICEBUS -> "servicebus:" + endpoint.connection() + ":" + (endpoint.queue() != null
                     ? endpoint.queue()
                     : endpoint.topic() + (endpoint.subscription() == null ? "" : "/" + endpoint.subscription()));

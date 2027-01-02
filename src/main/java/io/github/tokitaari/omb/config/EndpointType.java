@@ -5,5 +5,11 @@ public enum EndpointType {
     IBMMQ,
     RABBITMQ,
     SMB,
-    SERVICEBUS
+    SFTP,
+    SERVICEBUS;
+
+    /** Whether the endpoint is a directory with files: each file is one message. */
+    public boolean isDirectory() {
+        return this == SMB || this == SFTP;
+    }
 }

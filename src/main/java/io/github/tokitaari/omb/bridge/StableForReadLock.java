@@ -8,22 +8,21 @@ import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
-import com.hierynomus.msfscc.fileinformation.FileIdBothDirectoryInformation;
 import org.apache.camel.Consumer;
 import org.apache.camel.Endpoint;
 import org.apache.camel.Exchange;
 import org.apache.camel.LoggingLevel;
 import org.apache.camel.spi.PollingConsumerPollStrategy;
-import org.apache.camel.support.DefaultPollingConsumerPollStrategy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.apache.camel.component.file.GenericFile;
 import org.apache.camel.component.file.GenericFileEndpoint;
 import org.apache.camel.component.file.GenericFileExclusiveReadLockStrategy;
 import org.apache.camel.component.file.GenericFileOperations;
+import org.apache.camel.component.file.remote.RemoteFilePollingConsumerPollStrategy;
 
 /**
- * The read lock of an SMB source: the bridge reads a file only when its size and time stayed the
+ * The read lock of an SMB or SFTP source: the bridge reads a file only when its size and time stayed the
  * same for stable-for. The timer of the bridge measures the time.
  * <p>
  * The read lock "changed" of Camel compares the file time of the server with the clock of the
@@ -43,11 +42,13 @@ import org.apache.camel.component.file.GenericFileOperations;
  * A folder listing is not a snapshot. When a producer adds files while the source lists the
  * folder, the listing can skip a file but show a newer file. In the 12-hour test, a burst file
  * waited, the next listing skipped it, and the newer files went first. So when a listing skips an
- * older file that the read lock knows, the read lock asks the share for the file. If the file is
+ * older file that the read lock knows, the read lock asks the server for the file. If the file is
  * there, the newer files wait. A file that no listing showed before the newer files were read
  * cannot be found this way. The warning shows it.
+ *
+ * @param <T> the type of the file information of the Camel component
  */
-public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<FileIdBothDirectoryInformation> {
+public class StableForReadLock<T> implements GenericFileExclusiveReadLockStrategy<T> {
 
     private static final Logger LOG = LoggerFactory.getLogger(StableForReadLock.class);
 
@@ -125,8 +126,8 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
     }
 
     @Override
-    public boolean acquireExclusiveReadLock(GenericFileOperations<FileIdBothDirectoryInformation> operations,
-            GenericFile<FileIdBothDirectoryInformation> file, Exchange exchange) {
+    public boolean acquireExclusiveReadLock(GenericFileOperations<T> operations,
+            GenericFile<T> file, Exchange exchange) {
         if (stableForNanos <= 0) {
             return true;
         }
@@ -144,7 +145,7 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
         if (seen == null) {
             Order read = lastRead;
             if (read != null && order.compareTo(read) < 0) {
-                LOG.warn("SMB file {} appeared after the newer file {} was read. The order of these files is"
+                LOG.warn("File {} appeared after the newer file {} was read. The order of these files is"
                         + " not kept", key, read.path());
             }
             remember(key, new Seen(order, file.getFileLength(), now, now, poll, false));
@@ -152,7 +153,7 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
         }
         if (seen.length() != file.getFileLength() || seen.lastModified() != file.getLastModified()) {
             if (!seen.changeLogged()) {
-                LOG.info("SMB file {} changed while it waited (size {} to {}, time {} to {}). It and newer files"
+                LOG.info("File {} changed while it waited (size {} to {}, time {} to {}). It and newer files"
                         + " wait again", key, seen.length(), file.getFileLength(), seen.lastModified(),
                         file.getLastModified());
             }
@@ -177,9 +178,9 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
 
     /**
      * Finds an older file that the read lock knows, that this poll did not show, and that is still
-     * on the share. The read lock forgets such a file when the share does not have it.
+     * on the server. The read lock forgets such a file when the server does not have it.
      */
-    private Order skippedOlderFile(GenericFileOperations<FileIdBothDirectoryInformation> operations, Order order) {
+    private Order skippedOlderFile(GenericFileOperations<T> operations, Order order) {
         for (Map.Entry<Order, String> entry : known.headMap(order, false).entrySet()) {
             Seen seen = files.get(entry.getValue());
             if (seen == null || seen.poll() == poll) {
@@ -189,7 +190,7 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
             try {
                 there = operations == null || operations.existsFile(entry.getValue());
             } catch (RuntimeException e) {
-                // The share does not answer. Keep the order: the newer files wait for the next poll.
+                // The server does not answer. Keep the order: the newer files wait for the next poll.
                 there = true;
             }
             if (there) {
@@ -244,22 +245,22 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
     }
 
     @Override
-    public void releaseExclusiveReadLockOnAbort(GenericFileOperations<FileIdBothDirectoryInformation> operations,
-            GenericFile<FileIdBothDirectoryInformation> file, Exchange exchange) {
+    public void releaseExclusiveReadLockOnAbort(GenericFileOperations<T> operations,
+            GenericFile<T> file, Exchange exchange) {
         // Camel aborts each file that the read lock skips. The file must stay in the list, or its
         // wait starts again at each look.
     }
 
     @Override
-    public void releaseExclusiveReadLockOnRollback(GenericFileOperations<FileIdBothDirectoryInformation> operations,
-            GenericFile<FileIdBothDirectoryInformation> file, Exchange exchange) {
+    public void releaseExclusiveReadLockOnRollback(GenericFileOperations<T> operations,
+            GenericFile<T> file, Exchange exchange) {
         // The bridge puts the file back, so it was not read. It gives no warning for older files.
         forget(file.getAbsoluteFilePath());
     }
 
     @Override
-    public void releaseExclusiveReadLockOnCommit(GenericFileOperations<FileIdBothDirectoryInformation> operations,
-            GenericFile<FileIdBothDirectoryInformation> file, Exchange exchange) {
+    public void releaseExclusiveReadLockOnCommit(GenericFileOperations<T> operations,
+            GenericFile<T> file, Exchange exchange) {
         forget(file.getAbsoluteFilePath());
         Order order = Order.of(file);
         Order read = lastRead;
@@ -268,8 +269,8 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
         }
     }
 
-    /** Tells the read lock that a poll starts, and otherwise acts as the default poll strategy of Camel. */
-    private final class PollStart extends DefaultPollingConsumerPollStrategy {
+    /** Tells the read lock that a poll starts. Otherwise, it acts as the poll strategy of Camel for file servers. */
+    private final class PollStart extends RemoteFilePollingConsumerPollStrategy {
 
         @Override
         public boolean begin(Consumer consumer, Endpoint endpoint) {
@@ -279,9 +280,9 @@ public class StableForReadLock implements GenericFileExclusiveReadLockStrategy<F
     }
 
     @Override
-    public void prepareOnStartup(GenericFileOperations<FileIdBothDirectoryInformation> operations,
-            GenericFileEndpoint<FileIdBothDirectoryInformation> endpoint) {
-        // Nothing to prepare: the read lock writes no files on the share.
+    public void prepareOnStartup(GenericFileOperations<T> operations,
+            GenericFileEndpoint<T> endpoint) {
+        // Nothing to prepare: the read lock writes no files on the server.
     }
 
     @Override

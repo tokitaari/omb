@@ -30,6 +30,7 @@ import io.github.tokitaari.omb.config.EndpointDefinition;
 import io.github.tokitaari.omb.config.EndpointType;
 import io.github.tokitaari.omb.config.OmbProperties;
 import io.github.tokitaari.omb.config.SmbConnection;
+import io.github.tokitaari.omb.files.FileShare;
 import io.github.tokitaari.omb.tls.TlsErrors;
 import io.github.tokitaari.omb.ui.RouteOverview;
 import jakarta.jms.JMSException;
@@ -37,13 +38,13 @@ import jakarta.jms.QueueBrowser;
 import jakarta.jms.Session;
 
 /**
- * Before the bridge applies a configuration, this class checks the queues, exchanges, SMB shares
- * and Service Bus entities of each route. They must exist, and the configured credentials must
+ * Before the bridge applies a configuration, this class checks the queues, exchanges, SMB shares,
+ * SFTP servers and Service Bus entities of each route. They must exist, and the configured credentials must
  * reach them. The class sends and receives nothing:
  * <ul>
  *   <li>It declares RabbitMQ queues and exchanges passively.</li>
  *   <li>It opens IBM MQ source queues for browsing, and other IBM MQ queues for putting.</li>
- *   <li>It connects to SMB shares.</li>
+ *   <li>It connects to SMB shares and SFTP servers.</li>
  *   <li>It peeks Service Bus sources, and opens Service Bus targets for sending.</li>
  * </ul>
  * It explains TLS failures of RabbitMQ and IBM MQ connections in plain words ({@link TlsErrors}).
@@ -122,6 +123,7 @@ public class ConnectionTester {
                 case RABBITMQ -> rabbit(factories.rabbit(endpoint), endpoint, source);
                 case IBMMQ -> ibmMq(factories.ibmMq(endpoint), endpoint.queue(), source);
                 case SMB -> smb(config.smb().get(endpoint.connection()), endpoint.directory());
+                case SFTP -> sftp(config, endpoint);
                 case SERVICEBUS -> serviceBus(config.servicebus().get(endpoint.connection()), endpoint, source);
             };
             return new Check(route, role, description, true, detail);
@@ -182,6 +184,15 @@ public class ConnectionTester {
                 }
                 return "share " + connection.share() + " reachable, directory " + directory + " exists";
             }
+        }
+    }
+
+    private String sftp(OmbProperties config, EndpointDefinition endpoint) {
+        String server = "server " + config.sftp().get(endpoint.connection()).host() + " reachable";
+        try (FileShare share = FileShare.open(config, endpoint)) {
+            return share.folderExists(FileShare.directory(endpoint))
+                    ? server + ", directory " + endpoint.directory() + " exists"
+                    : server + "; directory " + endpoint.directory() + " does not exist yet and is created on first use";
         }
     }
 

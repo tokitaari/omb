@@ -69,6 +69,20 @@ services:
       timeout: 10s
       retries: 6
 
+  # SFTP server, only with: docker compose --profile sftp up -d
+  # It makes new host keys when the container is new. See config/example-sftp.yml.
+  sftp:
+    image: atmoz/sftp:alpine
+    profiles: ["sftp"]
+    command: ["omb:omb-secret:1001::outbox,archive"]
+    ports:
+      - "2222:22"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 22"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   # Azure Service Bus emulator, only with: docker compose --profile servicebus up -d
   # The entities come from dev/servicebus-emulator.json. The emulator cannot create them at runtime.
   # It allows not more than 1 hour time-to-live and 5 minutes duplicate detection.

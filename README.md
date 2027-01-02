@@ -1,7 +1,7 @@
 # Open Message Bridge (OMB)
 
-Open Message Bridge moves messages between SMB (Samba / Windows) file shares, IBM MQ, RabbitMQ and
-Azure Service Bus. You can configure filters and transformers for each route. The bridge uses
+Open Message Bridge moves messages between SMB (Samba / Windows) file shares, SFTP servers, IBM MQ,
+RabbitMQ and Azure Service Bus. You can configure filters and transformers for each route. The bridge uses
 Java 21, Apache Camel and Spring Boot.
 
 Main properties:
@@ -24,6 +24,7 @@ audit log.
 flowchart LR
     subgraph sys["Message systems"]
         smb["SMB shares<br/>(Samba, Windows)"]
+        sftp["SFTP servers"]
         mq["IBM MQ"]
         rmq["RabbitMQ"]
         sb["Azure Service Bus"]
@@ -38,7 +39,7 @@ flowchart LR
     idp["OIDC provider<br/>or local users"]
     prom["Prometheus"]
     users["Operators and admins,<br/>scripts"]
-    smb & mq & rmq & sb <--> routes
+    smb & sftp & mq & rmq & sb <--> routes
     routes --> dlq
     routes --- pg
     ui --- pg

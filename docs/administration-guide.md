@@ -11,6 +11,7 @@ installation. It is for admins and operators. For the installation, refer to the
 - [Add a route](#add-a-route)
 - [Add a RabbitMQ or IBM MQ connection](#add-a-rabbitmq-or-ibm-mq-connection)
 - [Add an SMB share or a Service Bus namespace](#add-an-smb-share-or-a-service-bus-namespace)
+- [Add an SFTP server](#add-an-sftp-server)
 - [Change the configuration in the web UI](#change-the-configuration-in-the-web-ui)
 - [Change the configuration with the API](#change-the-configuration-with-the-api)
 - [Set up TLS](#set-up-tls)
@@ -65,7 +66,7 @@ omb:
 5. Send a test message. Make sure that the counter *Delivered* increases.
 
 NOTE: The bridge does not make queues, exchanges, topics or subscriptions. Make them in the
-message system before you add the route. SMB directories are the exception: the bridge makes them.
+message system before you add the route. SMB and SFTP directories are the exception: the bridge makes them.
 
 For all route keys, refer to the [configuration reference](configuration-reference.md#routes).
 
@@ -196,6 +197,30 @@ For all keys, refer to the configuration reference:
 [SMB shares](configuration-reference.md#smb-shares) and
 [Azure Service Bus](configuration-reference.md#azure-service-bus).
 
+## Add an SFTP server
+
+1. Get the public host key of the server and compare its fingerprint with the operator of the server.
+   Refer to [Host key of the server](configuration-reference.md#host-key-of-the-server).
+2. To sign in with a password, add it to the Secret, for example `OMB_SFTP_PARTNER_PASSWORD`. Add the
+   key to `secrets.extraEnv`. On Linux, add the variable with the installer.
+3. To sign in with a private key:
+   - Make a key with a password: `ssh-keygen -t ed25519 -f id_ed25519`.
+   - Give the file `id_ed25519.pub` to the operator of the server.
+   - On Kubernetes, make a Secret: `kubectl -n omb create secret generic partner-sftp --from-file=id_ed25519`.
+     Add it under the Helm value `tls.secrets`, with `mountPath: /etc/omb/tls/partner-sftp`.
+   - On Linux, copy the file: `sudo install -m 0644 id_ed25519 /etc/omb/tls/`. Then restart the bridge. Its path in the
+     configuration is `/config/tls/id_ed25519`. With Ansible, use `omb_tls_files`.
+   - Add the password of the key as in step 2, for example `OMB_SFTP_PARTNER_PRIVATE_KEY_PASSWORD`.
+4. Add the connection under `omb.sftp.<name>`, in the configuration file or in the web UI.
+5. Click *Test connections* on the page *Configuration*. If the host key is incorrect, the test shows
+   the fingerprint that the server has.
+6. Add routes with `type: sftp` and `connection: partner`.
+
+CAUTION: On Linux, all users of the host can read the files in `/etc/omb/tls`. Thus always use a private
+key with a password.
+
+For all keys, refer to [SFTP servers](configuration-reference.md#sftp-servers).
+
 ## Change the configuration in the web UI
 
 This procedure is for database mode. In file mode, the page can validate and export, but it
@@ -210,7 +235,7 @@ cannot apply a change. You must be an admin.
 3. Click *Validate*. The page shows the errors, or the changes and the diff to the active version.
 4. Click *Test connections*. The bridge makes sure that each queue, exchange and share exists and
    that it can connect to it. It does not send messages. It uses RabbitMQ passive declarations,
-   opens IBM MQ queues for browse or put, and logs in to SMB.
+   opens IBM MQ queues for browse or put, and logs in to SMB shares and SFTP servers.
 5. Click *Apply* and write a comment. The draft becomes a new version.
 6. Make sure that the overview shows the changed routes as *Started*.
 

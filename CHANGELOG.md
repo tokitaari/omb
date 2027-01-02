@@ -53,6 +53,14 @@ change.
   HTTPS (#97).
 - The metric `omb_tls_certificate_expiry_seconds` also shows the certificate of the web UI (#97).
 
+- Routes can read files from an SFTP server and write files to it (#102). The new endpoint type is `sftp`, and
+  the servers are under `omb.sftp`. A dead-letter folder can also be on an SFTP server.
+  - SFTP endpoints have the file order, the `.done` folder, `done-retention` and the resend of SMB endpoints.
+  - The login uses a password or a private key.
+  - The setting `host-key` is necessary. The bridge refuses a server with another key.
+  - The web UI has forms for SFTP connections. The connection test and the overview also show SFTP servers.
+- `docker-compose.yml` has an SFTP server (profile `sftp`) for the new example `config/example-sftp.yml` (#102).
+
 ### Changed
 - Two users under `omb.ui.users` with the same name in capital and small letters give a clear error at the
   start (#99).

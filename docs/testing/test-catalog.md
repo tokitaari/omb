@@ -1247,7 +1247,7 @@ mocks: each test uses a real broker or share.
 - The test with sessions also passed with the original component. When the client closes, the session lock is released, so the message comes back immediately. This is why the README recommends sessions for a strict order.
 
 ### T-219 An SMB source moves a delivered file to the folder of the day
-- Classes: `bridge.SmbSourceUriTest` (`movesDeliveredFilesToAFolderForEachDay`, `deletesDeliveredFilesWithAfterReadDelete`), `bridge.SmbDoneRetentionIT#aDeliveredFileGoesToTheFolderOfTheDay`, `bridge.SmbToRabbitMqBridgeIT` (T-17), `deadletter.DeadLetterResendIT` (T-37).
+- Classes: `bridge.SmbSourceUriTest` (`movesDeliveredFilesToAFolderForEachDay`, `deletesDeliveredFilesWithAfterReadDelete`), `bridge.DoneRetentionIT#aDeliveredFileGoesToTheFolderOfTheDay`, `bridge.SmbToRabbitMqBridgeIT` (T-17), `deadletter.DeadLetterResendIT` (T-37).
 - Expected: the URI of an SMB source has `move=.done/${date:now:yyyy-MM-dd}/${file:name}`; with `after-read: delete` it has `delete=true` and no `move`. In a running bridge, a delivered file is in `<directory>/.done/<today>` and not in `<directory>` or directly in `.done`.
 - Why: in the long soak test of 0.3.6 (2026-12-17), the time for a burst grew from 42 s to 88 s in 4.3 hours. Samba 4.23 needs 71 ms to move a file into a folder with 26,800 files and 2 ms for an empty folder (`smbclient`, 200 files). A local `mv` takes 0.7 ms.
 - First run: the tests were written before the implementation; the unit tests did not compile before. All passed after the implementation.
@@ -1258,9 +1258,9 @@ mocks: each test uses a real broker or share.
 - First run: did not compile before `EndpointDefinition#doneRetention` existed; passed after.
 
 ### T-221 The bridge deletes old moved files
-- Class: `bridge.SmbDoneRetentionIT` (Samba container, PostgreSQL), test `deletesDayFoldersAndLooseFilesOlderThanTheRetention` and `theBridgeRunsTheRetentionOnASchedule`.
-- Setup: route `done-retention` (SMB `dr-in`, `done-retention: 7d`) and route `done-keep` (SMB `dk-in`, no retention). In `dr-in/.done`: folders `2026-01-02` (2 files), `2026-01-03` (1 file), `archive` (1 file), file `loose-old.txt` (changed 2025-12-01) and `loose-new.txt` (changed 2026-01-09). In `dk-in/.done/2025-01-01`: 1 file. A `SmbDoneRetention` with the clock at 2026-01-10 12:00 UTC runs one time.
-- Expected: 3 files deleted for `done-retention` only (the folder `2026-01-02` and `loose-old.txt`); `2026-01-03`, `archive` and `loose-new.txt` stay; `dk-in` is not changed. The audit log has `done.expire` for the route with "3 files" and "7d"; `omb.done.files.expired{route=done-retention}` is 3. A second run deletes nothing. The bridge has a `SmbDoneRetention` bean.
+- Class: `bridge.DoneRetentionIT` (Samba container, PostgreSQL), test `deletesDayFoldersAndLooseFilesOlderThanTheRetention` and `theBridgeRunsTheRetentionOnASchedule`.
+- Setup: route `done-retention` (SMB `dr-in`, `done-retention: 7d`) and route `done-keep` (SMB `dk-in`, no retention). In `dr-in/.done`: folders `2026-01-02` (2 files), `2026-01-03` (1 file), `archive` (1 file), file `loose-old.txt` (changed 2025-12-01) and `loose-new.txt` (changed 2026-01-09). In `dk-in/.done/2025-01-01`: 1 file. A `DoneRetention` with the clock at 2026-01-10 12:00 UTC runs one time.
+- Expected: 3 files deleted for `done-retention` only (the folder `2026-01-02` and `loose-old.txt`); `2026-01-03`, `archive` and `loose-new.txt` stay; `dk-in` is not changed. The audit log has `done.expire` for the route with "3 files" and "7d"; `omb.done.files.expired{route=done-retention}` is 3. A second run deletes nothing. The bridge has a `DoneRetention` bean.
 - First run: written before the implementation (did not compile); all 3 tests passed after.
 
 ### T-129 Bearer tokens become users with roles and a readable name
@@ -1880,7 +1880,7 @@ in a VM with hardware virtualization, for example UTM on a Mac (`docs/testing/rh
 | 2026-12-17 | Load test branch (0.3.6) | `python3 -m unittest discover -s dev/loadtest/tests`, the chart tests, `dev/release.sh check`; the live runs T-212 to T-214 | 17 checker tests passed (T-208 to T-211 new: all failed before `checker.py` had the functions); chart tests passed; check passed; live runs see the manual live checks of the load test |
 | 2026-12-17 | Fixes of the memory leak and the SMB poll stop (0.3.6) | `mvn test -Dtest=SmbSourceUriTest,NamedConnectionRoutesTest,ServiceBusEndpointTest,BridgeRouteValidationTest`; `mvn verify` with `SmbDirectoryListingIT`, `ServiceBusDeadLetterStoreMemoryIT`, `ServiceBusDeadLetterIT`, `SharedServiceBusDeadLetterIT`, `SmbOnlyIT`, `SmbStableForIT`, `SmbRoundTripIT`, `SmbFileNameIT`, `RabbitMqToSmbBridgeIT`, `SmbToRabbitMqBridgeIT`, `ConfigReloadIT`; live run T-217 | All passed (27 unit tests, 25 integration tests). T-215 failed before the fix of the memory leak, T-216 before the SMB client settings; live run see T-217 |
 | 2026-12-17 | Service Bus message given back on stop (0.3.6) | `mvn verify` with `ServiceBusStopReleaseIT`, `ServiceBusBridgeIT`; the full `mvn verify` in CI | 2 + 8 integration tests passed. T-218 failed before `ReleasingServiceBusComponent` (test without sessions) |
-| 2026-12-18 | Daily `.done` folders and `done-retention` (0.3.7) | `mvn test -Dtest=SmbSourceUriTest,BridgeRouteValidationTest,ConfigCodecTest,DraftEditorTest,ConfigSchemaTest`; `mvn verify` with `SmbDoneRetentionIT`, `SmbToRabbitMqBridgeIT`, `DeadLetterResendIT`; live run T-222 | 52 unit tests and 9 integration tests passed (T-219 to T-221 new); live run T-222 passed |
+| 2026-12-18 | Daily `.done` folders and `done-retention` (0.3.7) | `mvn test -Dtest=SmbSourceUriTest,BridgeRouteValidationTest,ConfigCodecTest,DraftEditorTest,ConfigSchemaTest`; `mvn verify` with `DoneRetentionIT`, `SmbToRabbitMqBridgeIT`, `DeadLetterResendIT`; live run T-222 | 52 unit tests and 9 integration tests passed (T-219 to T-221 new); live run T-222 passed |
 | 2026-12-18 | Documentation in Simplified Technical English (0.3.7) | `mvn test -Dtest=DocsStyleTest,DevSetupTest`. The full `mvn test`. A script that compares the code blocks, code spans and links of the old and new guides | 9 tests passed (T-223 to T-225 new; they failed before the rewrite). The script found no lost code block line, code span or link. The exceptions are the duplicate Helm commands, the incorrect `IBMMQ_QUEUE_MANAGER` and the links to the removed `docs/kubernetes-deployment.md` |
 | 2026-12-18 | CHANGELOG in Simplified Technical English (0.3.7) | `mvn test` (also `DocsStyleTest`, `ReleaseScriptTest`); `dev/release.sh check` and `notes`; the script that compares code spans and links | 342 run, 0 failures (T-224 and T-225 failed on `CHANGELOG.md` before the rewrite); release script check passed; no code span or link lost |
 | 2026-12-18 | Test catalog in Simplified Technical English (0.3.7) | `mvn test` (also `DocsStyleTest`, `DevSetupTest`); the script that compares code spans, code block lines and links | All tests passed (T-224 and T-225 failed on `docs/testing/test-catalog.md` before the rewrite: 246 long sentences, 30 words that STE does not approve); 0 of 2008 code spans, code block lines and links lost |
@@ -2324,7 +2324,7 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 - Class: `bridge.StableForReadLockTest`.
 - Expected: a new or changed file waits for `stable-for` on the timer of the bridge. A file time that is 3 hours ahead or behind has no effect. A change of size or time starts the wait again. A file that Camel skips keeps its wait. The bridge forgets a file after the move, after a failure and after 10 minutes without a look.
 - First run: the class did not exist before the correction. The 12-hour network fault test on the Mac of the product owner failed: the clock of the VM was 3.4 hours behind the Mac. Each file waited until the clock of the VM caught up. The median delay was 3.2 hours, and it agreed with the clock difference for each hour.
-- Integration tests: `SmbStableForIT`, `SmbToRabbitMqBridgeIT`, `SmbDirectoryListingIT`, `SmbOnlyIT`, `SmbDoneRetentionIT`, `GuaranteedDeliveryIT` and `DuplicateDetectionIT` pass with real Samba. The first version of the read lock forgot a file when Camel skipped it. Then these tests failed, because no file was read.
+- Integration tests: `SmbStableForIT`, `SmbToRabbitMqBridgeIT`, `SmbDirectoryListingIT`, `SmbOnlyIT`, `DoneRetentionIT`, `GuaranteedDeliveryIT` and `DuplicateDetectionIT` pass with real Samba. The first version of the read lock forgot a file when Camel skipped it. Then these tests failed, because no file was read.
 - Live check (2026-12-20): the bridge ran with its clock 3 hours behind (`faketime -3h`), with the loopback containers. Three new files in `smb_to_DPCU2`: 0.3.8 delivered none in 120 s, and the files stayed in the source. The corrected bridge delivered all three in 10 s. It also logged the clock warning with `+10799 s`, and the gauge showed 10,800 s.
 
 ### T-251 An SMB source uses the read lock of the bridge
@@ -2368,7 +2368,7 @@ These tests show that a RabbitMQ message keeps its order after a broken link. Be
 ## Hourly folders under .done
 
 ### T-257 An SMB source moves a delivered file to a folder for the hour
-- Classes: `bridge.SmbSourceUriTest` (test `movesDeliveredFilesToAFolderForEachHourOfTheDay`), `bridge.SmbDoneRetentionIT`, `bridge.SmbToRabbitMqBridgeIT`, `deadletter.DeadLetterResendIT`.
+- Classes: `bridge.SmbSourceUriTest` (test `movesDeliveredFilesToAFolderForEachHourOfTheDay`), `bridge.DoneRetentionIT`, `bridge.SmbToRabbitMqBridgeIT`, `deadletter.DeadLetterResendIT`.
 - Expected: the endpoint has `move=.done/${date:now:yyyy-MM-dd/HH}/${file:name}`. With real Samba, a delivered file is in `.done/<today>/<hour>`. The retention deletes a day folder with its hour folders and counts their files.
 - First run: `SmbSourceUriTest` failed before the correction. In the second 12-hour network fault test, a route read 0.2 files per second with more than 13,000 files in the day folder. With an empty folder, it read 2.9 files per second.
 
@@ -2940,3 +2940,73 @@ The unit tests use a fake bridge host. Run them with
 ### T-379 Role and audit log of the message history
 - Class: `ui.MessageHistoryPageIT`, `roleAndAuditLog`.
 - Expected: the role `viewer` sees no link and gets the status 403. The audit log has one entry with the filters for each search, view and export.
+
+## SFTP servers
+
+The tests use `support/SftpServer.java`. It starts a real OpenSSH server (image `atmoz/sftp:alpine`) one
+time for each test JVM. The user `omb` signs in with a password, an RSA key, or an Ed25519 key with a password.
+
+### T-387 Settings of an SFTP connection
+- Class: `config.SftpConfigTest`, `aConnectionNeedsACredentialAndAValidHostKey`.
+- Expected: a connection needs a password or a private key, and a correct `host-key`. A fingerprint or a key with a host name gives a clear error. The text form of a connection never shows the password.
+
+### T-388 Settings of an SFTP endpoint
+- Class: `config.SftpConfigTest`, `anEndpointNeedsAConnectionAndASafeDirectory` and `twoRoutesCannotShareADeadLetterDirectory`.
+- Expected: the bridge refuses `..` in a directory, a `stable-for` of less than one second, and a connection that does not exist. Two routes cannot use the same dead-letter directory, also if its path has a different form.
+
+### T-389 SFTP in YAML, JSON and the schema
+- Classes: `config.SftpConfigTest`, `theConfigurationReadsBackUnchanged`, and `config.ConfigSchemaTest`.
+- Expected: YAML and JSON keep all settings. The JSON schema has the same settings as the code.
+
+### T-390 Passwords and key files of SFTP connections
+- Class: `config.SftpConfigTest`, `passwordsAreReferencesAndTheKeyFileExists`.
+- Expected: a stored configuration refuses a plain password and a key file that does not exist.
+
+### T-391 Login and host key
+- Class: `files.SftpFileShareIT`, `signsInWithAPasswordOrAKeyForEachTypeOfHostKey` and `refusesAServerWithAnotherHostKeyAndShowsItsFingerprint`.
+- Expected: each login works with an Ed25519 and an RSA host key. If the host key is different, the bridge refuses the server and shows the fingerprint that `ssh-keygen` shows.
+
+### T-392 Access to files
+- Class: `files.SftpFileShareIT`, `listsReadsAndDeletesFiles`.
+- Expected: names with spaces, `#`, `%` and letters that are not ASCII work. The deletion of a folder deletes a link in it, but not the folder that the link shows.
+
+### T-393 Health of SFTP servers
+- Class: `ui.SftpHealthIndicatorIT`.
+- Expected: the status shows each server. The bridge signs in again only after 30 seconds.
+
+### T-394 SFTP source
+- Class: `bridge.SftpBridgeIT`, `readsFilesInOrderAndMovesThemToTheDoneFolder`.
+- Expected: the files come in the order of time and name. The bridge ignores hidden files and moves the other files to `.done/<day>/<hour>`. A new file with the same name is a new message.
+
+### T-395 SFTP target
+- Class: `bridge.SftpBridgeIT`, `writesFilesAndParksAFileNameThatLeavesTheDirectory`.
+- Expected: the bridge writes into an absolute directory with special characters, and it replaces a file with the same name. A file name with `..` goes to the dead-letter directory immediately.
+- First run: failed. The component of Camel made the absolute path relative, and the files went to a wrong folder. The list of host key algorithms also applied to the key of the user, so the login with a key failed.
+
+### T-396 Dead letters on an SFTP server
+- Class: `bridge.SftpBridgeIT`, `parksFilesAndResendsThemToTheSource`.
+- Expected: a file that the bridge cannot deliver goes to the dead-letter directory. After a resend, the route delivers it, and the dead-letter directory is empty.
+
+### T-397 Server with an unknown host key
+- Class: `bridge.SftpBridgeIT`, `refusesAServerWithAnotherHostKey`.
+- Expected: the route reads no file. The overview shows `DOWN`, and the connection test shows the fingerprint.
+
+### T-398 Broken SFTP connections
+- Class: `bridge.SftpBridgeIT`, `keepsAllFilesAndTheirOrderWhenTheServerEndsTheConnections`.
+- Expected: the server ends all connections three times during a burst of 30 files. Each file arrives one time and in order.
+
+### T-399 `done-retention` on an SFTP server
+- Class: `bridge.SftpBridgeIT`, `deletesOldMovedFiles`.
+- Expected: the bridge deletes old day folders and keeps other folders.
+
+### T-400 SFTP to SMB
+- Class: `bridge.SftpBridgeIT`, `movesAFileToAnSmbShare`.
+- Expected: the file has the same name and content on the SMB share.
+
+### T-401 Passwords and file names in SFTP endpoints
+- Class: `bridge.SftpUriTest`.
+- Expected: passwords with special characters stay the same. File names that leave the target directory are message errors.
+
+### T-402 SFTP in the configuration editor
+- Class: `configstore.ConfigEditorIT`, `sftpConnectionsAndEndpointsCanBeEditedWithTheForms`.
+- Expected: the forms add, change and remove a connection and a route. A connection without `host-key` shows an error and keeps the other fields.

@@ -132,7 +132,7 @@ their defaults and explanations. The most important variables:
 | `omb_secrets` | `{}` | Passwords as Podman secrets, passed as environment variables of the same name |
 | `omb_database` | `external` | `external` (`omb_database_url`, `omb_database_user`) or `container` |
 | `omb_database_password` | necessary | Password of the database user |
-| `omb_tls_files` | `[]` | Certificates and keys copied to `/etc/omb/tls`, visible as `/config/tls/...` |
+| `omb_tls_files` | `[]` | Certificates and keys, also for SFTP connections, copied to `/etc/omb/tls`, visible as `/config/tls/...` |
 | `omb_web_certificate`, `omb_web_certificate_key` | empty | HTTPS for the web UI and the API: the certificate (first the certificate of the host, then the intermediate certificates) and its key without a password, both as PEM text. With both, `omb_http_port` is an HTTPS port and there is no HTTP port. Keep the key in Ansible Vault. The role stores it as a Podman secret |
 | `omb_branding_files` | `[]` | Branding of the web UI: `branding.yml` with the `omb.branding` settings and the files that it names, copied to `/etc/omb/branding`. The role sets `assets-dir`. An empty list removes the branding |
 | `omb_management_address` | `127.0.0.1` | Address of the management port (health, Prometheus metrics); `0.0.0.0` for a remote Prometheus |

@@ -87,7 +87,7 @@ class ConfigSchemaTest {
             root = JsonMapper.builder().build().readTree(in);
         }
         Map<String, Class<?>> defs = Map.of("route", BridgeRouteDefinition.class, "endpoint", EndpointDefinition.class,
-                "smbConnection", SmbConnection.class, "serviceBusConnection", ServiceBusConnection.class,
+                "smbConnection", SmbConnection.class, "sftpConnection", SftpConnection.class, "serviceBusConnection", ServiceBusConnection.class,
                 "redelivery", RedeliveryPolicy.class,
                 "rabbitmqConnection", RabbitMqConnection.class, "ibmmqConnection", IbmMqConnection.class,
                 "tls", TlsSettings.class);

@@ -31,7 +31,7 @@ public class RouteOverview {
     }
 
     /** Health components that describe connections to other systems. */
-    private static final Set<String> CONNECTIONS = Set.of("rabbit", "jms", "db", "smb", "rabbitConnections",
+    private static final Set<String> CONNECTIONS = Set.of("rabbit", "jms", "db", "smb", "sftp", "rabbitConnections",
             "ibmmqConnections");
 
     private final Supplier<OmbProperties> properties;
@@ -94,7 +94,8 @@ public class RouteOverview {
         Map<String, String> result = new LinkedHashMap<>();
         if (health.health() instanceof CompositeHealthDescriptor all) {
             all.getComponents().forEach((name, component) -> {
-                if (!CONNECTIONS.contains(name) || "smb".equals(name) && properties.get().smb().isEmpty()) {
+                if (!CONNECTIONS.contains(name) || "smb".equals(name) && properties.get().smb().isEmpty()
+                        || "sftp".equals(name) && properties.get().sftp().isEmpty()) {
                     return;
                 }
                 if (name.endsWith("Connections")) {
@@ -119,7 +120,7 @@ public class RouteOverview {
             case RABBITMQ -> endpoint.exchange().isEmpty()
                     ? "rabbitmq:" + named(endpoint) + endpoint.publishRoutingKey()
                     : "rabbitmq:" + named(endpoint) + endpoint.exchange() + "/" + endpoint.publishRoutingKey();
-            case SMB -> "smb:" + endpoint.connection() + ":" + endpoint.directory();
+            case SMB, SFTP -> endpoint.type().name().toLowerCase() + ":" + endpoint.connection() + ":" + endpoint.directory();
             case SERVICEBUS -> "servicebus:" + endpoint.connection() + ":" + (endpoint.queue() != null
                     ? endpoint.queue()
                     : endpoint.topic() + (endpoint.subscription() == null ? "" : "/" + endpoint.subscription()));

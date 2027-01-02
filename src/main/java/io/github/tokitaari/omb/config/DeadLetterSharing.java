@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * Which routes park their dead letters in the same place: the same system, connection and queue
- * (or SMB directory). Routes that share a dead-letter queue must see only their own dead letters.
+ * (or directory). Routes that share a dead-letter queue must see only their own dead letters.
  * The header {@code ombDeadLetterRoute} tells them apart.
  *
  * <p>Two named connections that point to the same broker are not the same for this class. Thus
@@ -58,14 +58,15 @@ public final class DeadLetterSharing {
     }
 
     /**
-     * Refuses an SMB directory that several routes use for dead letters. A file has no route, so it is
+     * Refuses an SMB or SFTP directory that several routes use for dead letters. A file has no route, so it is
      * not possible to tell their dead letters apart.
      */
-    void checkSmbDirectories() {
+    void checkDirectories() {
         byPlace.forEach((place, ids) -> {
-            if (place.startsWith("smb|") && ids.size() > 1) {
+            if ((place.startsWith("smb|") || place.startsWith("sftp|")) && ids.size() > 1) {
                 throw new IllegalArgumentException("routes " + String.join(" and ", ids.stream()
-                        .map(id -> "'" + id + "'").toList()) + " park dead letters in the same SMB directory; files"
+                        .map(id -> "'" + id + "'").toList()) + " park dead letters in the same "
+                        + place.substring(0, place.indexOf('|')).toUpperCase(Locale.ROOT) + " directory; files"
                         + " carry no route, so each route needs its own dead-letter directory");
             }
         });
@@ -73,8 +74,8 @@ public final class DeadLetterSharing {
 
     /**
      * Where the endpoint parks messages, or null if it is not a listable place (a RabbitMQ
-     * exchange without queue). IBM MQ and RabbitMQ names are case-sensitive; Service Bus entity
-     * names and SMB paths are not.
+     * exchange without queue). IBM MQ and RabbitMQ names and SFTP paths are case-sensitive;
+     * Service Bus entity names and SMB paths are not.
      */
     static String place(EndpointDefinition endpoint) {
         return switch (endpoint.type()) {
@@ -84,6 +85,7 @@ public final class DeadLetterSharing {
                     : "servicebus|" + endpoint.connection() + "|" + endpoint.queue().trim().toLowerCase(Locale.ROOT);
             case SMB -> "smb|" + endpoint.connection() + "|" + endpoint.directory().replace('/', '\\')
                     .replaceAll("^\\\\+|\\\\+$", "").toLowerCase(Locale.ROOT);
+            case SFTP -> "sftp|" + endpoint.connection() + "|" + SftpPaths.normalize(endpoint.directory());
         };
     }
 }

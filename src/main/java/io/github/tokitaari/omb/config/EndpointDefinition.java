@@ -9,8 +9,8 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  *
  * <p>IBM MQ endpoints need a {@code queue}. RabbitMQ endpoints need a {@code queue}, or (as a
  * target only) an {@code exchange} with a {@code routing-key}. The bridge publishes to a queue
- * through the default exchange and consumes from it directly. SMB endpoints need a
- * {@code connection} (see {@link SmbConnection}) and a {@code directory}. Azure Service Bus
+ * through the default exchange and consumes from it directly. SMB and SFTP endpoints need a
+ * {@code connection} (see {@link SmbConnection} and {@link SftpConnection}) and a {@code directory}. Azure Service Bus
  * endpoints need a {@code connection} (see {@link ServiceBusConnection}) and a {@code queue} or a
  * {@code topic}. A topic source also needs a {@code subscription}.
  *
@@ -19,12 +19,12 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  * @param exchange      RabbitMQ exchange for publishing; empty or absent means the default exchange
  * @param routingKey    RabbitMQ routing key for publishing
  * @param messageFormat IBM MQ only: how the bridge writes messages; default {@link MessageFormat#MQSTR}
- * @param connection    SMB only: name of the {@link SmbConnection}
- * @param directory     SMB only: directory in the share
- * @param fileName      SMB target only: Camel Simple expression for the file name; default is the
+ * @param connection    name of the connection; SMB, SFTP and Service Bus endpoints always need one
+ * @param directory     SMB and SFTP only: directory in the share or on the server
+ * @param fileName      SMB and SFTP target only: Camel Simple expression for the file name; default is the
  *                      source file name, or a unique name
- * @param afterRead     SMB source only: what to do with a delivered file; default {@link AfterRead#MOVE}
- * @param stableFor     SMB source only: how long a file must stay the same before the bridge reads it.
+ * @param afterRead     SMB and SFTP source only: what to do with a delivered file; default {@link AfterRead#MOVE}
+ * @param stableFor     SMB and SFTP source only: how long a file must stay the same before the bridge reads it.
  *                      Thus the bridge skips files that are still in work. Absent means
  *                      {@link #DEFAULT_STABLE_FOR}
  * @param retention     dead-letter endpoints only: the bridge deletes dead letters older than this.
@@ -35,7 +35,7 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  *                      reads several sessions in parallel, each one in order. A target writes each
  *                      message with the session id that it came with. If there is none, the target
  *                      uses the route id as session id
- * @param doneRetention SMB source with {@code after-read: move} only: the bridge deletes moved files
+ * @param doneRetention SMB and SFTP source with {@code after-read: move} only: the bridge deletes moved files
  *                      older than this from {@code .done}. Absent means that it keeps them. At least
  *                      1 day, because the files are in a folder for each day
  */
@@ -44,8 +44,15 @@ public record EndpointDefinition(
         String connection, String directory, String fileName, AfterRead afterRead, Duration stableFor,
         Duration retention, String topic, String subscription, Boolean sessions, Duration doneRetention) {
 
-    /** How long an SMB source file must be unchanged before it is read, unless stable-for says otherwise. */
+    /** How long a source file must be unchanged before it is read, unless stable-for says otherwise. */
     public static final Duration DEFAULT_STABLE_FOR = Duration.ofSeconds(1);
+
+    /**
+     * The shortest stable-for of an SFTP source. SFTP gives file times in full seconds. With a shorter
+     * wait, a new file can have the same name, size and time as the file that the bridge read before.
+     * The bridge then sees it as a duplicate.
+     */
+    public static final Duration MIN_SFTP_STABLE_FOR = Duration.ofSeconds(1);
 
     /** The shortest done-retention: moved files are kept in a folder for each day. */
     public static final Duration MIN_DONE_RETENTION = Duration.ofDays(1);
@@ -75,7 +82,7 @@ public record EndpointDefinition(
     @ConstructorBinding
     public EndpointDefinition {
         if (type == null) {
-            throw new IllegalArgumentException("endpoint type is required (ibmmq, rabbitmq, smb or servicebus)");
+            throw new IllegalArgumentException("endpoint type is required (ibmmq, rabbitmq, smb, sftp or servicebus)");
         }
         switch (type) {
             case IBMMQ -> {
@@ -90,12 +97,16 @@ public record EndpointDefinition(
                 }
                 rejectMessageFormat(messageFormat);
             }
-            case SMB -> {
+            case SMB, SFTP -> {
+                String name = type.name().toLowerCase();
                 if (isBlank(connection)) {
-                    throw new IllegalArgumentException("smb endpoint requires a connection");
+                    throw new IllegalArgumentException(name + " endpoint requires a connection");
                 }
                 if (isBlank(directory)) {
-                    throw new IllegalArgumentException("smb endpoint requires a directory");
+                    throw new IllegalArgumentException(name + " endpoint requires a directory");
+                }
+                if (type == EndpointType.SFTP) {
+                    SftpPaths.normalize(directory);
                 }
                 rejectMessageFormat(messageFormat);
                 afterRead = afterRead == null ? AfterRead.MOVE : afterRead;
@@ -119,18 +130,22 @@ public record EndpointDefinition(
         if (type != EndpointType.SERVICEBUS && (topic != null || subscription != null || sessions != null)) {
             throw new IllegalArgumentException("topic, subscription and sessions apply only to servicebus endpoints");
         }
-        if (stableFor != null && type != EndpointType.SMB) {
-            throw new IllegalArgumentException("stable-for applies only to smb endpoints");
+        if (stableFor != null && !type.isDirectory()) {
+            throw new IllegalArgumentException("stable-for applies only to smb and sftp endpoints");
         }
         if (stableFor != null && stableFor.isNegative()) {
             throw new IllegalArgumentException("stable-for must not be negative");
+        }
+        if (stableFor != null && type == EndpointType.SFTP && stableFor.compareTo(MIN_SFTP_STABLE_FOR) < 0) {
+            throw new IllegalArgumentException("stable-for must be at least 1s for sftp endpoints, because SFTP gives"
+                    + " file times in full seconds");
         }
         if (retention != null && (retention.isNegative() || retention.isZero())) {
             throw new IllegalArgumentException("retention must be positive");
         }
         if (doneRetention != null) {
-            if (type != EndpointType.SMB) {
-                throw new IllegalArgumentException("done-retention applies only to smb sources");
+            if (!type.isDirectory()) {
+                throw new IllegalArgumentException("done-retention applies only to smb and sftp sources");
             }
             if (afterRead != AfterRead.MOVE) {
                 throw new IllegalArgumentException("done-retention applies only with after-read: move");

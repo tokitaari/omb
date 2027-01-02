@@ -71,10 +71,10 @@ public class BridgeRoutes extends RouteBuilder {
     }
 
     private void configureRoute(BridgeRouteDefinition route) {
-        if (route.source().type() == EndpointType.SMB) {
+        if (route.source().type().isDirectory()) {
             // A new read lock for each build of the route: a changed route starts with an empty list.
             // Its poll strategy tells it when a poll starts, so that a waiting file stops only newer files of that poll.
-            StableForReadLock readLock = new StableForReadLock(route.source().effectiveStableFor());
+            StableForReadLock<?> readLock = new StableForReadLock<>(route.source().effectiveStableFor());
             getCamelContext().getRegistry().bind(StableForReadLock.beanName(route.id()), readLock);
             getCamelContext().getRegistry().bind(StableForReadLock.pollStrategyBeanName(route.id()),
                     readLock.pollStrategy());
@@ -243,7 +243,7 @@ public class BridgeRoutes extends RouteBuilder {
                 ReliableRabbitSender sender = connections.rabbit(target, properties).sender();
                 pipeline.process(exchange -> sender.send(exchange, target.exchange(), target.publishRoutingKey()));
             }
-            case SMB -> {
+            case SMB, SFTP -> {
                 if (target.fileName() != null && !target.fileName().isBlank()) {
                     pipeline = pipeline.setHeader(Exchange.FILE_NAME, simple(target.fileName()));
                 } else {
@@ -257,9 +257,9 @@ public class BridgeRoutes extends RouteBuilder {
                     });
                 }
                 pipeline = pipeline.process(exchange ->
-                        validateSmbFileName(exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class)));
+                        validateFileName(target.type(), exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class)));
                 // Written under a hidden temporary name and renamed when complete, so readers never see partial files.
-                pipeline.to(smbUri(target) + "&tempPrefix=" + SMB_TEMP_PREFIX + "&fileExist=Override");
+                pipeline.to(fileUri(target) + "&tempPrefix=" + TEMP_PREFIX + "&fileExist=Override");
             }
             case SERVICEBUS -> {
                 ServiceBusConnection connection = properties.servicebus().get(target.connection());
@@ -277,37 +277,49 @@ public class BridgeRoutes extends RouteBuilder {
     /** Characters that SMB does not allow in names. A colon writes an alternate data stream without a warning. */
     private static final java.util.regex.Pattern INVALID_SMB_NAME = java.util.regex.Pattern.compile("[:*?\"<>|\\\\\\p{Cntrl}]");
 
+    /** A backslash is a separator for some servers, so the name can leave the target directory. */
+    private static final java.util.regex.Pattern INVALID_SFTP_NAME = java.util.regex.Pattern.compile("[\\\\\\p{Cntrl}]");
+
     static void validateSmbFileName(String fileName) {
+        validateFileName(EndpointType.SMB, fileName);
+    }
+
+    static void validateFileName(EndpointType type, String fileName) {
+        String target = type + " target file name";
         if (fileName == null || fileName.isBlank()) {
-            throw new MessageErrorException("SMB target file name is empty", null);
+            throw new MessageErrorException(target + " is empty", null);
         }
-        if (INVALID_SMB_NAME.matcher(fileName).find()) {
-            throw new MessageErrorException("SMB target file name '" + fileName
+        if (type == EndpointType.SFTP && INVALID_SFTP_NAME.matcher(fileName).find()) {
+            throw new MessageErrorException(target + " '" + fileName
+                    + "' contains a backslash or a control character", null);
+        }
+        if (type == EndpointType.SMB && INVALID_SMB_NAME.matcher(fileName).find()) {
+            throw new MessageErrorException(target + " '" + fileName
                     + "' contains a character SMB does not allow (: * ? \" < > | \\ or control characters)."
                     + " In Spring configuration write Camel expressions as $simple{...} instead of ${...}.", null);
         }
         // The name can come from message data. It must stay in the target directory.
         if (fileName.startsWith("/")) {
-            throw new MessageErrorException("SMB target file name '" + fileName
+            throw new MessageErrorException(target + " '" + fileName
                     + "' starts with '/'; it must be relative to the target directory", null);
         }
         for (String segment : fileName.split("/", -1)) {
             if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) {
-                throw new MessageErrorException("SMB target file name '" + fileName
+                throw new MessageErrorException(target + " '" + fileName
                         + "' contains an empty, '.' or '..' path part; it must stay inside the target directory", null);
             }
-            if (segment.startsWith(SMB_TEMP_PREFIX)) {
-                throw new MessageErrorException("SMB target file name '" + fileName + "' starts with the prefix "
-                        + SMB_TEMP_PREFIX + " that the bridge uses for files still being written", null);
+            if (segment.startsWith(TEMP_PREFIX)) {
+                throw new MessageErrorException(target + " '" + fileName + "' starts with the prefix "
+                        + TEMP_PREFIX + " that the bridge uses for files still being written", null);
             }
-            if (RESERVED_SMB_NAME.matcher(segment).matches()) {
-                throw new MessageErrorException("SMB target file name '" + fileName
+            if (type == EndpointType.SMB && RESERVED_SMB_NAME.matcher(segment).matches()) {
+                throw new MessageErrorException(target + " '" + fileName
                         + "' uses a name Windows reserves for devices (CON, PRN, AUX, NUL, COM1-9, LPT1-9)", null);
             }
         }
     }
 
-    private static final String SMB_TEMP_PREFIX = ".omb-tmp-";
+    private static final String TEMP_PREFIX = ".omb-tmp-";
     /** Device names Windows file servers refuse, also with an extension (nul.txt). */
     private static final java.util.regex.Pattern RESERVED_SMB_NAME = java.util.regex.Pattern.compile(
             "(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?");
@@ -315,6 +327,12 @@ public class BridgeRoutes extends RouteBuilder {
     private static final String DEFAULT_FILE_NAME = "%s-%s.msg";
     private static final java.time.format.DateTimeFormatter FILE_TIMESTAMP =
             java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmssSSS");
+
+    private String fileUri(EndpointDefinition endpoint) {
+        return endpoint.type() == EndpointType.SFTP
+                ? SftpUri.of(properties.sftp().get(endpoint.connection()), endpoint, getCamelContext())
+                : smbUri(endpoint);
+    }
 
     private String smbUri(EndpointDefinition endpoint) {
         SmbConnection connection = properties.smb().get(endpoint.connection());
@@ -363,20 +381,28 @@ public class BridgeRoutes extends RouteBuilder {
             // file server (see StableForReadLock). The bridge skips hidden files.
             // Oldest first, then by name, keeps the order. The bridge moves delivered files to .done/<day>/<hour> or deletes them.
             // A folder for each hour stays small: Samba renames into a folder with many files slowly.
-            case SMB -> smbUri(source)
+            case SMB, SFTP -> fileUri(source)
                     + "&exclusiveReadLockStrategy=#" + StableForReadLock.beanName(routeId)
                     + "&pollStrategy=#" + StableForReadLock.pollStrategyBeanName(routeId)
                     + "&sortBy=file:modified;file:name&delay=1000"
+                    + (source.type() == EndpointType.SFTP ? SFTP_RETRY : "")
                     + (source.afterRead() == AfterRead.DELETE ? "&delete=true" : "&move=" + DONE_MOVE);
             case SERVICEBUS -> serviceBusSourceUri(source);
         };
     }
 
     /**
-     * Where an SMB source moves a delivered file: a folder for each hour in a folder for each day
-     * (bridge time zone) under .done. One date pattern gives both, so the hour always belongs to the day.
+     * Where an SMB or SFTP source moves a delivered file. Under .done, there is a folder for each day
+     * (bridge time zone), with a folder for each hour. One date pattern gives both, so the hour always belongs to the day.
      */
-    static final String DONE_MOVE = SmbDoneRetention.DONE + "/${date:now:" + SmbDoneRetention.DAY_PATTERN + "/HH}/${file:name}";
+    static final String DONE_MOVE = DoneRetention.DONE + "/${date:now:" + DoneRetention.DAY_PATTERN + "/HH}/${file:name}";
+
+    /**
+     * After two failed polls, an SFTP source tries again each 15 s. Many servers block a client that
+     * signs in too often.
+     */
+    private static final String SFTP_RETRY =
+            "&throwExceptionOnConnectFailed=true&backoffErrorThreshold=2&backoffMultiplier=15";
 
     /** Sessions a Service Bus source processes in parallel. */
     static final int SERVICE_BUS_SESSIONS = 8;

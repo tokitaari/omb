@@ -19,6 +19,13 @@
             "$ref": "#/$defs/smbConnection"
           }
         },
+        "sftp": {
+          "type": "object",
+          "description": "Named SFTP servers, referenced by SFTP endpoints as 'connection'",
+          "additionalProperties": {
+            "$ref": "#/$defs/sftpConnection"
+          }
+        },
         "servicebus": {
           "type": "object",
           "description": "Named Azure Service Bus namespaces, referenced by Service Bus endpoints as 'connection'",
@@ -88,6 +95,7 @@
             "ibmmq",
             "rabbitmq",
             "smb",
+            "sftp",
             "servicebus"
           ],
           "description": "Kind of endpoint"
@@ -121,33 +129,33 @@
         },
         "connection": {
           "type": "string",
-          "description": "SMB: name of a connection under omb.smb; Service Bus: under omb.servicebus; RabbitMQ: under omb.rabbitmq.connections and IBM MQ: under omb.ibmmq.connections, where absent or 'default' means the connection of the deployment"
+          "description": "SMB: name of a connection under omb.smb; SFTP: under omb.sftp; Service Bus: under omb.servicebus; RabbitMQ: under omb.rabbitmq.connections and IBM MQ: under omb.ibmmq.connections, where absent or 'default' means the connection of the deployment"
         },
         "directory": {
           "type": "string",
-          "description": "SMB only: directory within the share"
+          "description": "SMB and SFTP only: directory within the share or on the server; on an SFTP server, a path without '/' at the start is relative to the login directory"
         },
         "file-name": {
           "type": "string",
-          "description": "SMB target only: Camel Simple expression for the file name, written as $simple{...}"
+          "description": "SMB and SFTP target only: Camel Simple expression for the file name, written as $simple{...}"
         },
         "after-read": {
           "enum": [
             "move",
             "delete"
           ],
-          "description": "SMB source only: move delivered files to .done/<yyyy-MM-dd> (default) or delete them"
+          "description": "SMB and SFTP source only: move delivered files to .done/<yyyy-MM-dd> (default) or delete them"
         },
         "stable-for": {
           "type": "string",
           "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
-          "description": "SMB source only: how long a file must be unchanged before it is read, e.g. 30s",
+          "description": "SMB and SFTP source only: how long a file must be unchanged before it is read, e.g. 30s; at least 1s for SFTP",
           "default": "1s"
         },
         "done-retention": {
           "type": "string",
           "pattern": "^[0-9]+(ns|us|ms|s|m|h|d)$",
-          "description": "SMB source with after-read move only: moved files older than this are deleted from .done, e.g. 30d (at least 1d); absent keeps them"
+          "description": "SMB and SFTP source with after-read move only: moved files older than this are deleted from .done, e.g. 30d (at least 1d); absent keeps them"
         },
         "retention": {
           "type": "string",
@@ -202,7 +210,10 @@
           "if": {
             "properties": {
               "type": {
-                "const": "smb"
+                "enum": [
+                  "smb",
+                  "sftp"
+                ]
               }
             }
           },
@@ -271,6 +282,58 @@
         },
         "domain": {
           "type": "string"
+        }
+      }
+    },
+    "sftpConnection": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "An SFTP server; sign in with a password, a private key, or the two of them",
+      "required": [
+        "host",
+        "username",
+        "host-key"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "password"
+          ]
+        },
+        {
+          "required": [
+            "private-key"
+          ]
+        }
+      ],
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 22
+        },
+        "username": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string",
+          "description": "Reference to a variable from the Secret, e.g. ${OMB_SFTP_PARTNER_PASSWORD}; plain passwords are refused when the configuration is edited at runtime"
+        },
+        "private-key": {
+          "type": "string",
+          "description": "File with the private key in OpenSSH or PEM format, e.g. /etc/omb/tls/partner-sftp/id_ed25519"
+        },
+        "private-key-password": {
+          "type": "string",
+          "description": "Password of an encrypted private key. Reference to a variable from the Secret, e.g. ${OMB_SFTP_PARTNER_PRIVATE_KEY_PASSWORD}; plain passwords are refused when the configuration is edited at runtime"
+        },
+        "host-key": {
+          "type": "string",
+          "description": "Public key of the server, e.g. 'ssh-ed25519 AAAA...'; more than one key with commas or line breaks between them"
         }
       }
     },

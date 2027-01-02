@@ -113,7 +113,7 @@ class SmbStableForIT {
     @Test
     @SuppressWarnings("unchecked")
     void theReadLockFindsAKnownFileOnTheShareByThePathOfTheListing() throws Exception {
-        StableForReadLock lock = camel.getRegistry().lookupByNameAndType(
+        StableForReadLock<?> lock = camel.getRegistry().lookupByNameAndType(
                 StableForReadLock.beanName("slow-files"), StableForReadLock.class);
         brokers.writeSmbFile("slow", "known.txt", "k");
         String path = null;

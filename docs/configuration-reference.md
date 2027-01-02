@@ -14,6 +14,7 @@ the installation, refer to the [installation guide](installation-guide.md).
 - [Bridge without a default RabbitMQ or IBM MQ connection](#bridge-without-a-default-rabbitmq-or-ibm-mq-connection)
 - [TLS for RabbitMQ and IBM MQ](#tls-for-rabbitmq-and-ibm-mq)
 - [SMB shares](#smb-shares)
+- [SFTP servers](#sftp-servers)
 - [Azure Service Bus](#azure-service-bus)
 - [Duplicate detection](#duplicate-detection)
 - [Message history](#message-history)
@@ -43,6 +44,7 @@ java -jar target/omb-*.jar \
 | `id` | Unique route id |
 | `source`, `target` | `type: ibmmq` with `queue`, or `type: rabbitmq` with `queue` (or, as target, `exchange` + `routing-key`); optional `connection` (named connection, see below) |
 | `type: smb` | `connection` (name under `omb.smb`) and `directory`; see below |
+| `type: sftp` | `connection` (name under `omb.sftp`) and `directory`; see below |
 | `type: servicebus` | `connection` (name under `omb.servicebus`) and `queue`, or `topic` (as source with `subscription`); optional `sessions: true`; see below |
 | `target.message-format` | IBM MQ only: `mqstr` (default, plain string without RFH2 header, all MQ applications can read it) or `jms` (JMS message with RFH2 header) |
 | `filter` | Optional [Camel Simple](https://camel.apache.org/components/latest/languages/simple-language.html) predicate. The route reads and drops messages that do not match |
@@ -57,7 +59,7 @@ only at the end, after the target or the dead-letter endpoint accepted it.
 
 ```mermaid
 flowchart TD
-    src(["Source: queue, topic or SMB share"]) --> dup{"Is the source id<br/>in the database?"}
+    src(["Source: queue, topic,<br/>SMB share or SFTP server"]) --> dup{"Is the source id<br/>in the database?"}
     dup -- "yes: duplicate" --> ack
     dup -- "no" --> flt{"filter matches?"}
     flt -- "no" --> ack
@@ -158,7 +160,7 @@ Bus application properties):
 | Header | Content |
 |---|---|
 | `ombDeadLetterRoute` | Route id |
-| `ombDeadLetterSource` | Where the message came from, for example `ibmmq:DEV.QUEUE.1`, `rabbitmq:orders`, `smb:nas:outbox` |
+| `ombDeadLetterSource` | Where the message came from, for example `ibmmq:DEV.QUEUE.1`, `rabbitmq:orders`, `smb:nas:outbox`, `sftp:partner:out` |
 | `ombDeadLetterReason` | Exception class and message of the last failure (maximum 1000 characters) |
 | `ombDeadLetterFailedAt` | Time when the message went to the dead-letter endpoint, ISO-8601 UTC |
 | `ombDeadLetterAttempts` | Number of delivery attempts |
@@ -166,7 +168,7 @@ Bus application properties):
 
 Each dead letter also has `ombDeadLetterId` (unique id). These headers are also possible:
 
-- `ombDeadLetterFileName`, for messages from an SMB share.
+- `ombDeadLetterFileName`, for messages from an SMB share or an SFTP server.
 - `ombDeadLetterSessionId`, for messages from a Service Bus session. A resent message goes back
   to that session.
 
@@ -174,7 +176,7 @@ The bridge always writes IBM MQ dead letters in JMS format (with RFH2 header). T
 `message-format` has no effect on dead letters, because IBM MQ removes message properties from
 plain MQSTR messages.
 
-An SMB dead-letter directory cannot keep headers. For SMB, the details are only in the log.
+An SMB or SFTP dead-letter directory cannot keep headers. For these, the details are only in the log.
 
 ### Service Bus as dead-letter endpoint
 
@@ -218,7 +220,7 @@ A job then deletes dead letters that are older than the retention:
 - By default, the job runs each hour (`omb.dead-letter-retention.interval`).
 - The first run is `omb.dead-letter-retention.initial-delay` after the start (default `5m`).
 - The age comes from `ombDeadLetterFailedAt`. If this header is not there, the age comes from the
-  time that the endpoint records (IBM MQ put time, RabbitMQ timestamp, SMB file time). The job
+  time that the endpoint records (IBM MQ put time, RabbitMQ timestamp, file time). The job
   keeps dead letters without one of these times.
 - Each run examines a maximum of 1000 dead letters for each route. The next run examines the
   other dead letters.
@@ -239,6 +241,7 @@ These failures are message errors:
   missing).
 - The bridge cannot convert the body for the target (type conversion or character set).
 - SMB refuses the target file name (empty, or `: * ? " < > | \` and control characters).
+- SFTP refuses the target file name (refer to [SFTP as target](#sftp-as-target)).
 - The message is too large for the target:
   - IBM MQ reasons 2030 and 2031 (`MAXMSGL` of the queue or queue manager).
   - RabbitMQ `larger than configured max size`.
@@ -306,8 +309,8 @@ for each page or action, the bridge reads a maximum of 10,000 messages of the qu
 those of the route. If a shared queue has more messages, the bridge cannot get to the other dead
 letters of the route until a user removes earlier messages.
 
-You cannot share an SMB dead-letter directory, because a file has no route header. The bridge
-refuses a configuration in which two routes use the same directory of the same SMB connection for
+You cannot share an SMB or SFTP dead-letter directory, because a file has no route header. The bridge
+refuses a configuration in which two routes use the same directory of the same connection for
 dead letters.
 
 ## Named RabbitMQ and IBM MQ connections
@@ -552,6 +555,92 @@ Without `done-retention`, the bridge keeps all moved files.
   - Names of a Windows device (`CON`, `NUL`, `COM1`, ...).
 - A refused name is a message error: the message goes directly to the dead-letter endpoint.
 
+## SFTP servers
+
+You define each server one time under `omb.sftp.<name>`. Endpoints use it with `connection: <name>`.
+
+```yaml
+omb:
+  sftp:
+    partner:
+      host: sftp.partner.example
+      username: omb
+      private-key: /etc/omb/tls/partner-sftp/id_ed25519
+      private-key-password: ${OMB_SFTP_PARTNER_PRIVATE_KEY_PASSWORD}
+      host-key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...
+  routes:
+    - id: partner-orders
+      source: {type: sftp, connection: partner, directory: out/orders}
+      target: {type: rabbitmq, queue: orders}
+```
+
+| Key | Meaning |
+|---|---|
+| `host` | Server name |
+| `port` | Default 22 |
+| `username` | Login |
+| `password` | Optional with a `private-key`. Give it through an environment variable, for example `password: ${OMB_SFTP_PARTNER_PASSWORD}` |
+| `private-key` | File with the private key of the user, in OpenSSH or PEM format |
+| `private-key-password` | For an encrypted private key. Give it through an environment variable |
+| `host-key` | Necessary. The public key of the server: type and key, as in a public key file. For more than one key, put a comma between the keys |
+
+If a connection has a private key and a password, the bridge tries the key first.
+
+### Host key of the server
+
+The bridge connects only to a server that has one of the keys in `host-key`. If not, another
+computer can take the place of the server and read the files and the password.
+
+1. Get the public host key. Ask the operator of the server, or read it with
+   `ssh-keyscan -t ed25519 sftp.partner.example`. This command shows the host name, the type and the key.
+2. Compare the fingerprint with the operator of the server. `ssh-keygen -lf <file>` shows the
+   fingerprint of a public key file.
+3. Write the type and the key into `host-key`, without the host name.
+
+When the operator changes the key, put the new key next to the old key before the change. If the
+server has an unknown key, its routes wait, and no file is lost. The log and the connection test
+show the fingerprint of the new key.
+
+### Directories
+
+- A `directory` without `/` at the start is in the directory in which the user is after the login.
+- A `directory` with `/` at the start is an absolute path on the server.
+- `..` is not permitted.
+- The bridge makes a directory that does not exist, if the user has the permission.
+
+### SFTP as source
+
+An SFTP source operates as an [SMB source](#smb-as-source). This includes the order, `stable-for`,
+hidden files, `after-read`, the folder `.done` and `done-retention`. These points are different:
+
+- SFTP gives the file time in full seconds. Files with the same second come in the sequence of
+  their names.
+- `stable-for` must be a minimum of `1s` (the default). With less time, a new file with the same
+  name, size and second looks like the file before it.
+- The user needs the permission to make folders in `directory` and to move files, because of
+  `.done`. With `after-read: delete`, the user needs the permission to delete files.
+- After two failed polls, the source tries again each 15 seconds. Many servers block a client that
+  signs in too frequently.
+- The bridge finds a server that does not answer after approximately 45 seconds. Then it connects
+  again.
+- There is no clock check, because an SFTP server does not show its time.
+
+### SFTP as target
+
+An SFTP target operates as an [SMB target](#smb-as-target): a hidden temporary name, then the final
+name. The rules for names are different:
+
+- SFTP permits `: * ? " < > |` and the names of Windows devices.
+- The bridge refuses names with a backslash or control characters.
+- It also refuses names that start with `/`, with an empty, `.` or `..` part, or that start with
+  `.omb-tmp-`.
+
+### Status of SFTP servers
+
+The health component `sftp` shows if the bridge can sign in to each server. It examines each server a
+maximum of one time in 30 seconds. An SFTP server that is down does not change the readiness of the
+bridge.
+
 ## Azure Service Bus
 
 You define each namespace one time under `omb.servicebus.<name>`. Endpoints use it with
@@ -694,7 +783,7 @@ The other columns:
 | `processing_id` | Connects all records of one message that the bridge read one time |
 | `route_id`, `source`, `target` | The route and its endpoints at that time |
 | `message_id` | The id of the message at its source. For a file: name, modification time and size |
-| `target_message_id` | The id at the target. IBM MQ gives a new id. For an SMB target: the file name. For `resent`: the new id at the source |
+| `target_message_id` | The id at the target. IBM MQ gives a new id. For an SMB or SFTP target: the file name. For `resent`: the new id at the source |
 | `correlation_id` | The correlation id of the source message, if it has one |
 | `size_bytes` | The size of the source message |
 | `attempts` | How often the bridge tried to deliver the message |
@@ -704,7 +793,7 @@ The other columns:
 The records never contain the message body, the headers or the text of an error. An error text can
 contain a part of the message. File names and correlation ids can contain personal data.
 
-A dead letter on an SMB share has its file name as id. If two dead letters have the same file name,
+A dead letter on an SMB share or an SFTP server has its file name as id. If two dead letters have the same file name,
 the second one overwrites the first one. If the bridge then fails to write the record of the second
 one, a resend or a deletion shows the ids of the first one. To prevent this, use a unique
 `file-name` for the dead letters.
@@ -747,8 +836,8 @@ legal proof. For that, send the records to a SIEM with `omb.message-history.log`
 
 ## Configuration source: files or database
 
-`omb.config.source` sets where the routes and the named connections (SMB, Service Bus, RabbitMQ,
-IBM MQ) come from. The default RabbitMQ and IBM MQ connections always come from the deployment
+`omb.config.source` sets where the routes and the named connections (SMB, SFTP, Service Bus,
+RabbitMQ, IBM MQ) come from. The default RabbitMQ and IBM MQ connections always come from the deployment
 settings. You can turn them off there (refer to
 [Bridge without a default RabbitMQ or IBM MQ connection](#bridge-without-a-default-rabbitmq-or-ibm-mq-connection)).
 
@@ -801,7 +890,7 @@ to the audit log. You can restore each earlier version as a new version.
 
 Spring does not resolve stored configurations. Rules:
 
-- `${...}` is permitted only for the passwords of SMB, RabbitMQ and IBM MQ connections, and for
+- `${...}` is permitted only for the passwords of SMB, SFTP, RabbitMQ and IBM MQ connections, and for
   Service Bus connection strings.
 - It must be a variable from the Kubernetes Secret, for example
   `password: ${OMB_SMB_NAS_PASSWORD}`.
@@ -878,7 +967,7 @@ The bridge has a web UI on its HTTP port (8080). The pages and their roles:
 
 | Page | Role | Content |
 |---|---|---|
-| **Overview** | `viewer` | Routes with source, target, status and counters (delivered, failed, dead letters since the last start), and the state of the RabbitMQ, IBM MQ, database and SMB connections. The page refreshes each 5 seconds |
+| **Overview** | `viewer` | Routes with source, target, status and counters (delivered, failed, dead letters since the last start), and the state of the RabbitMQ, IBM MQ, database, SMB and SFTP connections. The page refreshes each 5 seconds |
 | **Stop and start routes** | `operator` | A stopped route reads no messages. It stays stopped after a restart, until a user starts it again (table `OMB_ROUTE_STATE`) |
 | **Dead letters** | `operator` | Up to 100 for each route, with failure details and content. Resend, delete or download each message |
 | **Message history** | `operator` | What the bridge did with each message, with filters for route, time, id and result. One page for each message, and an export as CSV (see [Message history](#message-history)) |
@@ -908,7 +997,7 @@ flowchart LR
 
 - The page shows text content as text (maximum 64 KB).
 - It shows binary content as a hex dump (maximum 4 KB), for example a PDF file from an SMB share.
-- *Download* gives the original bytes as a file. Where the original SMB file name is known, the
+- *Download* gives the original bytes as a file. Where the original file name is known, the
   file has that name.
 - The bridge writes each download to the audit log (`dead-letter.download`), because message
   content can be confidential. It also writes each view of the page (`dead-letter.view`).
@@ -1188,9 +1277,9 @@ most important values do.
 
 | Topic | Values and behavior |
 |---|---|
-| Routes and connections | Bridge routes and named connections (SMB, Service Bus, RabbitMQ, IBM MQ) go into `config` (see `e2e/values-e2e.yaml`). Passwords and connection strings stay in the Secret: add more keys under `secrets.extraEnv` and use them as `${KEY}` in `config` |
+| Routes and connections | Bridge routes and named connections (SMB, SFTP, Service Bus, RabbitMQ, IBM MQ) go into `config` (see `e2e/values-e2e.yaml`). Passwords and connection strings stay in the Secret: add more keys under `secrets.extraEnv` and use them as `${KEY}` in `config` |
 | Secret | `secrets.existingSecret` names an existing Secret. If the chart makes the Secret from values, the passwords are in the values file and in the Helm release history. The install notes then show a warning |
-| TLS | Add Secrets with certificates under `tls.secrets`, each with `secretName` and `mountPath`. The chart mounts them read-only, readable only for the group of the pod. Use the files in `rabbitmq.tls`, `ibmmq.tls` or the `tls` of named connections in `config`. Set `rabbitmq.port: 5671` for AMQPS |
+| TLS | Add Secrets with certificates under `tls.secrets`, each with `secretName` and `mountPath`. The chart mounts them read-only, readable only for the group of the pod. This is also for the private keys of SFTP connections. Use the files in `rabbitmq.tls`, `ibmmq.tls` or the `tls` of named connections in `config`. Set `rabbitmq.port: 5671` for AMQPS |
 | Default connections | `rabbitmq.enabled: false` or `ibmmq.enabled: false`: the chart sets no connection settings or password for that default connection, and readiness does not examine it. For example, use this for a bridge with only SMB shares |
 | Azure workload identity | For Service Bus with `namespace`: set `serviceAccountName` to a service account with the annotation `azure.workload.identity/client-id`, and set `podLabels: {azure.workload.identity/use: "true"}` |
 | Replicas | Exactly one replica with the `Recreate` strategy. Each route has a single consumer to keep the order. Thus the chart refuses a `replicaCount` other than 1 |

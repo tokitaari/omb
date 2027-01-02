@@ -15,7 +15,7 @@ import io.github.tokitaari.omb.config.OmbProperties;
 
 /**
  * The routes that differ between two configurations. A route also counts as changed when a named
- * connection it uses changed (SMB, Service Bus, RabbitMQ or IBM MQ: address, credentials).
+ * connection it uses changed (SMB, SFTP, Service Bus, RabbitMQ or IBM MQ: address, credentials).
  */
 public record RouteChanges(List<String> added, List<String> changed, List<String> removed) {
 
@@ -75,6 +75,7 @@ public record RouteChanges(List<String> added, List<String> changed, List<String
                         || !NamedConnections.usesDefault(endpoint))
                 .map(endpoint -> (Object) List.of(endpoint.type(), endpoint.connection(), switch (endpoint.type()) {
                     case SMB -> config.smb().get(endpoint.connection());
+                    case SFTP -> config.sftp().get(endpoint.connection());
                     case SERVICEBUS -> config.servicebus().get(endpoint.connection());
                     case RABBITMQ -> config.rabbitmq().connections().get(endpoint.connection());
                     case IBMMQ -> config.ibmmq().connections().get(endpoint.connection());
