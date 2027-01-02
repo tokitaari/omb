@@ -47,6 +47,10 @@ flowchart LR
     prom --> mgmt
 ```
 
+The web UI shows the state of the connections and routes:
+
+![Overview of the web UI with connections and routes](docs/images/ui-overview.png)
+
 ## Guides
 
 | Guide | For | Content |

@@ -712,6 +712,10 @@ folder = my-branding
 
 5. Run `omb-install install`. Without an answer file, the installer asks for the folder.
 
+![Overview with customer branding in light and dark mode](images/ui-branding.png)
+
+*The web UI with an example branding, in light mode (top) and dark mode (bottom).*
+
 - The installer does not use `assets-dir`, because it sets the location of the files itself.
 - The installer copies only `branding.yml` and the files that it names.
 - The installer stops before the first change when a file is missing or too large. The bridge
@@ -996,6 +1000,10 @@ curl -s localhost:8081/actuator/health
    OIDC (refer to the [administration guide](administration-guide.md#manage-users-and-roles)).
 3. On the overview, make sure that each connection shows UP and each route shows *Started*.
 4. Send a test message through one route. Make sure that the counter *Delivered* increases.
+
+![Overview with all connections UP and all routes started](images/ui-overview.png)
+
+*The overview after a correct installation, with four example routes.*
 
 ## About the image
 

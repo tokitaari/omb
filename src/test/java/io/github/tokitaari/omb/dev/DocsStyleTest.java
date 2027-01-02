@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 /**
  * The guides are written in Simplified Technical English (ASD-STE100) and their links work.
  * The checks look only at prose: fenced code blocks, table rows, headings and inline code are
- * not checked for style. See docs/testing/test-catalog.md (T-223 to T-225).
+ * not checked for style. See docs/testing/test-catalog.md (T-223 to T-225 and T-419).
  */
 class DocsStyleTest {
 
@@ -57,6 +57,7 @@ class DocsStyleTest {
     private static final Pattern COMMENT = Pattern.compile("(?s)<!--.*?-->");
     private static final Pattern CODE_SPAN = Pattern.compile("`[^`\\n]+`");
     private static final Pattern LINK = Pattern.compile("\\[([^\\]]*)\\]\\(([^)\\s]+)\\)");
+    private static final Pattern PICTURE = Pattern.compile("!\\[([^\\]]*)\\]\\(([^)\\s]+)\\)");
     private static final Pattern HEADING = Pattern.compile("^#{1,6}\\s+(.*)$");
 
     @Test
@@ -84,6 +85,29 @@ class DocsStyleTest {
         }
 
         assertThat(broken).isEmpty();
+    }
+
+    @Test
+    void eachPictureIsInADocumentAndHasAnAlternativeText() throws IOException {
+        List<String> problems = new ArrayList<>();
+        Set<Path> shown = new HashSet<>();
+        for (Path doc : allMarkdownFiles()) {
+            String text = COMMENT.matcher(FENCE.matcher(Files.readString(doc)).replaceAll("")).replaceAll("");
+            Matcher picture = PICTURE.matcher(CODE_SPAN.matcher(text).replaceAll(""));
+            while (picture.find()) {
+                shown.add(doc.resolveSibling(picture.group(2)).normalize());
+                if (picture.group(1).isBlank()) {
+                    problems.add(doc + ": " + picture.group(2) + " has no alternative text");
+                }
+            }
+        }
+        try (Stream<Path> pictures = Files.list(Path.of("docs/images"))) {
+            pictures.filter(p -> !shown.contains(p)).sorted()
+                    .forEach(p -> problems.add(p + " is in no document"));
+        }
+
+        assertThat(shown).isNotEmpty();
+        assertThat(problems).isEmpty();
     }
 
     @Test

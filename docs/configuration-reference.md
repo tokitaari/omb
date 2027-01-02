@@ -298,6 +298,11 @@ Some messages have no route of the shared queue in `ombDeadLetterRoute`. Example
 the message there manually, or the route was renamed or removed. The bridge does not touch these
 messages. The dead-letter page only counts them. Remove them with the tools of the message broker.
 
+![Dead letters of a route with a shared queue](images/ui-dead-letters-shared.png)
+
+*The route `DPCU2-rabbit-to-smb` shares its queue with `DPCU2-smb-to-rabbit`. One message in the queue
+belongs to no route.*
+
 A route with its own queue shows all messages in the queue, with or without
 `ombDeadLetterRoute`.
 

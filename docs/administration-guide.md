@@ -165,6 +165,11 @@ omb:
 5. Add routes that use the connection with `connection: partner`.
 6. Make sure that the overview shows the connection (for example `rabbitmq:partner`) as UP.
 
+![Overview with named connections](images/ui-named-connections.png)
+
+*The overview with the named connections `ibmmq:secure` and `rabbitmq:secure`. `jms` and `rabbit` are the
+default connections.*
+
 For all keys of named connections, refer to the
 [configuration reference](configuration-reference.md#named-rabbitmq-and-ibm-mq-connections).
 
@@ -189,6 +194,10 @@ omb:
     azure:
       connection-string: ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}
 ```
+
+   In the web UI, *Add SMB connection* and *Add Service Bus connection* open a form:
+
+   ![Form for an SMB connection](images/ui-config-smb.png)
 
 3. Add routes with `connection: nas` or `connection: azure`.
 
@@ -221,6 +230,10 @@ The route form changes one route of the draft:
 *Validate* shows the changes and the diff to the active version:
 
 ![Result of Validate with a diff](images/ui-config-validate.png)
+
+*Test connections* shows one line for each endpoint. Here, the RabbitMQ connection has an incorrect port:
+
+![Result of Test connections with two failed endpoints](images/ui-config-connection-test.png)
 
 The list of versions is at the end of the page. *show* opens a version with its diff and the
 button to restore it:
