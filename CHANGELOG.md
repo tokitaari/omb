@@ -72,7 +72,11 @@ change.
 - A resend from a dead-letter folder does not change a binary file (#102). Before, the bridge changed all content
   that was not valid UTF-8, for example in a ZIP file.
 - A dead letter is always directly in its dead-letter folder (#102). Before, a `file-name` with a `/` put it into
-  another folder, and the web UI did not show it. The bridge now writes `_` in place of `/`.
+  another folder, and the web UI did not show it. The bridge now writes `%2F` in place of `/`.
+- A file with a name that SMB does not allow, such as `report_10:30.csv`, can go to a dead-letter folder on an SMB
+  share (#102). Its name there is `report_10%3A30.csv`. Before, the bridge tried to park it again and again.
+- A target `file-name` can correct a source file name that SMB does not allow (#102). Before, the temporary file had
+  the name of the source file, and the write failed.
 - The retention also deletes dead-letter files with a name that starts with `position-` (#102).
 - On Linux, a run of the installer that stopped before the restart of the bridge left the old configuration
   active (#96). The next run saw no change and reported success. It now restarts the bridge.

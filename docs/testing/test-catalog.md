@@ -1439,7 +1439,7 @@ mocks: each test uses a real broker or share.
 
 ### T-164 Hidden dead-letter content cannot be downloaded
 - Class: `ui.DeadLetterContentHiddenIT#theContentIsNotShown` (extended).
-- Expected: with `omb.ui.hide-dead-letter-content=true`, the page has no *Download* link. `GET /routes/hidden-content/dead-letters/<id>/content` gives 403 without the content. The audit log has `dead-letter.download` `failed` with detail `content hidden (omb.ui.hide-dead-letter-content)`.
+- Expected: with `omb.ui.hide-dead-letter-content=true`, the page has no *Download* link. `GET /routes/hidden-content/dead-letters/content?id=<id>` gives 403 without the content. The audit log has `dead-letter.download` `failed` with detail `content hidden (omb.ui.hide-dead-letter-content)`.
 - Failed before the fix (the page offered *Download*, from PR 34).
 
 ### T-165 Helm chart: no service account token
@@ -3021,7 +3021,9 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 - Container image: a login with an encrypted Ed25519 key and the transfer of a file passed.
 
 ### T-404 Dead letters in a folder with each file name and content
-- Class: `bridge.SftpBridgeIT`, `handlesDeadLettersWithEachFileNameAndContent`.
+- Classes: `bridge.SftpBridgeIT` (`handlesDeadLettersWithEachFileNameAndContent`, `parksAFileOnAnSmbShareThatDoesNotAllowItsName`, `doesNotShowTheTargetOfALinkInTheDeadLetterFolder`) and `bridge.SftpUriTest`.
 - File names: one with the characters `ä?;%`, and two that start with `position-`.
 - Expected: the download link, the resend and the retention work for these files. A resend does not change a file that is not valid UTF-8. An id with a path to another folder gives an error.
+- SMB dead-letter folder: the file `report_10:30.csv` gets the name `report_10%3A30.csv`. At first this failed, because Camel used the source name for the temporary file.
+- Symbolic links: the list does not show a link, and a request for its name gives an error.
 - Cause: the review of the pull request found that the bridge listed these files but refused their names. It also changed binary files in a resend, for SMB too.

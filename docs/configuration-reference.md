@@ -176,7 +176,17 @@ The bridge always writes IBM MQ dead letters in JMS format (with RFH2 header). T
 `message-format` has no effect on dead letters, because IBM MQ removes message properties from
 plain MQSTR messages.
 
+### Dead letters in a folder
+
 An SMB or SFTP dead-letter directory cannot keep headers. For these, the details are only in the log.
+
+- The file is always directly in the directory, and it is not hidden.
+- The bridge replaces each character that is not possible in the name with `%` and its hexadecimal number. This
+  applies to `/`, `\`, control characters and a `.` at the start. For SMB, it also applies to `: * ? " < > |` and to a
+  `.` or a space at the end. In a Windows device name, the bridge replaces the first letter.
+- For example, the file `report_10:30.csv` from an SFTP server becomes `report_10%3A30.csv` on an SMB share.
+- A resend writes the file to the source with the changed name.
+- The bridge ignores symbolic links in an SFTP dead-letter directory, because they can show other files.
 
 ### Service Bus as dead-letter endpoint
 
@@ -793,7 +803,7 @@ The other columns:
 The records never contain the message body, the headers or the text of an error. An error text can
 contain a part of the message. File names and correlation ids can contain personal data.
 
-A dead letter on an SMB share or an SFTP server has its file name as id. It is always directly in the dead-letter directory: the bridge writes `_` in place of each `/` in the name. If two dead letters have the same file name,
+A dead letter on an SMB share or an SFTP server has its file name as id. It is always directly in the dead-letter directory: the bridge changes characters that are not possible in a name ([details](#dead-letters-in-a-folder)). If two dead letters have the same file name,
 the second one overwrites the first one. If the bridge then fails to write the record of the second
 one, a resend or a deletion shows the ids of the first one. To prevent this, use a unique
 `file-name` for the dead letters.

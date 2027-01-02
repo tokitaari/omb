@@ -92,20 +92,20 @@ public final class SftpFileShare implements FileShare {
 
     @Override
     public boolean folderExists(String path) {
-        SftpClient.Attributes attributes = attributes(path);
+        SftpClient.Attributes attributes = attributes(path, true);
         return attributes != null && attributes.isDirectory();
     }
 
     @Override
     public boolean fileExists(String path) {
-        SftpClient.Attributes attributes = attributes(path);
-        return attributes != null && !attributes.isDirectory();
+        SftpClient.Attributes attributes = attributes(path, false);
+        return attributes != null && attributes.isRegularFile();
     }
 
-    private SftpClient.Attributes attributes(String path) {
+    private SftpClient.Attributes attributes(String path, boolean followLink) {
         return run(path, () -> {
             try {
-                return sftp.stat(server(path));
+                return followLink ? sftp.stat(server(path)) : sftp.lstat(server(path));
             } catch (SftpException e) {
                 if (e.getStatus() == SftpConstants.SSH_FX_NO_SUCH_FILE) {
                     return null;
@@ -123,7 +123,8 @@ public final class SftpFileShare implements FileShare {
                 String name = entry.getFilename();
                 if (!name.equals(".") && !name.equals("..")) {
                     Instant time = time(entry.getAttributes());
-                    entries.add(new Entry(name, entry.getAttributes().isDirectory(), time, time));
+                    entries.add(new Entry(name, entry.getAttributes().isDirectory(), time, time,
+                            entry.getAttributes().isSymbolicLink()));
                 }
             }
             return entries;

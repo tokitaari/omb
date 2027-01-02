@@ -258,10 +258,15 @@ public class BridgeRoutes extends RouteBuilder {
                 }
                 if (deadLetter) {
                     pipeline = pipeline.process(exchange -> exchange.getMessage().setHeader(Exchange.FILE_NAME,
-                            deadLetterFileName(exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class))));
+                            deadLetterFileName(target.type(), exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class))));
                 }
-                pipeline = pipeline.process(exchange ->
-                        validateFileName(target.type(), exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class)));
+                pipeline = pipeline.process(exchange -> {
+                    String name = exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class);
+                    validateFileName(target.type(), name);
+                    // Camel makes the temporary name from this header. It has the name of the source file, which
+                    // the target can refuse.
+                    exchange.getMessage().setHeader(Exchange.FILE_NAME_ONLY, name.substring(name.lastIndexOf('/') + 1));
+                });
                 // Written under a hidden temporary name and renamed when complete, so readers never see partial files.
                 pipeline.to(fileUri(target) + "&tempPrefix=" + TEMP_PREFIX + "&fileExist=Override");
             }
@@ -286,14 +291,32 @@ public class BridgeRoutes extends RouteBuilder {
 
     /**
      * A dead letter must be directly in its directory and not hidden. The web UI and the retention do not
-     * look into other folders.
+     * look into other folders. The file server must also accept the name. If not, the bridge tries to park
+     * the message again and again. A character that is not possible becomes {@code %} and its bytes as
+     * hexadecimal numbers. Thus two different names stay different, and no dead letter replaces another.
      */
-    static String deadLetterFileName(String fileName) {
+    static String deadLetterFileName(EndpointType type, String fileName) {
         if (fileName == null) {
             return null;
         }
-        String name = fileName.replace('/', '_');
-        return name.startsWith(".") ? "_" + name : name;
+        boolean smb = type == EndpointType.SMB;
+        boolean device = smb && RESERVED_SMB_NAME.matcher(fileName).matches();
+        StringBuilder name = new StringBuilder();
+        for (int i = 0; i < fileName.length(); i++) {
+            char c = fileName.charAt(i);
+            boolean first = i == 0 && (c == '.' || device);
+            // Windows removes a dot or a space at the end of a name.
+            boolean last = smb && i == fileName.length() - 1 && (c == '.' || c == ' ');
+            if (first || last || c == '/' || c == '\\' || Character.isISOControl(c)
+                    || smb && INVALID_SMB_NAME.matcher(String.valueOf(c)).matches()) {
+                for (byte b : String.valueOf(c).getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+                    name.append("%%%02X".formatted(b));
+                }
+            } else {
+                name.append(c);
+            }
+        }
+        return name.toString();
     }
 
     static void validateSmbFileName(String fileName) {

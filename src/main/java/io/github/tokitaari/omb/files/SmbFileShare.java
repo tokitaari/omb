@@ -56,7 +56,7 @@ final class SmbFileShare implements FileShare {
                 .filter(f -> !f.getFileName().equals(".") && !f.getFileName().equals(".."))
                 .map(f -> new Entry(f.getFileName(),
                         (f.getFileAttributes() & FileAttributes.FILE_ATTRIBUTE_DIRECTORY.getValue()) != 0,
-                        instant(f.getLastWriteTime()), instant(f.getChangeTime())))
+                        instant(f.getLastWriteTime()), instant(f.getChangeTime()), false))
                 .toList();
     }
 

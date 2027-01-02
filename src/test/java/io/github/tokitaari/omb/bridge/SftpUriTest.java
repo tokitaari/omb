@@ -43,6 +43,24 @@ class SftpUriTest {
         }
     }
 
+    /** T-404 */
+    @Test
+    void eachDeadLetterGetsANameThatTheFileServerAccepts() {
+        for (String name : new String[] {"report_10:30.csv", "nul.txt", "a/b", "../x", ".hidden", "a\\b", "a\u0085\n", "x. ",
+                "order?.xml", ".omb-tmp-1", "COM1"}) {
+            for (EndpointType type : new EndpointType[] {EndpointType.SMB, EndpointType.SFTP}) {
+                String changed = BridgeRoutes.deadLetterFileName(type, name);
+                BridgeRoutes.validateFileName(type, changed);
+                assertThat(changed).doesNotContain("/", "\u0085").doesNotStartWith(".");
+            }
+        }
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SMB, "report_10:30.csv")).isEqualTo("report_10%3A30.csv");
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SMB, "nul.txt")).isEqualTo("%6Eul.txt");
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, "report_10:30.csv")).isEqualTo("report_10:30.csv");
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SFTP, "a/b")).isEqualTo("a%2Fb");
+        assertThat(BridgeRoutes.deadLetterFileName(EndpointType.SMB, "März 1,5%.xml")).isEqualTo("März 1,5%.xml");
+    }
+
     /** T-401 */
     @Test
     void fileNamesStayInTheTargetDirectory() {

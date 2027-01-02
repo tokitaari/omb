@@ -19,14 +19,15 @@ public interface FileShare extends AutoCloseable {
      * @param written the time of the last write
      * @param changed the time of the last change, also of the name; the same as {@code written} if the
      *                server does not give it
+     * @param link    whether it is a symbolic link. An SMB server follows links itself and does not show them
      */
-    record Entry(String name, boolean folder, Instant written, Instant changed) {
+    record Entry(String name, boolean folder, Instant written, Instant changed, boolean link) {
     }
 
     /** Whether the folder exists. The empty path is the start directory of the connection. */
     boolean folderExists(String path);
 
-    /** Whether the file exists. */
+    /** Whether the path is a file. A symbolic link is not a file, because its target can be in another folder. */
     boolean fileExists(String path);
 
     /** The files and folders in the folder, without {@code .} and {@code ..}. */

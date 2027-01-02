@@ -65,11 +65,13 @@ class SftpFileShareIT {
                 connection(SftpServer.PASSWORD, null, null, SftpServer.hostKey("ed25519")))) {
             String folder = "share test/ä #1%";
             assertThat(share.list(folder)).containsExactlyInAnyOrder(
-                    new FileShare.Entry("a b.txt", false, time, time),
+                    new FileShare.Entry("a b.txt", false, time, time, false),
                     share.list(folder).stream().filter(FileShare.Entry::folder).findFirst().orElseThrow());
             assertThat(new String(share.read(folder + "/a b.txt"))).isEqualTo("hello");
             assertThat(share.written(folder + "/a b.txt")).isEqualTo(time);
             assertThat(share.fileExists(folder)).isFalse();
+            assertThat(share.list("share test")).filteredOn(FileShare.Entry::link).extracting(FileShare.Entry::name)
+                    .containsExactly("link");
             share.delete(folder + "/a b.txt");
             assertThat(share.fileExists(folder + "/a b.txt")).isFalse();
             share.deleteFolder("share test");

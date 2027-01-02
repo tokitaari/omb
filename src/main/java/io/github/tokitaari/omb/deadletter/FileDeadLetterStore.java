@@ -35,9 +35,9 @@ class FileDeadLetterStore implements DeadLetterStore {
             if (!share.folderExists(directory)) {
                 return List.of();
             }
-            // Regular, non-hidden files, oldest first.
+            // Regular, non-hidden files, oldest first. A link can show a file from outside the directory.
             return share.list(directory).stream()
-                    .filter(f -> !f.folder() && !f.name().startsWith("."))
+                    .filter(f -> !f.folder() && !f.link() && !f.name().startsWith("."))
                     .sorted(Comparator.comparing(FileShare.Entry::changed).thenComparing(FileShare.Entry::name))
                     .limit(limit)
                     .map(f -> read(share, f.name()))

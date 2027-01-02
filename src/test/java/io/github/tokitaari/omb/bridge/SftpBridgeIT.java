@@ -92,6 +92,9 @@ import org.springframework.test.context.DynamicPropertySource;
         "omb.routes[4].target.type=smb",
         "omb.routes[4].target.connection=test",
         "omb.routes[4].target.directory=from-sftp",
+        "omb.routes[4].dead-letter.type=smb",
+        "omb.routes[4].dead-letter.connection=test",
+        "omb.routes[4].dead-letter.directory=sftp-errors",
         "omb.done-retention.initial-delay=1h"
 })
 @org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
@@ -186,7 +189,7 @@ class SftpBridgeIT {
         DeadLetter parked = deadLetters.list("sftp-out", 10).get(0);
         assertThat(parked.bodyText()).isEqualTo("bad");
         // A dead letter is always directly in its directory.
-        assertThat(parked.id()).isEqualTo("_.._.._escape.txt");
+        assertThat(parked.id()).isEqualTo("%2E.%2F..%2Fescape.txt");
         deadLetters.delete("sftp-out", parked.id(), "ada");
         assertThat(deadLetters.list("sftp-out", 10)).isEmpty();
         assertThat(SftpServer.files("errors-out")).isEmpty();
@@ -229,19 +232,47 @@ class SftpBridgeIT {
                 .isEqualTo(parked.body());
 
         brokers.declareRabbitQueue("omb.sftp.late");
+        // The source deletes its file after the dead letter is there. A resend writes the same name.
+        await().atMost(Duration.ofSeconds(20)).until(() -> SftpServer.files("failing in").isEmpty());
         deadLetters.resend("sftp-failing", parked.id(), "ada");
         assertThat(brokers.receiveBytesFromRabbit("omb.sftp.late", 20_000))
                 .isEqualTo(new byte[] {'P', 'K', (byte) 0xC3, 0x28, (byte) 0xFF});
         brokers.deleteRabbitQueue("omb.sftp.late");
 
-        SftpServer.write("failing in", "position-2?.xml", "x", Instant.now().minusSeconds(600));
+        SftpServer.write("failing in", "position-2?\u0085.xml", "x", Instant.now().minusSeconds(600));
         await().atMost(Duration.ofSeconds(20)).until(() -> deadLetters.list("sftp-failing", 10).size() == 1);
+        assertThat(deadLetters.list("sftp-failing", 10).get(0).id()).isEqualTo("position-2?%C2%85.xml");
         assertThat(deadLetters.expire("sftp-failing", Instant.now().plusSeconds(60))).isEqualTo(1);
         assertThat(SftpServer.files("errors")).isEmpty();
         for (String bad : List.of("../in/x", "a/b", ".hidden", "..", "a\\b", " ")) {
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> deadLetters.find("sftp-failing", bad))
                     .as(bad).hasMessage("invalid dead-letter id");
         }
+    }
+
+    /** T-404 */
+    @Test
+    void parksAFileOnAnSmbShareThatDoesNotAllowItsName() {
+        SftpServer.write("to-smb", "report_10:30.csv", "csv", Instant.now().minusSeconds(600));
+        await().atMost(Duration.ofSeconds(20)).until(() -> deadLetters.list("sftp-to-smb", 10).size() == 1);
+        DeadLetter parked = deadLetters.list("sftp-to-smb", 10).get(0);
+        assertThat(parked.id()).isEqualTo("report_10%3A30.csv");
+        assertThat(parked.bodyText()).isEqualTo("csv");
+        await().atMost(Duration.ofSeconds(20)).until(() -> SftpServer.files("to-smb").stream().allMatch(f -> f.startsWith(".")));
+        // With the changed name, the target accepts the file.
+        deadLetters.resend("sftp-to-smb", parked.id(), "ada");
+        await().atMost(Duration.ofSeconds(20)).until(() -> brokers.listSmbFiles("from-sftp").contains("report_10%3A30.csv"));
+    }
+
+    /** T-404 */
+    @Test
+    void doesNotShowTheTargetOfALinkInTheDeadLetterFolder() {
+        SftpServer.run("cd /home/omb && mkdir -p errors-out && echo secret > outside.txt && ln -s ../outside.txt errors-out/link.txt"
+                + " && chown -hR omb errors-out");
+        assertThat(deadLetters.list("sftp-out", 100)).noneMatch(d -> d.id().equals("link.txt"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> deadLetters.find("sftp-out", "link.txt"))
+                .hasMessageContaining("link.txt");
+        SftpServer.run("rm /home/omb/errors-out/link.txt");
     }
 
     /** T-397 */
