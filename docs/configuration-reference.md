@@ -187,7 +187,9 @@ An SMB or SFTP dead-letter directory cannot keep headers. For these, the details
 - If the name already has a `%` with two hexadecimal digits after it, the `%` becomes `%25`. Thus different
   names stay different.
 - The bridge cuts a name that is longer than 246 bytes, and adds `~` and a hash of the full name.
-- If a name already ends with `~` and such a hash, the `~` becomes `%7E`.
+- If a name already ends with `~` and such a hash, the `~` becomes `%7E`. This also applies if an extension
+  follows, for example in `report~0f8fad5b-d9cb-469f-a165-70867728950e.xml`. If the new name is longer than
+  246 bytes, the bridge cuts it as in the step before.
 - For example, the file `report_10:30.csv` from an SFTP server becomes `report_10%3A30.csv` on an SMB share.
 - A resend writes the file to the source with the changed name.
 - The bridge ignores symbolic links in an SFTP dead-letter directory, because they can show other files.
@@ -599,6 +601,10 @@ omb:
 | `host-key` | Necessary. The public key of the server: type and key, as in a public key file. For more than one key, put a comma between the keys |
 
 If a connection has a private key and a password, the bridge tries the key first.
+
+A user name, a password or a key file name cannot contain `{{` or `$simple{`, and it cannot start with text such as
+`#bean:`. Some combinations of `)`, `}` and `&` are also not possible. The route and the connection test then show an
+error.
 
 ### Host key of the server
 

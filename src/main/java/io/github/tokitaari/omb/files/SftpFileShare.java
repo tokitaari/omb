@@ -34,6 +34,7 @@ public final class SftpFileShare implements FileShare {
 
     /** Connects to the server and signs in. */
     public SftpFileShare(SftpConnection connection) {
+        connection.checkCredentials();
         SftpHostKeyCheck hostKeys = new SftpHostKeyCheck(connection);
         ssh = SshClient.setUpDefaultClient();
         // Only the settings of the bridge count, not the SSH files of the user that runs it.

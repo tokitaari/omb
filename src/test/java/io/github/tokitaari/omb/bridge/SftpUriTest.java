@@ -21,7 +21,34 @@ class SftpUriTest {
             org.apache.camel.util.URISupport.resolveRawParameterValues(parameters);
             assertThat(parameters).containsEntry("password", password).containsEntry("username", "u");
         }
-        assertThatThrownBy(() -> SftpUri.raw("a)&b}&c")).hasMessageContaining("Change the password");
+    }
+
+    /** T-401 */
+    @Test
+    void theRouteGetsEachPasswordUnchangedOrRefusesIt() throws Exception {
+        EndpointDefinition endpoint = new EndpointDefinition(EndpointType.SFTP, null, null, null, null, "c", "/in",
+                null, null);
+        try (var camel = new org.apache.camel.impl.DefaultCamelContext()) {
+            camel.getRegistry().bind("mina-sftp", new AbsolutePathSftpComponent());
+            for (String password : new String[] {"a}}b", "${x}", "#1", "a#bean:x", "{x}", "a)", "a&b%20"}) {
+                var configuration = (org.apache.camel.component.file.remote.RemoteFileConfiguration) camel.getEndpoint(
+                        SftpUri.of(connection(password), endpoint, camel),
+                        org.apache.camel.component.file.GenericFileEndpoint.class).getConfiguration();
+                assertThat(configuration.getPassword()).isEqualTo(password);
+            }
+            for (String password : new String[] {"a{{x}}b", "a{{b", "a{{?x}}", "$simple{1}", "#bean:x", "a)&b}&c"}) {
+                assertThatThrownBy(() -> SftpUri.of(connection(password), endpoint, camel)).as(password)
+                        .hasMessageStartingWith("the sftp password ").hasMessageNotContaining(password);
+                // The connection test uses this class. It must not accept a password that the route refuses.
+                assertThatThrownBy(() -> new io.github.tokitaari.omb.files.SftpFileShare(connection(password)))
+                        .as(password).hasMessageStartingWith("the sftp password ");
+            }
+        }
+    }
+
+    private static SftpConnection connection(String password) {
+        return new SftpConnection("localhost", 1, "u", password, null, null,
+                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl");
     }
 
     /** T-401 */

@@ -2,6 +2,7 @@ package io.github.tokitaari.omb.config;
 
 import java.util.List;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 /**
  * A named SFTP server, configured under {@code omb.sftp.<name>}. SFTP endpoints refer to it with
@@ -50,6 +51,36 @@ public record SftpConnection(String host, Integer port, String username, String 
     /** The public keys that the server can have. */
     public List<SftpHostKeys.HostKey> hostKeys() {
         return SftpHostKeys.parse(hostKey);
+    }
+
+    /** Text in a value that Camel replaces or reads as a reference, also in {@code RAW(...)}. */
+    private static final Pattern CAMEL_REFERENCE = Pattern.compile("\\{\\{|\\$simple\\{|^#[A-Za-z]+:");
+
+    /**
+     * Camel gets these values in a URI, and it cannot take each text there. The route and the connection test
+     * do this check, so the two give the same result.
+     *
+     * @throws IllegalArgumentException with the name of the setting, never with its value
+     */
+    public void checkCredentials() {
+        checkValue("username", username);
+        checkValue("password", password);
+        checkValue("private-key", privateKey);
+        checkValue("private-key-password", privateKeyPassword);
+    }
+
+    private static void checkValue(String setting, String value) {
+        if (value == null) {
+            return;
+        }
+        if (CAMEL_REFERENCE.matcher(value).find()) {
+            throw new IllegalArgumentException("the sftp " + setting + " contains {{ or $simple{, or it starts with"
+                    + " a reference such as #bean:. The bridge cannot use such a value. Change it");
+        }
+        if ((value.contains(")&") || value.endsWith(")")) && (value.contains("}&") || value.endsWith("}"))) {
+            throw new IllegalArgumentException("the sftp " + setting + " has a combination of ) } and & that"
+                    + " the bridge cannot use. Change it");
+        }
     }
 
     /** The connection with other passwords, for example resolved or masked. */

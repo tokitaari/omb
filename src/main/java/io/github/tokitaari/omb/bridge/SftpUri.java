@@ -18,6 +18,7 @@ final class SftpUri {
 
     /** The URI without the settings that are only for a source or a target. */
     static String of(SftpConnection connection, EndpointDefinition endpoint, CamelContext camel) {
+        connection.checkCredentials();
         SftpHostKeyCheck check = new SftpHostKeyCheck(connection);
         // The name depends on the server and its keys. Thus a changed host-key gives a new endpoint.
         String checkName = "ombSftpHostKey-" + Integer.toHexString((connection.host() + connection.port()
@@ -63,15 +64,11 @@ final class SftpUri {
         return path.toString();
     }
 
-    /** A value that Camel does not decode. Camel looks for the end of the value, so the value must not have it. */
+    /**
+     * A value that Camel does not decode. Camel looks for the end of the value, so the value must not have it.
+     * {@link SftpConnection#checkCredentials} refuses a value that is not possible in the two forms.
+     */
     static String raw(String value) {
-        if (!value.contains(")&") && !value.endsWith(")")) {
-            return "RAW(" + value + ")";
-        }
-        if (!value.contains("}&") && !value.endsWith("}")) {
-            return "RAW{" + value + "}";
-        }
-        throw new IllegalArgumentException("a user name, password or file name has a combination of ) } and & that"
-                + " the bridge cannot use. Change the password");
+        return value.contains(")&") || value.endsWith(")") ? "RAW{" + value + "}" : "RAW(" + value + ")";
     }
 }

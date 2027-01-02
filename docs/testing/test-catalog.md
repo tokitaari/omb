@@ -3005,7 +3005,7 @@ time for each test JVM. The user `omb` signs in with a password, an RSA key, or 
 
 ### T-401 Passwords and file names in SFTP endpoints
 - Class: `bridge.SftpUriTest`.
-- Expected: passwords with special characters stay the same. File names that leave the target directory are message errors. An IPv6 address keeps its port.
+- Expected: passwords with special characters stay the same. File names that leave the target directory are message errors. An IPv6 address keeps its port. The route and the connection test refuse a password that Camel changes, for example with `{{`. The error does not show the password.
 - First run: failed. The review of the pull request asked for brackets around the address. But Camel encoded the brackets, so the bridge connected to port 22.
 
 ### T-402 SFTP in the configuration editor
