@@ -369,6 +369,24 @@ mocks: each test uses a real broker or share.
 - Class: `configstore.ConfigSeedIT`, `omb.config.source=database`, seed `src/test/resources/config/unsafe-seed.yml` (plain-text SMB password), table `OMB_CONFIG_VERSION` dropped before the start.
 - Expected: the start fails with a message that names the seed file and `omb.smb.nas.password`. The bridge stores no version. Thus a stored version that the bridge cannot run does not block the next start.
 
+### T-419 Password variables do not define a connection (unit test)
+- Class: `config.PasswordVariablesTest`.
+- Purpose: a variable with a recommended name, such as `OMB_SMB_NAS_PASSWORD`, does not stop the start when its connection is not in the files.
+- Setup: the test binds the settings in the same way as the start. The variables are in the source for environment variables of Spring.
+- Expected: each password variable for SMB, RabbitMQ, IBM MQ and their TLS stores makes no connection.
+- Expected: a connection in a file uses its variable, also with a hyphen in its name. Variables can still define a complete connection.
+- Expected: a connection that is not complete still stops the start. A route without its connection gives an error with the name of the connection.
+- First run: 7 of 16 cases failed before the correction. One of them was a wrong expectation for Service Bus: its variable holds a complete connection, so this name had no problem.
+
+### T-420 Second start with connections from the web UI
+- Class: `configstore.PasswordVariableStartIT`.
+- Setup: database mode. The environment has the password variables of an SMB, a RabbitMQ and an IBM MQ connection.
+- Steps: start the bridge, apply a configuration with the three connections, stop the bridge and start it again.
+- Expected: the second start succeeds, and each connection has the password from its variable.
+- First run: without the correction, the start failed with "smb connection requires a host".
+- Live check on 2027-01-02: the packaged bridge ran with PostgreSQL and Samba from `docker-compose.yml`. The old bridge did not start with any of the variables `OMB_SMB_NAS_PASSWORD`, `OMB_SMB_PASSWORD`, `OMB_RABBITMQ_CONNECTIONS_EU_PASSWORD` and `OMB_IBMMQ_CONNECTIONS_CENTRAL_PASSWORD`. The corrected bridge started with all four variables. An admin added three connections and a route in the web UI. After a restart, the route moved a file.
+- Screenshots: `omb/password-variables/01` to `03` in the project files.
+
 ### T-63 Form editing of the draft (unit test)
 - Class: `configstore.DraftEditorTest` (9 tests)
 - Expected:

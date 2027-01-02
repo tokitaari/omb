@@ -13,6 +13,7 @@ import io.github.tokitaari.omb.config.ConfigFormat;
 import io.github.tokitaari.omb.config.ConfigRules;
 import io.github.tokitaari.omb.config.ExpressionPolicy;
 import io.github.tokitaari.omb.config.OmbProperties;
+import io.github.tokitaari.omb.config.PasswordVariables;
 import io.github.tokitaari.omb.ui.AuditLog;
 import org.apache.camel.CamelContext;
 import org.slf4j.Logger;
@@ -35,6 +36,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class ConfigStoreConfiguration {
 
     private static final Logger LOG = LoggerFactory.getLogger(ConfigStoreConfiguration.class);
+
+    /** Static, because Spring needs it before it binds the first settings. */
+    @Bean
+    static PasswordVariables passwordVariables() {
+        return new PasswordVariables();
+    }
 
     @Bean
     ConfigCodec configCodec() {
