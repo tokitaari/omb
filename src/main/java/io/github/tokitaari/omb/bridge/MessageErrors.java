@@ -23,7 +23,7 @@ import org.apache.camel.TypeConversionException;
  * immediately. The bridge retries a broker that is down, a timeout, a missing queue or missing
  * access as configured.
  *
- * <p>Built in: {@link MessageErrorException} (filter, transform, SMB file name), failed body
+ * <p>Built in: {@link MessageErrorException} (filter, transform, file name), failed body
  * conversions, and messages that are too large for the target. These are IBM MQ reasons 2030 and
  * 2031, RabbitMQ {@code larger than configured max size} and Service Bus {@code MESSAGE_SIZE_EXCEEDED}.
  * A route adds its own classes with {@code redelivery.dead-letter-immediately-on}. The full cause

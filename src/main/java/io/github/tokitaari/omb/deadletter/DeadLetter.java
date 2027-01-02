@@ -19,7 +19,8 @@ import io.github.tokitaari.omb.bridge.DeadLetterDetails;
  *                {@code ombDeadLetterId}, otherwise the IBM MQ message id or RabbitMQ
  *                {@code message_id}; for SMB the file name
  * @param body    message body as stored
- * @param text    whether the body is text (IBM MQ text message, RabbitMQ {@code text/*}, any file)
+ * @param text    whether the body is text (IBM MQ text message, RabbitMQ {@code text/*}, a file with
+ *                valid UTF-8)
  * @param headers  failure details and other application headers
  * @param parkedAt when the message was parked: header {@code ombDeadLetterFailedAt}, otherwise the
  *                 time the dead-letter endpoint records (put time, timestamp, file time); null if unknown
@@ -56,8 +57,7 @@ public record DeadLetter(String id, byte[] body, boolean text, Map<String, Strin
 
     /**
      * Whether the body can be shown as text: valid UTF-8 without control characters other than tab, line feed,
-     * form feed and carriage return. Files from SMB shares count as text for the bridge, but a PDF or image is not
-     * printable.
+     * form feed and carriage return. A PDF or image is not printable.
      */
     public boolean printable() {
         CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()

@@ -141,6 +141,7 @@ secrets:
   oidcClientSecret: ""
   # More Secret keys, given as environment variables with the same name. Examples:
   # OMB_SMB_NAS_PASSWORD for "password: ${OMB_SMB_NAS_PASSWORD}" in the bridge configuration.
+  # OMB_SFTP_PARTNER_PASSWORD / OMB_SFTP_PARTNER_PRIVATE_KEY_PASSWORD for SFTP connections.
   # OMB_SERVICEBUS_AZURE_CONNECTION_STRING for "connection-string: ${OMB_SERVICEBUS_AZURE_CONNECTION_STRING}".
   # OMB_RABBITMQ_PARTNER_PASSWORD / OMB_IBMMQ_CENTRAL_PASSWORD for named RabbitMQ / IBM MQ connections.
   extraEnv: []
@@ -234,7 +235,7 @@ branding:
   # have more than 1 MiB. A file name must be in only one ConfigMap.
   existingConfigMaps: []
 
-# Bridge configuration (omb.smb, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections and
+# Bridge configuration (omb.smb, omb.sftp, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections and
 # omb.routes), mounted as /config/application.yml.
 # Do not put passwords here; reference environment variables from the Secret instead.
 # Write Camel expressions as $simple{...}.
@@ -318,7 +319,7 @@ affinity: {}
 
 # Optional NetworkPolicy (needs a CNI that enforces it). Ingress: port http only from ingressFrom,
 # port management only from metricsFrom. The kubelet probes are always allowed. Egress: DNS and the
-# listed TCP ports. Examples: 5432 PostgreSQL, 5672/5671 RabbitMQ, 1414 IBM MQ, 445 SMB, and 443
+# listed TCP ports. Examples: 5432 PostgreSQL, 5672/5671 RabbitMQ, 1414 IBM MQ, 445 SMB, 22 SFTP, and 443
 # for the identity provider and Service Bus (5671 for AMQP).
 networkPolicy:
   enabled: false

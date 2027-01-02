@@ -32,7 +32,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 /**
  * The configuration editor in the web UI (database mode). Forms change the draft. Validation shows
  * errors and the diff. The connection test finds missing queues. Apply stores a version. You can
- * look at and restore versions. See docs/testing/test-catalog.md (T-65 to T-70, T-84, T-94).
+ * look at and restore versions. See docs/testing/test-catalog.md (T-65 to T-70, T-84, T-94, T-402).
  */
 @SpringBootTest(properties = {
         "omb.config.source=database",
@@ -126,6 +126,41 @@ class ConfigEditorIT {
         mvc.perform(get("/config").with(user("olga").roles("OPERATOR"))).andExpect(status().isForbidden());
         assertThat(mvc.perform(get("/").with(user("olga").roles("OPERATOR"))).andReturn().getResponse()
                 .getContentAsString()).doesNotContain("href=\"/config\"");
+    }
+
+    /** T-402 */
+    @Test
+    @Order(2)
+    void sftpConnectionsAndEndpointsCanBeEditedWithTheForms() throws Exception {
+        assertThat(html(get("/config"))).contains("SFTP connections", "No SFTP connections.", "Add SFTP connection");
+        String key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+
+        String missing = html(draft("/config/draft/sftp", SEED).param("originalId", "")
+                .param("sftp.name", "partner").param("sftp.host", "sftp.example").param("sftp.username", "omb")
+                .param("sftp.password", "${OMB_SFTP_PARTNER_PASSWORD}").param("sftp.host-key", ""));
+        assertThat(missing).contains("requires a host-key", "value=\"sftp.example\"");
+
+        String added = html(draft("/config/draft/sftp", SEED).param("originalId", "")
+                .param("sftp.name", "partner").param("sftp.host", "sftp.example").param("sftp.username", "omb")
+                .param("sftp.private-key", "/keys/id").param("sftp.host-key", key));
+        assertThat(added).contains("sftp.example:22", "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU");
+        String draft = org.springframework.web.util.HtmlUtils.htmlUnescape(added.substring(
+                added.indexOf("spellcheck=\"false\">") + 19, added.indexOf("</textarea>")));
+
+        assertThat(html(draft("/config/draft/sftp-form", draft).param("name", "partner")))
+                .contains("SFTP connection partner", "value=\"/keys/id\"", key + "</textarea>");
+        assertThat(html(draft("/config/draft/route-form", draft)))
+                .contains("<option value=\"sftp\">sftp</option>", "<option value=\"partner\">partner</option>");
+        String route = html(draft("/config/draft/route", draft).param("originalId", "")
+                .param("route.id", "ed-sftp")
+                .param("route.source.type", "sftp").param("route.source.connection", "partner")
+                .param("route.source.directory", "out").param("route.source.stable-for", "5s")
+                .param("route.target.type", "rabbitmq").param("route.target.queue", "omb.ed.out")
+                .param("route.target.directory", "ignored")
+                .param("route.dead-letter.type", ""));
+        assertThat(route).contains("sftp:partner:out", "stable-for: 5s").doesNotContain("ignored");
+        assertThat(html(draft("/config/draft/sftp/remove", draft).param("name", "partner")))
+                .contains("No SFTP connections.");
     }
 
     @Test

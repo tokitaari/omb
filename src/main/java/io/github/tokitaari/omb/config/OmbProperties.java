@@ -17,10 +17,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param servicebus named Azure Service Bus connections referenced by Service Bus endpoints
  * @param rabbitmq   named RabbitMQ connections ({@code omb.rabbitmq.connections}) referenced by RabbitMQ endpoints
  * @param ibmmq      named IBM MQ connections ({@code omb.ibmmq.connections}) referenced by IBM MQ endpoints
+ * @param sftp       named SFTP connections referenced by SFTP endpoints
  */
 @ConfigurationProperties(prefix = "omb")
 public record OmbProperties(List<BridgeRouteDefinition> routes, Map<String, SmbConnection> smb,
-        Map<String, ServiceBusConnection> servicebus, RabbitMqConnections rabbitmq, IbmMqConnections ibmmq) {
+        Map<String, ServiceBusConnection> servicebus, RabbitMqConnections rabbitmq, IbmMqConnections ibmmq,
+        Map<String, SftpConnection> sftp) {
 
     /** A configuration without Service Bus, named RabbitMQ and named IBM MQ connections. */
     public OmbProperties(List<BridgeRouteDefinition> routes, Map<String, SmbConnection> smb) {
@@ -33,9 +35,15 @@ public record OmbProperties(List<BridgeRouteDefinition> routes, Map<String, SmbC
         this(routes, smb, servicebus, null, null);
     }
 
+    /** A configuration without SFTP connections. */
+    public OmbProperties(List<BridgeRouteDefinition> routes, Map<String, SmbConnection> smb,
+            Map<String, ServiceBusConnection> servicebus, RabbitMqConnections rabbitmq, IbmMqConnections ibmmq) {
+        this(routes, smb, servicebus, rabbitmq, ibmmq, null);
+    }
+
     /** The same connections with other routes. */
     public OmbProperties withRoutes(List<BridgeRouteDefinition> otherRoutes) {
-        return new OmbProperties(otherRoutes, smb, servicebus, rabbitmq, ibmmq);
+        return new OmbProperties(otherRoutes, smb, servicebus, rabbitmq, ibmmq, sftp);
     }
 
     @org.springframework.boot.context.properties.bind.ConstructorBinding
@@ -43,6 +51,7 @@ public record OmbProperties(List<BridgeRouteDefinition> routes, Map<String, SmbC
         routes = routes == null ? List.of() : List.copyOf(routes);
         smb = smb == null ? Map.of() : Map.copyOf(smb);
         servicebus = servicebus == null ? Map.of() : Map.copyOf(servicebus);
+        sftp = sftp == null ? Map.of() : Map.copyOf(sftp);
         rabbitmq = rabbitmq == null ? RabbitMqConnections.NONE : rabbitmq;
         ibmmq = ibmmq == null ? IbmMqConnections.NONE : ibmmq;
         Set<String> ids = new HashSet<>();
@@ -55,6 +64,10 @@ public record OmbProperties(List<BridgeRouteDefinition> routes, Map<String, SmbC
                 if (endpoint.type() == EndpointType.SMB && !smb.containsKey(endpoint.connection())) {
                     throw new IllegalArgumentException("route '" + route.id() + "' references unknown smb connection '"
                             + endpoint.connection() + "' (define it under omb.smb." + endpoint.connection() + ")");
+                }
+                if (endpoint.type() == EndpointType.SFTP && !sftp.containsKey(endpoint.connection())) {
+                    throw new IllegalArgumentException("route '" + route.id() + "' references unknown sftp connection '"
+                            + endpoint.connection() + "' (define it under omb.sftp." + endpoint.connection() + ")");
                 }
                 if (endpoint.type() == EndpointType.SERVICEBUS && !servicebus.containsKey(endpoint.connection())) {
                     throw new IllegalArgumentException("route '" + route.id() + "' references unknown servicebus connection '"
@@ -72,6 +85,6 @@ public record OmbProperties(List<BridgeRouteDefinition> routes, Map<String, SmbC
                 }
             }
         }
-        DeadLetterSharing.of(routes).checkSmbDirectories();
+        DeadLetterSharing.of(routes).checkDirectories();
     }
 }

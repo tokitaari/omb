@@ -20,6 +20,7 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -113,9 +114,13 @@ public class UiController {
         return "dead-letters";
     }
 
-    /** The original bytes of a dead letter as a file. The content can be confidential, so the audit log records each download. */
-    @GetMapping("/routes/{routeId}/dead-letters/{id}/content")
-    ResponseEntity<byte[]> download(@PathVariable String routeId, @PathVariable String id, Principal user) {
+    /**
+     * The original bytes of a dead letter as a file. The id is a parameter, because the name of a file can
+     * have a percent sign or a semicolon. Spring Security refuses a path with these. The content can be confidential, so
+     * the audit log records each download.
+     */
+    @GetMapping("/routes/{routeId}/dead-letters/content")
+    ResponseEntity<byte[]> download(@PathVariable String routeId, @RequestParam String id, Principal user) {
         if (!deadLetters.hasDeadLetters(routeId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "route has no dead-letter endpoint");
         }
@@ -144,14 +149,14 @@ public class UiController {
                 .body(deadLetter.body());
     }
 
-    @PostMapping("/routes/{routeId}/dead-letters/{id}/resend")
-    String resend(@PathVariable String routeId, @PathVariable String id, Principal user, RedirectAttributes flash) {
+    @PostMapping("/routes/{routeId}/dead-letters/resend")
+    String resend(@PathVariable String routeId, @RequestParam String id, Principal user, RedirectAttributes flash) {
         return change(user, "dead-letter.resend", routeId, id, flash, "/routes/" + routeId + "/dead-letters",
                 () -> deadLetters.resend(routeId, id, user.getName()), "Dead letter " + id + " sent back to the source.");
     }
 
-    @PostMapping("/routes/{routeId}/dead-letters/{id}/delete")
-    String delete(@PathVariable String routeId, @PathVariable String id, Principal user, RedirectAttributes flash) {
+    @PostMapping("/routes/{routeId}/dead-letters/delete")
+    String delete(@PathVariable String routeId, @RequestParam String id, Principal user, RedirectAttributes flash) {
         return change(user, "dead-letter.delete", routeId, id, flash, "/routes/" + routeId + "/dead-letters",
                 () -> deadLetters.delete(routeId, id, user.getName()), "Dead letter " + id + " deleted.");
     }

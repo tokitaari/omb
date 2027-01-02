@@ -625,7 +625,7 @@ def ask_questions(terminal, answers, installed, kubernetes=False):
         for key, label in (("connection", "Connection, for example mq01.example.com(1414)"),
                            ("queue-manager", "Queue manager"), ("channel", "Channel"), ("user", "User")):
             ask(terminal, answers, "ibmmq", key, "  " + label)
-    terminal.say("  Named connections (SMB, Service Bus and more) read their passwords from variables,")
+    terminal.say("  Named connections (SMB, SFTP, Service Bus and more) read their passwords from variables,")
     terminal.say("  for example OMB_SMB_NAS_PASSWORD. You can add variables later with a new run.")
     while True:
         current = " ".join(sorted(answers.variables))

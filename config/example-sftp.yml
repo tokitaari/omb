@@ -1,0 +1,31 @@
+# A bridge with only an SFTP server: no RabbitMQ or IBM MQ is needed, because the default connections
+# are switched off. Files dropped into "outbox" of the local SFTP server are copied to "archive".
+#
+# Run with the local stack's database and SFTP server only:
+#   docker compose --profile sftp up -d --wait postgres sftp
+#   export OMB_SFTP_LOCAL_HOST_KEY="$(docker compose exec -T sftp cat /etc/ssh/ssh_host_ed25519_key.pub)"
+#   java -jar target/omb-*.jar \
+#     --spring.config.additional-location=file:config/example-sftp.yml,file:config/dev-local.yml
+omb:
+  rabbitmq:
+    enabled: false
+  ibmmq:
+    enabled: false
+  sftp:
+    local:
+      host: localhost
+      port: 2222
+      username: omb
+      password: ${OMB_SFTP_LOCAL_PASSWORD:omb-secret}
+      # The bridge connects only to a server with this key.
+      host-key: ${OMB_SFTP_LOCAL_HOST_KEY}
+  routes:
+    - id: outbox-to-archive
+      source:
+        type: sftp
+        connection: local
+        directory: outbox
+      target:
+        type: sftp
+        connection: local
+        directory: archive

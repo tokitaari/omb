@@ -55,7 +55,7 @@ import org.springframework.test.context.DynamicPropertySource;
         "omb.done-retention.initial-delay=1h"
 })
 @DirtiesContext
-class SmbDoneRetentionIT {
+class DoneRetentionIT {
 
     private static final Instant NOW = Instant.parse("2026-01-10T12:00:00Z");
 
@@ -115,7 +115,7 @@ class SmbDoneRetentionIT {
         smb.writeSmbFile("dr-in/.done", "loose-new.txt", "f", Instant.parse("2026-01-09T00:00:00Z"));
         smb.writeSmbFile("dk-in/.done/2025-01-01", "keep.txt", "g", old);
 
-        SmbDoneRetention retention = new SmbDoneRetention(configuration, audit, meters,
+        DoneRetention retention = new DoneRetention(configuration, audit, meters,
                 Clock.fixed(NOW, ZoneId.of("UTC")));
         Map<String, Integer> deleted = retention.run();
 
@@ -141,6 +141,6 @@ class SmbDoneRetentionIT {
 
     @Test
     void theBridgeRunsTheRetentionOnASchedule() {
-        assertThat(context.getBean(SmbDoneRetention.class)).isNotNull();
+        assertThat(context.getBean(DoneRetention.class)).isNotNull();
     }
 }

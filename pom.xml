@@ -68,6 +68,11 @@
       <artifactId>camel-smb-starter</artifactId>
     </dependency>
     <dependency>
+      <!-- SFTP with Apache MINA SSHD -->
+      <groupId>org.apache.camel.springboot</groupId>
+      <artifactId>camel-mina-sftp-starter</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.apache.camel.springboot</groupId>
       <artifactId>camel-azure-servicebus-starter</artifactId>
     </dependency>

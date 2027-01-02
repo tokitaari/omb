@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Reads and writes the route configuration as YAML or JSON. This is {@code omb.routes} and the named
- * connections under {@code omb.smb}, {@code omb.servicebus}, {@code omb.rabbitmq.connections} and
+ * connections under {@code omb.smb}, {@code omb.sftp}, {@code omb.servicebus}, {@code omb.rabbitmq.connections} and
  * {@code omb.ibmmq.connections}. The read uses the same binding rules as the configuration files at
  * the start. It also reports keys that do not exist. Spring ignores them without a message.
  */
@@ -57,7 +57,7 @@ public class ConfigCodec {
     }
 
     /**
-     * Reads the routes and SMB connections from a Spring configuration file, such as the
+     * Reads the routes and named connections from a Spring configuration file, such as the
      * application.yml that the Helm chart renders. It ignores all other settings in the file.
      */
     public Result readSeed(String yaml) {
@@ -70,19 +70,19 @@ public class ConfigCodec {
         if (!(document instanceof Map<?, ?> root) || !(root.get("omb") instanceof Map<?, ?> omb)) {
             return new Result(new OmbProperties(null, null), List.of());
         }
-        Map<Object, Object> routesAndSmb = new LinkedHashMap<>();
-        for (String key : List.of("routes", "smb", "servicebus")) {
+        Map<Object, Object> routesAndConnections = new LinkedHashMap<>();
+        for (String key : List.of("routes", "smb", "sftp", "servicebus")) {
             if (omb.containsKey(key)) {
-                routesAndSmb.put(key, omb.get(key));
+                routesAndConnections.put(key, omb.get(key));
             }
         }
         // Only the named connections: the other settings under omb.rabbitmq and omb.ibmmq belong to the deployment.
         for (String key : List.of("rabbitmq", "ibmmq")) {
             if (omb.get(key) instanceof Map<?, ?> settings && settings.get("connections") != null) {
-                routesAndSmb.put(key, Map.of("connections", settings.get("connections")));
+                routesAndConnections.put(key, Map.of("connections", settings.get("connections")));
             }
         }
-        return bind(routesAndSmb);
+        return bind(routesAndConnections);
     }
 
     /**
@@ -254,6 +254,24 @@ public class ConfigCodec {
                 smb.put(e.getKey(), node);
             });
             omb.put("smb", smb);
+        }
+        if (!config.sftp().isEmpty()) {
+            Map<String, Object> sftp = new LinkedHashMap<>();
+            config.sftp().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+                SftpConnection c = e.getValue();
+                Map<String, Object> node = new LinkedHashMap<>();
+                node.put("host", c.host());
+                if (c.port() != 22) {
+                    node.put("port", c.port());
+                }
+                node.put("username", c.username());
+                putIfSet(node, "password", c.password());
+                putIfSet(node, "private-key", c.privateKey());
+                putIfSet(node, "private-key-password", c.privateKeyPassword());
+                node.put("host-key", c.hostKey());
+                sftp.put(e.getKey(), node);
+            });
+            omb.put("sftp", sftp);
         }
         if (!config.servicebus().isEmpty()) {
             Map<String, Object> servicebus = new LinkedHashMap<>();

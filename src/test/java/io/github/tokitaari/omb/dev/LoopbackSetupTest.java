@@ -326,7 +326,7 @@ class LoopbackSetupTest {
     private static String describe(EndpointDefinition endpoint) {
         String type = endpoint.type().name().toLowerCase();
         return switch (endpoint.type()) {
-            case SMB -> type + " " + endpoint.connection();
+            case SMB, SFTP -> type + " " + endpoint.connection();
             case IBMMQ -> type + " " + endpoint.queue();
             case RABBITMQ -> endpoint.exchange().isEmpty()
                     ? type + " " + endpoint.queue()

@@ -38,6 +38,7 @@ The stack uses these ports on `localhost`. Stop other programs that use these po
 | 5672, 15672 | RabbitMQ (AMQP, management UI) |
 | 1414, 9443 | IBM MQ (listener, web console) |
 | 1445 | Samba (SMB) |
+| 2222 | SFTP (profile `sftp`) |
 | 8180 | Keycloak (profile `keycloak`) |
 | 5673 | Azure Service Bus emulator (profile `servicebus`) |
 | 5671, 15673 | RabbitMQ with TLS (profile `tls`; AMQPS, management UI) |
@@ -122,6 +123,7 @@ Profiles add optional services:
 | `docker compose up -d` | PostgreSQL, RabbitMQ, IBM MQ, Samba |
 | `docker compose --profile keycloak up -d` | the services above and Keycloak |
 | `docker compose --profile keycloak --profile servicebus up -d` | the services above and the Service Bus emulator |
+| `docker compose --profile sftp up -d` | the services of the base stack and an SFTP server |
 | `docker compose --profile tls up -d` | RabbitMQ and IBM MQ with TLS (section 9; make the certificates first) |
 
 Addresses and logins of the services:
@@ -132,6 +134,7 @@ Addresses and logins of the services:
 | IBM MQ web console | https://localhost:9443/ibmmq/console (self-signed certificate) | `admin` / `omb-admin` |
 | IBM MQ for applications | `localhost(1414)`, queue manager `QM1`, channel `DEV.APP.SVRCONN` | `app` / `omb-secret` |
 | SMB share | `//localhost:1445/Shared` | `omb` / `omb-secret` |
+| SFTP server (profile `sftp`) | `localhost:2222`, folders `outbox` and `archive` | `omb` / `omb-secret` |
 | PostgreSQL | `localhost:5432`, database `omb` | `omb` / `omb-secret` |
 | Keycloak admin console | http://localhost:8180 | `admin` / `admin` |
 | Azure Service Bus emulator (profile `servicebus`) | `localhost:5673` | connection string in section 7 |
@@ -186,6 +189,16 @@ The configuration files contain these settings:
 | [config/dev-local.yml](../config/dev-local.yml) | the local web UI users |
 | [config/dev-oidc.yml](../config/dev-oidc.yml) | login with the Keycloak of the profile `keycloak` |
 | [config/example-smb-only.yml](../config/example-smb-only.yml) | a bridge with only the SMB share. RabbitMQ and IBM MQ are off, thus `docker compose up -d --wait postgres samba` is sufficient |
+| [config/example-sftp.yml](../config/example-sftp.yml) | a bridge with only an SFTP server (profile `sftp`) |
+
+To use the SFTP example, start the server and give its host key to the bridge:
+
+```sh
+docker compose --profile sftp up -d --wait postgres sftp
+export OMB_SFTP_LOCAL_HOST_KEY="$(docker compose exec -T sftp cat /etc/ssh/ssh_host_ed25519_key.pub)"
+java -jar target/omb-*.jar \
+  --spring.config.additional-location=file:config/example-sftp.yml,file:config/dev-local.yml
+```
 
 You can start the bridge without Keycloak:
 

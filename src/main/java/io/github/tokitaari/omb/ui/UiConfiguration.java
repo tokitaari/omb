@@ -45,6 +45,11 @@ public class UiConfiguration {
         return new RouteOverview(properties, camelContext, meterRegistry, healthEndpoint, defaultTls);
     }
 
+    @Bean("sftp")
+    SftpHealthIndicator sftpHealthIndicator(ActiveConfiguration properties) {
+        return new SftpHealthIndicator(() -> properties.get().sftp());
+    }
+
     @Bean("smb")
     SmbHealthIndicator smbHealthIndicator(ActiveConfiguration properties,
             org.springframework.beans.factory.ObjectProvider<io.github.tokitaari.omb.bridge.SmbClockCheck> clockCheck) {

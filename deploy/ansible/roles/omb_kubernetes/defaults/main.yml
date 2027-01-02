@@ -17,7 +17,7 @@ omb_kubernetes_kubeconfig: ""
 omb_kubernetes_context: ""
 omb_kubernetes_wait_timeout: 10m
 
-# Bridge configuration (omb.smb, omb.routes, ...), the chart's value "config". No passwords here:
+# Bridge configuration (omb.smb, omb.sftp, omb.routes, ...), the chart's value "config". No passwords here:
 # reference them as ${NAME} and put the values into omb_secrets.
 omb_config: |
   omb:

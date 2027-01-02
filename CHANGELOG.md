@@ -53,12 +53,31 @@ change.
   HTTPS (#97).
 - The metric `omb_tls_certificate_expiry_seconds` also shows the certificate of the web UI (#97).
 
+- Routes can read files from an SFTP server and write files to it (#102). The new endpoint type is `sftp`, and
+  the servers are under `omb.sftp`. A dead-letter folder can also be on an SFTP server.
+  - SFTP endpoints have the file order, the `.done` folder, `done-retention` and the resend of SMB endpoints.
+  - The login uses a password or a private key.
+  - The setting `host-key` is necessary. The bridge refuses a server with another key.
+  - The web UI has forms for SFTP connections. The connection test and the overview also show SFTP servers.
+- `docker-compose.yml` has an SFTP server (profile `sftp`) for the new example `config/example-sftp.yml` (#102).
+
 ### Changed
 - Two users under `omb.ui.users` with the same name in capital and small letters give a clear error at the
   start (#99).
 - `omb-install status` shows the address of the web UI (#97).
 
 ### Fixed
+- The bridge can resend, download and delete each dead letter in a folder (#102). Before, it listed a file with a
+  name such as `ä.xml` or `order?.xml`, but refused these actions.
+- A resend from a dead-letter folder does not change a binary file (#102). Before, the bridge changed all content
+  that was not valid UTF-8, for example in a ZIP file.
+- A dead letter is always directly in its dead-letter folder (#102). Before, a `file-name` with a `/` put it into
+  another folder, and the web UI did not show it. The bridge now writes `%2F` in place of `/`.
+- A file with a name that SMB does not allow, such as `report_10:30.csv`, can go to a dead-letter folder on an SMB
+  share (#102). Its name there is `report_10%3A30.csv`. Before, the bridge tried to park it again and again.
+- A target `file-name` can correct a source file name that SMB does not allow (#102). Before, the temporary file had
+  the name of the source file, and the write failed.
+- The retention also deletes dead-letter files with a name that starts with `position-` (#102).
 - On Linux, a run of the installer that stopped before the restart of the bridge left the old configuration
   active (#96). The next run saw no change and reported success. It now restarts the bridge.
 - After a failed run, the installer on Linux left the password of a removed connection on the host (#96).

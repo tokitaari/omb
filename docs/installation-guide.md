@@ -73,8 +73,8 @@ The Kubernetes methods install the same chart. Thus you can change to a differen
 - PostgreSQL. The bridge needs it for duplicate detection, route state, audit log and
   configuration versions. Use an existing database, or the
   [built-in database](#built-in-postgresql-cloudnativepg) on Kubernetes.
-- The message systems that the routes use: RabbitMQ, IBM MQ, SMB shares or Azure Service Bus. All
-  are optional. You can add them later (refer to the
+- The message systems that the routes use: RabbitMQ, IBM MQ, SMB shares, SFTP servers or Azure
+  Service Bus. All are optional. You can add them later (refer to the
   [administration guide](administration-guide.md#add-a-rabbitmq-or-ibm-mq-connection)).
 - For Kubernetes: Helm 3 and `kubectl` with access to the cluster.
 - For RHEL: refer to [deploy/ansible/README.md](../deploy/ansible/README.md#requirements).
@@ -163,7 +163,7 @@ flowchart LR
     end
     pod --> cluster
     pod --> extdb[("External PostgreSQL")]
-    pod --> brokers["IBM MQ, RabbitMQ,<br/>Service Bus, SMB"]
+    pod --> brokers["IBM MQ, RabbitMQ,<br/>Service Bus, SMB, SFTP"]
 ```
 
 

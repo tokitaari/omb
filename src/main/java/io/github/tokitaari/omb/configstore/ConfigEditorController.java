@@ -41,6 +41,10 @@ public class ConfigEditorController {
     public record SmbRow(String name, String host, int port, String share, String username) {
     }
 
+    /** An SFTP connection as listed in the editor, without passwords. */
+    public record SftpRow(String name, String address, String username, String hostKey) {
+    }
+
     /** A Service Bus connection as listed in the editor: how it signs in, without secrets. */
     public record ServiceBusRow(String name, String signIn) {
     }
@@ -141,6 +145,31 @@ public class ConfigEditorController {
             Model model) {
         ConfigFormat f = ConfigFormat.of(format);
         return afterEdit(model, editor.removeSmb(draft, f, name), f, null, null, null);
+    }
+
+    @PostMapping("/config/draft/sftp-form")
+    String sftpForm(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(required = false) String name, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        workspace(model, draft, f);
+        openForm(model, "sftp", name, name == null || name.isBlank() ? new LinkedHashMap<>()
+                : editor.sftpFields(draft, f, name));
+        return WORKSPACE;
+    }
+
+    @PostMapping("/config/draft/sftp")
+    String saveSftp(@RequestParam String draft, @RequestParam String format,
+            @RequestParam(defaultValue = "") String originalId, @RequestParam Map<String, String> params, Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        Map<String, String> fields = fields(params, "sftp.");
+        return afterEdit(model, editor.putSftp(draft, f, originalId, fields), f, "sftp", originalId, fields);
+    }
+
+    @PostMapping("/config/draft/sftp/remove")
+    String removeSftp(@RequestParam String draft, @RequestParam String format, @RequestParam String name,
+            Model model) {
+        ConfigFormat f = ConfigFormat.of(format);
+        return afterEdit(model, editor.removeSftp(draft, f, name), f, null, null, null);
     }
 
     @PostMapping("/config/draft/servicebus-form")
@@ -315,6 +344,7 @@ public class ConfigEditorController {
         ConfigCodec.Result read = codec.read(draft, format);
         List<RouteRow> routes = new ArrayList<>();
         List<SmbRow> smb = new ArrayList<>();
+        List<SftpRow> sftp = new ArrayList<>();
         List<ServiceBusRow> servicebus = new ArrayList<>();
         List<NamedRow> rabbitmq = new ArrayList<>(List.of(defaultRabbitMq()));
         List<NamedRow> ibmmq = new ArrayList<>(List.of(defaultIbmMq()));
@@ -329,6 +359,10 @@ public class ConfigEditorController {
                     new SmbRow(e.getKey(), e.getValue().host(), e.getValue().port(), e.getValue().share(),
                             e.getValue().username())));
             model.addAttribute("smbNames", draftConfig.smb().keySet().stream().sorted().toList());
+            draftConfig.sftp().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> sftp.add(
+                    new SftpRow(e.getKey(), e.getValue().host() + ":" + e.getValue().port(), e.getValue().username(),
+                            String.join(", ", e.getValue().hostKeys().stream().map(k -> k.fingerprint()).toList()))));
+            model.addAttribute("sftpNames", draftConfig.sftp().keySet().stream().sorted().toList());
             draftConfig.servicebus().entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> servicebus.add(
                     new ServiceBusRow(e.getKey(), e.getValue().usesEntraId()
                             ? "Entra ID, " + e.getValue().namespace()
@@ -349,6 +383,7 @@ public class ConfigEditorController {
         } else {
             model.addAttribute("draftErrors", read.errors());
             model.addAttribute("smbNames", List.of());
+            model.addAttribute("sftpNames", List.of());
             model.addAttribute("serviceBusNames", List.of());
             model.addAttribute("rabbitMqNames", List.of());
             model.addAttribute("ibmMqNames", List.of());
@@ -359,6 +394,7 @@ public class ConfigEditorController {
         model.addAttribute("ibmmq", ibmmq);
         model.addAttribute("routes", routes);
         model.addAttribute("smb", smb);
+        model.addAttribute("sftp", sftp);
         model.addAttribute("servicebus", servicebus);
     }
 

@@ -40,12 +40,12 @@
       <span th:if="${d.headers['ombDeadLetterAttempts'] != null}"
             th:text="${d.headers['ombDeadLetterAttempts']} + (${d.headers['ombDeadLetterAttempts'] == '1'} ? ' attempt' : ' attempts')">3 attempts</span>
       <span class="actions">
-        <form th:if="${resendable}" th:action="@{/routes/{r}/dead-letters/{id}/resend(r=${routeId},id=${d.id})}" method="post">
+        <form th:if="${resendable}" th:action="@{/routes/{r}/dead-letters/resend(r=${routeId},id=${d.id})}" method="post">
           <button class="button">Resend</button>
         </form>
-        <a th:unless="${hideContent}" class="button secondary" th:href="@{/routes/{r}/dead-letters/{id}/content(r=${routeId},id=${d.id})}"
+        <a th:unless="${hideContent}" class="button secondary" th:href="@{/routes/{r}/dead-letters/content(r=${routeId},id=${d.id})}"
            title="Download the original content as a file">Download</a>
-        <form th:action="@{/routes/{r}/dead-letters/{id}/delete(r=${routeId},id=${d.id})}" method="post"
+        <form th:action="@{/routes/{r}/dead-letters/delete(r=${routeId},id=${d.id})}" method="post"
               data-confirm="Delete this message for good?">
           <button class="button danger">Delete</button>
         </form>

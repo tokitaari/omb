@@ -7,7 +7,7 @@ omb_version: "0.7.0"
 # the packages are installed.
 omb_install_packages: true
 
-# Bridge configuration (omb.smb, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections,
+# Bridge configuration (omb.smb, omb.sftp, omb.servicebus, omb.rabbitmq.connections, omb.ibmmq.connections,
 # omb.routes, ...), written to /etc/omb/application.yml. No passwords here: reference them as
 # ${NAME} and put the values into omb_secrets.
 omb_config: |
@@ -32,8 +32,11 @@ omb_postgres_image: docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8
 omb_postgres_backup_dir: /var/lib/omb/backup
 omb_postgres_backup_days: 7
 
-# Files that the role copies to /etc/omb/tls (certificates and keys of RabbitMQ/IBM MQ connections). Example:
+# Files that the role copies to /etc/omb/tls (certificates and keys of RabbitMQ/IBM MQ connections,
+# private keys of SFTP connections). Example:
 #   - {src: files/ca.crt, dest: ca.crt}
+#   - {src: files/id_ed25519, dest: partner-sftp-key}
+# All users of the host can read these files. Thus use private keys with a password.
 # Refer to them as /config/tls/<dest> in omb_config or omb_environment.
 omb_tls_files: []
 

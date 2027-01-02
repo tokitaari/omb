@@ -311,6 +311,12 @@ public final class BrokerClient implements AutoCloseable {
         return received;
     }
 
+    /** Receives the unchanged body of one RabbitMQ message, or {@code null} after {@code timeoutMillis}. */
+    public byte[] receiveBytesFromRabbit(String queue, long timeoutMillis) {
+        Message message = rabbit.receive(queue, timeoutMillis);
+        return message == null ? null : message.getBody();
+    }
+
     /** A received message with its body and its application headers or JMS properties. */
     public record ReceivedMessage(String body, java.util.Map<String, Object> headers) {
     }

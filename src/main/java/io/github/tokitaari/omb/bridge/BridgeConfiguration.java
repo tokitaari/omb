@@ -55,9 +55,9 @@ public class BridgeConfiguration {
 
     /** Deletes old moved files of SMB sources with a done-retention. */
     @Bean
-    SmbDoneRetention smbDoneRetention(ActiveConfiguration properties, io.github.tokitaari.omb.ui.AuditLog auditLog,
+    DoneRetention doneRetention(ActiveConfiguration properties, io.github.tokitaari.omb.ui.AuditLog auditLog,
             MeterRegistry meterRegistry) {
-        return new SmbDoneRetention(properties, auditLog, meterRegistry, Clock.systemDefaultZone());
+        return new DoneRetention(properties, auditLog, meterRegistry, Clock.systemDefaultZone());
     }
 
     @Bean(destroyMethod = "close")
@@ -83,6 +83,12 @@ public class BridgeConfiguration {
     @Bean(SmbClientSettings.BEAN_NAME)
     com.hierynomus.smbj.SmbConfig ombSmbConfig() {
         return SmbClientSettings.smbConfig();
+    }
+
+    /** The SFTP component for all {@code mina-sftp:} URIs: it keeps absolute paths, see {@link AbsolutePathSftpComponent}. */
+    @Bean("mina-sftp")
+    AbsolutePathSftpComponent absolutePathSftpComponent() {
+        return new AbsolutePathSftpComponent();
     }
 
     /**

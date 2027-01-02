@@ -98,8 +98,8 @@ final class RouteHistory {
     /** The dead-letter endpoint accepted the message. */
     void deadLettered(Exchange exchange) {
         safely(() -> {
-            // A file on an SMB share has no headers, so its name is the id for the resend and the deletion.
-            String id = exchange.getMessage().getHeader(route.deadLetter().type() == EndpointType.SMB
+            // A file has no headers, so its name is the id for the resend and the deletion.
+            String id = exchange.getMessage().getHeader(route.deadLetter().type().isDirectory()
                     ? Exchange.FILE_NAME : DeadLetterDetails.ID, String.class);
             result(exchange, MessageEvent.Type.DEAD_LETTERED, deadLetter, null, attempts(exchange),
                     errorType(exchange.getProperty(Exchange.EXCEPTION_CAUGHT, Throwable.class)), id);
@@ -157,7 +157,7 @@ final class RouteHistory {
         return switch (endpoint.type()) {
             case IBMMQ -> exchange.getMessage().getHeader("JMSMessageID", String.class);
             case RABBITMQ, SERVICEBUS -> SourceMessageIds.key(exchange);
-            case SMB -> exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class);
+            case SMB, SFTP -> exchange.getMessage().getHeader(Exchange.FILE_NAME, String.class);
         };
     }
 

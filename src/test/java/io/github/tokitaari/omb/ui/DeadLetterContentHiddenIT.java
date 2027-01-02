@@ -85,7 +85,7 @@ class DeadLetterContentHiddenIT {
 
         // T-164: the download shows the content, so the bridge refuses it and records it in the audit log.
         String id = deadLetters.list("hidden-content", 10).get(0).id();
-        String body = mvc.perform(get("/routes/hidden-content/dead-letters/{id}/content", id)
+        String body = mvc.perform(get("/routes/hidden-content/dead-letters/content?id={id}", id)
                         .with(user("olga").roles("OPERATOR")))
                 .andExpect(status().isForbidden()).andReturn().getResponse().getContentAsString();
         assertThat(body).doesNotContain("IBAN");

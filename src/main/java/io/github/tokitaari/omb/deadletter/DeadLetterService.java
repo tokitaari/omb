@@ -77,7 +77,9 @@ public class DeadLetterService {
                 case RABBITMQ -> new RabbitMqDeadLetterStore(connections.rabbit(deadLetter, properties).factory(),
                         deadLetter.queue(), filter);
                 // Never shared: refused by the configuration.
-                case SMB -> new SmbDeadLetterStore(properties.smb().get(deadLetter.connection()), deadLetter.directory());
+                case SMB, SFTP -> new FileDeadLetterStore(
+                        () -> io.github.tokitaari.omb.files.FileShare.open(properties, deadLetter),
+                        io.github.tokitaari.omb.files.FileShare.directory(deadLetter));
                 case SERVICEBUS -> new ServiceBusDeadLetterStore(properties.servicebus().get(deadLetter.connection()),
                         deadLetter.queue(), filter);
             });
@@ -146,9 +148,9 @@ public class DeadLetterService {
                             e.getMessage().setHeader(name, value);
                         }
                     });
-                    // An SMB dead letter is identified by its file name; keep it when writing back.
+                    // A dead letter in a folder is identified by its file name; keep it when writing back.
                     if (!deadLetter.headers().containsKey(DeadLetterDetails.FILE_NAME)
-                            && store instanceof SmbDeadLetterStore) {
+                            && store instanceof FileDeadLetterStore) {
                         e.getMessage().setHeader(DeadLetterDetails.FILE_NAME, deadLetter.id());
                     }
                 });
@@ -189,7 +191,8 @@ public class DeadLetterService {
         int expired = 0;
         for (DeadLetter deadLetter : store.list(EXPIRE_BATCH)) {
             if (deadLetter.parkedAt() == null || !deadLetter.parkedAt().isBefore(cutoff)
-                    || deadLetter.id().startsWith("position-")) {
+                    // A file can have such a name, and its name identifies it.
+                    || deadLetter.id().startsWith("position-") && !(store instanceof FileDeadLetterStore)) {
                 continue;
             }
             try {

@@ -98,7 +98,7 @@ class HtmxSetupTest {
                 }
             }
         }
-        assertThat(named).isEqualTo(8);
+        assertThat(named).isEqualTo(10);
         assertThat(read(Path.of("src/main/resources/static/js/omb.js")))
                 .contains("addEventListener('htmx:config:request'", "button.matches('button[type=button][name]')",
                         "e.detail.ctx.request.body.set(button.name, button.value)");

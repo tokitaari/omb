@@ -71,6 +71,41 @@ public class DraftEditor {
         return change(draft, format, tree -> smb(tree).remove(name));
     }
 
+    /** Adds or replaces an SFTP connection; the field {@code name} is its key under {@code omb.sftp}. */
+    public Edit putSftp(String draft, ConfigFormat format, String originalName, Map<String, String> fields) {
+        return change(draft, format, tree -> {
+            Map<String, Object> connection = nest(fields);
+            Object name = connection.remove("name");
+            Map<String, Object> sftp = sftp(tree);
+            if (originalName != null && !originalName.isBlank()) {
+                sftp.remove(originalName);
+            }
+            sftp.put(name == null ? "" : name.toString(), connection);
+        });
+    }
+
+    /** Removes the SFTP connection from the draft. Refused while a route uses it. */
+    public Edit removeSftp(String draft, ConfigFormat format, String name) {
+        return change(draft, format, tree -> {
+            sftp(tree).remove(name);
+            if (sftp(tree).isEmpty()) {
+                tree.remove("sftp");
+            }
+        });
+    }
+
+    /** The form fields of an SFTP connection in the draft. */
+    public Map<String, String> sftpFields(String draft, ConfigFormat format, String name) {
+        ConfigCodec.Result read = codec.read(draft, format);
+        if (!read.valid() || !read.config().sftp().containsKey(name)) {
+            return Map.of();
+        }
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("name", name);
+        fields.putAll(flatten(sftp(codec.tree(read.config())).get(name)));
+        return fields;
+    }
+
     /** Adds or replaces a Service Bus connection; the field {@code name} is its key under {@code omb.servicebus}. */
     public Edit putServiceBus(String draft, ConfigFormat format, String originalName, Map<String, String> fields) {
         return change(draft, format, tree -> {
@@ -274,6 +309,11 @@ public class DraftEditor {
     }
 
     @SuppressWarnings("unchecked")
+    private static Map<String, Object> sftp(Map<String, Object> tree) {
+        return (Map<String, Object>) tree.computeIfAbsent("sftp", key -> new LinkedHashMap<>());
+    }
+
+    @SuppressWarnings("unchecked")
     private static Map<String, Object> servicebus(Map<String, Object> tree) {
         return (Map<String, Object>) tree.computeIfAbsent("servicebus", key -> new LinkedHashMap<>());
     }
@@ -295,6 +335,7 @@ public class DraftEditor {
             "rabbitmq", List.of("type", "connection", "queue", "exchange", "routing-key", "retention"),
             "ibmmq", List.of("type", "connection", "queue", "message-format", "retention"),
             "smb", List.of("type", "connection", "directory", "file-name", "after-read", "stable-for", "done-retention", "retention"),
+            "sftp", List.of("type", "connection", "directory", "file-name", "after-read", "stable-for", "done-retention", "retention"),
             "servicebus", List.of("type", "connection", "queue", "topic", "subscription", "sessions", "retention"));
 
     private static final List<String> ENDPOINTS = List.of("source", "target", "dead-letter");

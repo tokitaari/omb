@@ -78,14 +78,14 @@ class DeadLetterContentIT {
                 "00000000  25 50 44 46 2d 31 2e 37  0a e2 e3 00 7f ff",
                 "|%PDF-1.7......|",
                 "{&quot;customer&quot;: &quot;Müller&quot;}",
-                "/routes/dl-content/dead-letters/invoice-7.pdf/content",
-                "/routes/dl-content/dead-letters/order-8.json/content");
+                "/routes/dl-content/dead-letters/content?id=invoice-7.pdf",
+                "/routes/dl-content/dead-letters/content?id=order-8.json");
     }
 
     /** T-134 */
     @Test
     void operatorsDownloadTheOriginalBytesAndTheDownloadIsAudited() throws Exception {
-        MockHttpServletResponse download = mvc.perform(get("/routes/dl-content/dead-letters/invoice-7.pdf/content")
+        MockHttpServletResponse download = mvc.perform(get("/routes/dl-content/dead-letters/content?id=invoice-7.pdf")
                         .with(user("olga").roles("OPERATOR")))
                 .andExpect(status().isOk()).andReturn().getResponse();
         assertThat(download.getContentAsByteArray()).isEqualTo(PDF);
@@ -101,11 +101,11 @@ class DeadLetterContentIT {
             assertThat(entry.target()).isEqualTo("invoice-7.pdf");
         });
 
-        mvc.perform(get("/routes/dl-content/dead-letters/invoice-7.pdf/content").with(user("vera").roles("VIEWER")))
+        mvc.perform(get("/routes/dl-content/dead-letters/content?id=invoice-7.pdf").with(user("vera").roles("VIEWER")))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/routes/dl-content/dead-letters/missing.bin/content").with(user("olga").roles("OPERATOR")))
+        mvc.perform(get("/routes/dl-content/dead-letters/content?id=missing.bin").with(user("olga").roles("OPERATOR")))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/routes/dl-content/dead-letters/..%2Fsecret/content").with(user("olga").roles("OPERATOR")))
+        mvc.perform(get("/routes/dl-content/dead-letters/content?id=../secret").with(user("olga").roles("OPERATOR")))
                 .andExpect(result -> assertThat(result.getResponse().getStatus()).isBetween(400, 499));
     }
 }

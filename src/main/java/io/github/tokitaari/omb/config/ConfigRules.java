@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 import org.springframework.core.env.Environment;
 
 /**
- * Rules for configuration that you edit at runtime. The configuration never stores passwords (SMB,
+ * Rules for configuration that you edit at runtime. The configuration never stores passwords (SMB, SFTP,
  * RabbitMQ, IBM MQ, TLS stores and keys) or Service Bus connection strings. It has a reference such
  * as {@code ${OMB_SMB_NAS_PASSWORD}}. When the bridge applies the configuration, it gets the value
  * from the environment (the Kubernetes Secret).
@@ -80,6 +80,16 @@ public class ConfigRules {
             noPlaceholder(errors, "omb.smb." + name + ".username", c.username());
             noPlaceholder(errors, "omb.smb." + name + ".domain", c.domain());
         });
+        config.sftp().forEach((name, c) -> {
+            String path = "omb.sftp." + name;
+            String variablePrefix = "OMB_SFTP_" + variablePart(name);
+            password(errors, path, variablePrefix + "_PASSWORD", c.password());
+            secret(errors, path + ".private-key-password", variablePrefix + "_PRIVATE_KEY_PASSWORD",
+                    c.privateKeyPassword());
+            readableFile(errors, path + ".private-key", c.privateKey(), true);
+            noPlaceholder(errors, path + ".host", c.host());
+            noPlaceholder(errors, path + ".username", c.username());
+        });
         for (int i = 0; i < config.routes().size(); i++) {
             BridgeRouteDefinition route = config.routes().get(i);
             endpoint(errors, "omb.routes[" + i + "].source", route.source());
@@ -133,21 +143,24 @@ public class ConfigRules {
         files.put("certificate", tls.certificate());
         files.put("private-key", tls.privateKey());
         files.put("keystore", tls.keystore());
-        files.forEach((key, file) -> {
-            if (file == null || file.isBlank()) {
-                return;
-            }
-            if (file.contains("${")) {
-                noPlaceholder(errors, path + "." + key, file);
-            } else if (tls.enabled() && !java.nio.file.Files.isReadable(java.nio.file.Path.of(file))) {
-                errors.add(path + "." + key + ": file " + file + " does not exist or is not readable");
-            }
-        });
+        files.forEach((key, file) -> readableFile(errors, path + "." + key, file, tls.enabled()));
         secret(errors, path + ".truststore-password", variablePrefix + "_TRUSTSTORE_PASSWORD", tls.truststorePassword());
         secret(errors, path + ".private-key-password", variablePrefix + "_PRIVATE_KEY_PASSWORD", tls.privateKeyPassword());
         secret(errors, path + ".keystore-password", variablePrefix + "_KEYSTORE_PASSWORD", tls.keystorePassword());
         noPlaceholder(errors, path + ".cipher-suite", tls.cipherSuite());
         noPlaceholder(errors, path + ".peer-name", tls.peerName());
+    }
+
+    /** A file setting must be empty or, if the bridge uses it, name a file that the bridge can read. */
+    private static void readableFile(List<String> errors, String path, String file, boolean used) {
+        if (file == null || file.isBlank()) {
+            return;
+        }
+        if (file.contains("${")) {
+            noPlaceholder(errors, path, file);
+        } else if (used && !java.nio.file.Files.isReadable(java.nio.file.Path.of(file))) {
+            errors.add(path + ": file " + file + " does not exist or is not readable");
+        }
     }
 
     /** A secret setting must be empty or a reference to a variable that is set. */
@@ -203,7 +216,14 @@ public class ConfigRules {
         config.ibmmq().connections().forEach((name, c) -> ibmmq.put(name,
                 c.withPasswords(environment::resolveRequiredPlaceholders)));
         return new OmbProperties(config.routes(), smb, servicebus, new RabbitMqConnections(rabbitmq),
-                new IbmMqConnections(ibmmq));
+                new IbmMqConnections(ibmmq), sftp(config, environment::resolveRequiredPlaceholders));
+    }
+
+    private static Map<String, SftpConnection> sftp(OmbProperties config,
+            java.util.function.UnaryOperator<String> passwords) {
+        Map<String, SftpConnection> sftp = new LinkedHashMap<>();
+        config.sftp().forEach((name, c) -> sftp.put(name, c.withPasswords(passwords)));
+        return sftp;
     }
 
     /** Hides passwords that are not references, for example from configuration files with plain values. */
@@ -221,7 +241,7 @@ public class ConfigRules {
         Map<String, IbmMqConnection> ibmmq = new LinkedHashMap<>();
         config.ibmmq().connections().forEach((name, c) -> ibmmq.put(name, c.withPasswords(ConfigRules::mask)));
         return new OmbProperties(config.routes(), smb, servicebus, new RabbitMqConnections(rabbitmq),
-                new IbmMqConnections(ibmmq));
+                new IbmMqConnections(ibmmq), sftp(config, ConfigRules::mask));
     }
 
     private static String mask(String password) {
